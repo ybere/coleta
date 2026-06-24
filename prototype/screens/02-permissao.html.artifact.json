@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/02-permissao.html",
+  "entry": "screens/02-permissao.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-17T16:19:27.404Z",
+  "updatedAt": "2026-06-17T16:19:27.404Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

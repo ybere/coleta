@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/29-rota-detalhe.html",
+  "entry": "screens/29-rota-detalhe.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-17T16:20:06.313Z",
+  "updatedAt": "2026-06-17T16:20:06.313Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

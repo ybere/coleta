@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "web/equipe.html",
+  "entry": "web/equipe.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-22T14:02:46.559Z",
+  "updatedAt": "2026-06-22T14:02:46.559Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

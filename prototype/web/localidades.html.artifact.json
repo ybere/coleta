@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "web/localidades.html",
+  "entry": "web/localidades.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-23T03:13:11.450Z",
+  "updatedAt": "2026-06-23T03:13:11.450Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

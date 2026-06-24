@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Permissão de localização</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  body { background: var(--brand); }
+  .perm { display:flex; flex-direction:column; min-height:844px; }
+  .hero { color:#fff; padding:0 30px 30px; position:relative; overflow:hidden;
+    background: radial-gradient(120% 90% at 80% -10%, oklch(62% 0.15 150 / .9), transparent 60%), linear-gradient(180deg, var(--brand), oklch(44% 0.10 160)); }
+  .hero .badge { width:84px; height:84px; border-radius:26px; background:oklch(100% 0 0 / .16); display:grid; place-items:center; margin-top:48px; }
+  .hero h1 { font-family:var(--display); font-weight:700; font-size:30px; line-height:1.1; letter-spacing:-0.025em; margin-top:22px; max-width:14ch; }
+  .hero p { margin-top:12px; font-size:15.5px; opacity:.92; max-width:30ch; line-height:1.5; }
+
+  .sheet { flex:1; background:var(--bg); border-radius:30px 30px 0 0; margin-top:-24px; padding:26px 26px calc(24px + env(safe-area-inset-bottom)); position:relative; z-index:2; display:flex; flex-direction:column; }
+  .why { display:flex; flex-direction:column; gap:14px; margin-bottom:8px; }
+  .why .w { display:flex; gap:13px; align-items:flex-start; }
+  .why .wi { width:42px; height:42px; border-radius:12px; background:var(--brand-wash); color:var(--brand); display:grid; place-items:center; flex:0 0 auto; }
+  .why .wt { font-weight:600; font-size:15px; }
+  .why .ws { font-size:13px; color:var(--muted); margin-top:3px; line-height:1.45; }
+
+  .note { display:flex; gap:9px; align-items:flex-start; font-size:12.5px; color:var(--faint); line-height:1.45; margin:18px 2px 0; }
+  .note svg { flex:0 0 auto; margin-top:1px; }
+
+  .actions { margin-top:auto; padding-top:22px; }
+  .later { width:100%; min-height:var(--tap); margin-top:8px; font-weight:600; font-size:15px; color:var(--muted); }
+</style>
+</head>
+<body data-platform="ios">
+<div class="perm">
+  <div class="hero">
+    <div class="statusbar on-brand" data-statusbar></div>
+    <span class="badge">
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="10" r="3"/><path d="M12 2a8 8 0 0 0-8 8c0 5 8 12 8 12s8-7 8-12a8 8 0 0 0-8-8Z"/></svg>
+    </span>
+    <h1>Pode usar a sua localização?</h1>
+    <p>Só enquanto o app estiver aberto, durante a rota. Serve para o laticínio acompanhar a coleta.</p>
+  </div>
+
+  <div class="sheet">
+    <div class="why">
+      <div class="w">
+        <span class="wi"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3z"/><path d="M9 4v13M15 7v13"/></svg></span>
+        <div><div class="wt">Mostra por onde você passou</div><div class="ws">O laticínio vê o trajeto da rota e a sua última posição.</div></div>
+      </div>
+      <div class="w">
+        <span class="wi"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c0 0-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11Z"/></svg></span>
+        <div><div class="wt">Confirma o local de cada coleta</div><div class="ws">Marca onde o leite foi recolhido, sem você precisar digitar nada.</div></div>
+      </div>
+    </div>
+
+    <div class="note">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
+      <span>Pedimos só uma vez. Se você não permitir, dá para coletar do mesmo jeito — o trajeto fica sem o mapa.</span>
+    </div>
+
+    <div class="actions">
+      <button class="btn btn-primary btn-block btn-lg" onclick="permitir()">Permitir localização</button>
+      <button class="later" onclick="location.href='03-inicio.html'">Agora não</button>
+    </div>
+  </div>
+</div>
+<script src="../js/chrome.js"></script>
+<script>
+  function permitir(){ try { localStorage.setItem('coleta.localizacao','permitida'); } catch(e){} location.href='03-inicio.html'; }
+</script>
+</body>
+</html>

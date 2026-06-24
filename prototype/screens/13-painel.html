@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Painel do laticínio</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  .role-pill { display:inline-flex; align-items:center; gap:8px; height:30px; padding:0 12px; border-radius:var(--r-pill); background:var(--surface); border:1px solid var(--border-2); box-shadow:var(--shadow-1); font-size:13px; font-weight:600; }
+  .role-pill . rdot, .role-pill .dot2 { width:8px; height:8px; border-radius:50%; background:var(--brand); }
+
+  .recv { position:relative; overflow:hidden; border-radius:var(--r-lg); padding:20px; box-shadow:var(--shadow-2);
+    background:linear-gradient(160deg, oklch(92% 0.1 88), oklch(86% 0.12 80)); }
+  .recv .rl { font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--milk-deep); opacity:.9; }
+  .recv .rv { font-family:var(--display); font-weight:800; font-size:46px; letter-spacing:-0.03em; color:oklch(38% 0.09 70); margin-top:2px; }
+  .recv .rv small { font-size:22px; }
+  .recv .rmeta { display:flex; gap:18px; margin-top:6px; font-size:13.5px; color:oklch(42% 0.07 70); font-weight:500; }
+  .recv .jug { position:absolute; right:14px; top:14px; color:oklch(45% 0.1 75); opacity:.55; }
+
+  .map-card { border-radius:var(--r-lg); overflow:hidden; border:1px solid var(--border); box-shadow:var(--shadow-1); background:var(--surface); }
+  .map-card .mtop { height:124px; position:relative; background:linear-gradient(135deg, oklch(94% 0.03 150), oklch(90% 0.04 200)); }
+  .map-card .mtop svg { position:absolute; inset:0; width:100%; height:100%; }
+  .driverpin { position:absolute; transform:translate(-50%,-50%); }
+  .driverpin .pp { width:34px; height:34px; border-radius:50%; border:3px solid #fff; box-shadow:var(--shadow-2); display:grid; place-items:center; color:#fff; font-family:var(--display); font-weight:700; font-size:13px; }
+  .mlist { padding:8px 14px 12px; }
+  .mlist .mrow { display:flex; align-items:center; gap:12px; padding:10px 4px; border-bottom:1px solid var(--border); }
+  .mlist .mrow:last-child { border-bottom:0; }
+  .mlist .mav { width:38px; height:38px; border-radius:50%; display:grid; place-items:center; color:#fff; font-family:var(--display); font-weight:700; font-size:14px; flex:0 0 auto; }
+  .mlist .mm { flex:1; min-width:0; } .mlist .mt { display:block; font-weight:600; font-size:14.5px; line-height:1.3; } .mlist .ms { display:block; font-size:12.5px; color:var(--muted); margin-top:3px; line-height:1.4; }
+
+  .alert { display:flex; gap:13px; align-items:center; border-radius:var(--r); padding:14px; border:1px solid; }
+  .alert + .alert { margin-top:10px; }
+  .alert.danger { background:var(--danger-wash); border-color:oklch(85% 0.1 25); }
+  .alert.warn { background:var(--warn-wash); border-color:oklch(85% 0.1 80); }
+  .alert .ai { width:42px; height:42px; border-radius:11px; display:grid; place-items:center; flex:0 0 auto; }
+  .alert.danger .ai { background:oklch(90% 0.1 25); color:var(--danger); }
+  .alert.warn .ai { background:oklch(91% 0.11 80); color:oklch(48% 0.14 60); }
+  .alert .am { flex:1; min-width:0; } .alert .at { display:block; font-weight:600; font-size:14.5px; line-height:1.3; } .alert .as { display:block; font-size:12.5px; color:var(--muted); margin-top:3px; line-height:1.4; }
+  .alert .ago { font-size:14px; font-weight:600; }
+  .alert.danger .ago { color:var(--danger); } .alert.warn .ago { color:oklch(48% 0.14 60); }
+
+  .rt { display:flex; align-items:center; gap:12px; }
+  .reopen { font-size:13px; font-weight:600; color:var(--brand); padding:8px 12px; border-radius:var(--r-pill); border:1.5px solid var(--brand-wash); flex:0 0 auto; }
+  .mlist .mrow .m-trail { display:flex; flex-direction:column; align-items:flex-end; gap:7px; flex:0 0 auto; }
+  .mfin { font-size:12.5px; font-weight:600; color:var(--brand); padding:7px 12px; border-radius:var(--r-pill); border:1.5px solid var(--brand-wash); white-space:nowrap; }
+  .mfin:active { background:var(--brand-wash); }
+</style>
+</head>
+<body data-platform="ios">
+<div class="screen has-tabs">
+  <div class="statusbar" data-statusbar></div>
+  <header class="appbar">
+    <div class="ab-titles">
+      <div class="ab-kicker">Terça-feira · 16 jun</div>
+      <h1>Painel</h1>
+    </div>
+    <button class="role-pill" onclick="location.href='14-conta.html'">
+      <span class="dot2"></span> Laticínio Boa Serra
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+  </header>
+
+  <div class="body">
+    <section class="recv">
+      <svg class="jug" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M7 8h7l1.5 3a4 4 0 0 1 .5 2v6a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><path d="M14 8l2-3h2"/></svg>
+      <div class="rl">Recebido hoje</div>
+      <div class="rv num">3.880 <small>L</small></div>
+      <div class="rmeta"><span>3 rotas</span><span>2 em andamento</span><span>41 produtores</span></div>
+    </section>
+
+    <div class="section-label">Motoristas agora</div>
+    <section class="map-card">
+      <div class="mtop">
+        <svg viewBox="0 0 360 124" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 80 Q 90 40 180 70 T 360 55" stroke="oklch(80% 0.04 150)" stroke-width="5" fill="none"/>
+          <path d="M30 124 Q 120 80 220 100 T 360 95" stroke="oklch(82% 0.04 200)" stroke-width="4" fill="none"/>
+          <path d="M40 110 C 90 70 140 95 180 70" stroke="var(--brand)" stroke-width="3" stroke-dasharray="2 7" fill="none" stroke-linecap="round"/>
+        </svg>
+        <span class="driverpin" style="left:50%;top:56%"><span class="pp" style="background:var(--brand)">AS</span></span>
+        <span class="driverpin" style="left:78%;top:76%"><span class="pp" style="background:oklch(55% 0.13 250)">CN</span></span>
+      </div>
+      <div class="mlist">
+        <div class="mrow" id="rowAS"><span class="mav" style="background:var(--brand)">AS</span><span class="mm"><span class="mt">Antônio Silva</span><span class="ms">Rota Sul · 4 de 14 paradas</span></span><span class="m-trail"><span class="chip warn" id="chipAS" style="height:24px"><span class="dot"></span>há 4 min</span><button class="mfin" id="finAS" onclick="abrirFinal()">Finalizar</button></span></div>
+        <div class="mrow"><span class="mav" style="background:oklch(55% 0.13 250)">CN</span><span class="mm"><span class="mt">Carla Nunes</span><span class="ms">Rota Norte · finalizada</span></span><span class="chip ok" style="height:24px"><span class="dot"></span>enviada</span></div>
+      </div>
+    </section>
+
+    <div class="section-label">Precisa de você</div>
+    <a class="alert danger" href="26-conflitos.html">
+      <span class="ai"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg></span>
+      <span class="am"><span class="at">Conflito de coleta</span><span class="as">João Mendes tem 2 valores — titular e substituto</span></span>
+      <span class="ago">Resolver</span>
+    </a>
+    <a class="alert warn" href="27-avulsa.html">
+      <span class="ai"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/></svg></span>
+      <span class="am"><span class="at">Coleta fora da rota</span><span class="as">120 L aguardando vínculo a um produtor</span></span>
+      <span class="ago">Revisar</span>
+    </a>
+
+    <div class="section-label">Rotas finalizadas</div>
+    <div class="row">
+      <a class="rt" href="29-rota-detalhe.html" style="flex:1">
+        <span class="r-lead done" style="background:var(--ok-wash);color:oklch(45% 0.12 150)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg></span>
+        <span class="r-main"><span class="r-title">Rota Norte</span><span class="r-sub">Carla · 1.420 L · toque para ver e corrigir</span></span>
+      </a>
+      <button class="reopen">Reabrir</button>
+    </div>
+
+    <div class="section-label">Gestão</div>
+    <div class="list-group">
+      <a class="link-row" href="18-usuarios.html">
+        <span class="lr-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/></svg></span>
+        <span class="lr-m"><span class="lr-t">Usuários</span><span class="lr-s">Motoristas e admins</span></span>
+        <span class="lr-go"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
+      </a>
+      <a class="link-row" href="21-produtores.html">
+        <span class="lr-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c0 0-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11Z"/></svg></span>
+        <span class="lr-m"><span class="lr-t">Produtores</span><span class="lr-s">42 ativos</span></span>
+        <span class="lr-go"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
+      </a>
+      <a class="link-row" href="23-localidades.html">
+        <span class="lr-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="10" r="3"/><path d="M12 2a8 8 0 0 0-8 8c0 5 8 12 8 12s8-7 8-12a8 8 0 0 0-8-8Z"/></svg></span>
+        <span class="lr-m"><span class="lr-t">Localidades</span><span class="lr-s">5 paradas</span></span>
+        <span class="lr-go"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
+      </a>
+      <a class="link-row" href="24-rotas.html">
+        <span class="lr-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.4 19H14a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h5.6"/></svg></span>
+        <span class="lr-m"><span class="lr-t">Rotas</span><span class="lr-s">4 modelos por dia</span></span>
+        <span class="lr-go"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
+      </a>
+      <a class="link-row" href="28-biblioteca.html">
+        <span class="lr-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m23 7-7 5 7 5V7Z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg></span>
+        <span class="lr-m"><span class="lr-t">Biblioteca de vídeos</span><span class="lr-s">5 vídeos instrutivos</span></span>
+        <span class="lr-go"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
+      </a>
+    </div>
+  </div>
+
+  <!-- Confirmar: finalizar rota em aberto pelo laticínio -->
+  <div class="bsheet-scrim" id="finScrim" onclick="fecharFinal()"></div>
+  <div class="bsheet" id="finSheet" role="dialog" aria-modal="true">
+    <div class="grab"></div>
+    <span class="bs-ic" style="background:var(--warn-wash);color:oklch(48% 0.14 60)"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg></span>
+    <h3>Finalizar a rota de Antônio?</h3>
+    <p class="bs-lead">A Rota Sul está em andamento (4 de 14 paradas). Finalizar pelo laticínio fecha a rota com o que já foi coletado. Você pode reabri-la depois, se precisar.</p>
+    <div class="bs-actions">
+      <button class="btn btn-secondary btn-block btn-lg" onclick="fecharFinal()">Cancelar</button>
+      <button class="btn btn-ghost btn-block" style="color:oklch(50% 0.16 30)" onclick="confirmarFinalAdmin()">Finalizar mesmo assim</button>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <nav class="tabbar">
+    <a class="tab" href="03-inicio.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h14V9.5"/></svg>Início</a>
+    <a class="tab" href="04-rota.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.4 19H14a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h5.6"/></svg>Rota</a>
+    <a class="tab" href="11-historico.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 8v4l3 2"/></svg>Histórico</a>
+    <a class="tab active" href="13-painel.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Painel</a>
+  </nav>
+  <div class="home-indicator"></div>
+</div>
+<script src="../js/chrome.js"></script>
+<script>
+  function abrirFinal(){ document.getElementById('finScrim').classList.add('open'); document.getElementById('finSheet').classList.add('open'); }
+  function fecharFinal(){ document.getElementById('finScrim').classList.remove('open'); document.getElementById('finSheet').classList.remove('open'); }
+  function confirmarFinalAdmin(){
+    fecharFinal();
+    var chip = document.getElementById('chipAS');
+    if (chip) { chip.className = 'chip ok'; chip.style.height = '24px'; chip.innerHTML = '<span class="dot"></span>finalizada'; }
+    var btn = document.getElementById('finAS'); if (btn) btn.remove();
+    var ms = document.querySelector('#rowAS .ms'); if (ms) ms.textContent = 'Rota Sul · fechada pelo laticínio';
+    var t = document.getElementById('toast'); t.textContent = 'Rota de Antônio finalizada pelo laticínio'; t.classList.add('show');
+    setTimeout(function(){ t.classList.remove('show'); }, 1900);
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/05-localidade.html",
+  "entry": "screens/05-localidade.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-16T22:17:35.587Z",
+  "updatedAt": "2026-06-16T22:17:35.587Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

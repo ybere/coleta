@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/17-avisos.html",
+  "entry": "screens/17-avisos.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-16T23:58:30.583Z",
+  "updatedAt": "2026-06-16T23:58:30.583Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

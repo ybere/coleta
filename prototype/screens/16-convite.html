@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Convite</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  body { background: var(--brand); }
+  .inv { display:flex; flex-direction:column; min-height:844px; }
+  .hero { color:#fff; padding:0 30px 36px; position:relative; overflow:hidden;
+    background: radial-gradient(120% 90% at 80% -10%, oklch(62% 0.15 150 / .9), transparent 60%), linear-gradient(180deg, var(--brand), oklch(44% 0.10 160)); }
+  .hero .badge { width:64px; height:64px; border-radius:20px; background:oklch(100% 0 0 / .16); display:grid; place-items:center; margin-top:56px; }
+  .hero h1 { font-family:var(--display); font-weight:700; font-size:30px; line-height:1.1; letter-spacing:-0.025em; margin-top:20px; }
+  .hero p { margin-top:10px; font-size:15.5px; opacity:.9; max-width:30ch; }
+  .invite-card { display:flex; align-items:center; gap:14px; background:oklch(100% 0 0 / .14); border-radius:var(--r); padding:14px; margin-top:20px; }
+  .invite-card .ic { width:44px; height:44px; border-radius:12px; background:oklch(100% 0 0 / .2); display:grid; place-items:center; flex:0 0 auto; }
+  .invite-card .t { font-weight:700; font-family:var(--display); font-size:16px; }
+  .invite-card .s { font-size:12.5px; opacity:.85; margin-top:1px; }
+  .sheet { flex:1; background:var(--bg); border-radius:30px 30px 0 0; margin-top:-24px; padding:28px 26px; position:relative; z-index:2; }
+  .confirm-lead { font-size:13px; font-weight:600; letter-spacing:0.07em; text-transform:uppercase; color:var(--faint); margin:2px 2px 12px; }
+  .id-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--r); box-shadow:var(--shadow-1); padding:0 16px; margin-bottom:24px; }
+  .id-row { display:flex; align-items:center; gap:14px; padding:15px 0; border-bottom:1px solid var(--border); }
+  .id-row:last-child { border-bottom:0; }
+  .id-row .il { width:46px; height:46px; border-radius:13px; display:grid; place-items:center; flex:0 0 auto; }
+  .id-row .il.person { background:var(--brand); color:#fff; font-family:var(--display); font-weight:700; font-size:18px; }
+  .id-row .il.firm { background:var(--brand-wash); color:var(--brand); }
+  .id-row .im { flex:1; min-width:0; }
+  .id-row .ik { display:block; font-size:12px; color:var(--faint); }
+  .id-row .iv { display:block; font-weight:600; font-size:16.5px; letter-spacing:-0.01em; margin-top:3px; line-height:1.3; }
+  .id-row .is { display:block; font-size:13px; color:var(--muted); margin-top:3px; line-height:1.4; }
+  .ignore-btn { width:100%; min-height:var(--tap); margin-top:10px; font-weight:600; font-size:15px; color:var(--muted); }
+  .ignore-btn b { color:var(--fg); }
+</style>
+</head>
+<body data-platform="ios">
+<div class="inv">
+  <div class="hero">
+    <div class="statusbar on-brand" data-statusbar></div>
+    <span class="badge"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg></span>
+    <h1>Você foi convidado!</h1>
+    <p>É só aceitar para entrar na equipe de coleta.</p>
+    <div class="invite-card">
+      <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l6-4 6 4v13"/><path d="M15 21V11l6 4v6"/></svg></span>
+      <div><div class="t">Laticínio Boa Serra</div><div class="s">Convite para <b>Motorista</b></div></div>
+    </div>
+  </div>
+
+  <div class="sheet">
+    <p class="confirm-lead">Você entrará como</p>
+    <div class="id-card">
+      <div class="id-row">
+        <span class="il person">JM</span>
+        <span class="im">
+          <span class="ik">Seu nome</span>
+          <span class="iv">João Mendes</span>
+          <span class="is">Função: Motorista</span>
+        </span>
+      </div>
+      <div class="id-row">
+        <span class="il firm"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l6-4 6 4v13"/><path d="M15 21V11l6 4v6"/><path d="M3 21h18"/></svg></span>
+        <span class="im">
+          <span class="ik">Empresa</span>
+          <span class="iv">Laticínio Boa Serra</span>
+          <span class="is">São João do Leite · MG</span>
+        </span>
+      </div>
+    </div>
+    <button class="btn btn-primary btn-block btn-lg" onclick="location.href='03-inicio.html'">Aceitar convite</button>
+    <button class="ignore-btn">Não reconheço este convite? <b>Ignorar</b></button>
+  </div>
+</div>
+<script src="../js/chrome.js"></script>
+</body>
+</html>

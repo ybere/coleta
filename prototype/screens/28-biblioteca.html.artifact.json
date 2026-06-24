@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/28-biblioteca.html",
+  "entry": "screens/28-biblioteca.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-17T01:35:38.163Z",
+  "updatedAt": "2026-06-17T01:35:38.163Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

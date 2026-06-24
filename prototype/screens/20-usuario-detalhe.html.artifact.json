@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/20-usuario-detalhe.html",
+  "entry": "screens/20-usuario-detalhe.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-16T23:54:59.859Z",
+  "updatedAt": "2026-06-16T23:54:59.859Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

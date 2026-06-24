@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/27-avulsa.html",
+  "entry": "screens/27-avulsa.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-16T23:58:02.310Z",
+  "updatedAt": "2026-06-16T23:58:02.310Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

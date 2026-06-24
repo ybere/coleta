@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Localidade</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  .loc-card { position: relative; overflow: hidden; border-radius: var(--r-lg); border: 1px solid var(--border); box-shadow: var(--shadow-2); background: var(--surface); }
+  .loc-map { height: 110px; position: relative; background: linear-gradient(135deg, oklch(94% 0.03 150), oklch(90% 0.04 150)); }
+  .loc-map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .loc-map .pin { position: absolute; left: 50%; top: 46%; transform: translate(-50%,-100%); color: var(--brand); }
+  .loc-card .lc-body { padding: 16px 18px; }
+  .loc-card .lc-body .name { font-family: var(--display); font-weight: 700; font-size: 20px; letter-spacing: -0.02em; }
+  .loc-card .lc-body .addr { font-size: 13.5px; color: var(--muted); margin-top: 3px; display:flex; gap:6px; align-items:center; }
+
+  .quality-cta { display:flex; align-items:center; gap:16px; background:oklch(96% 0.05 88); border:1px solid oklch(90% 0.07 88); border-radius:var(--r); padding:16px 18px; margin-top:14px; }
+  .quality-cta .q-ic { width:44px; height:44px; border-radius:12px; background:oklch(92% 0.09 88); color:var(--milk-deep); display:grid; place-items:center; flex:0 0 auto; }
+  .quality-cta .q-main { flex:1; min-width:0; }
+  .quality-cta .q-t { display:block; font-weight:600; font-size:15px; line-height:1.3; }
+  .quality-cta .q-s { display:block; font-size:12.5px; line-height:1.4; color:var(--muted); margin-top:4px; text-wrap:pretty; }
+  .quality-cta .q-go { color:var(--milk-deep); flex:0 0 auto; }
+</style>
+</head>
+<body data-platform="ios">
+<div class="screen">
+  <div class="statusbar" data-statusbar></div>
+
+  <header class="appbar">
+    <a class="ab-back" href="04-rota.html" aria-label="Voltar">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+    </a>
+    <div class="ab-titles">
+      <div class="ab-kicker">Parada 2 de 5</div>
+      <h1>Comunidade Pé de Serra</h1>
+    </div>
+  </header>
+
+  <div class="body">
+    <section class="loc-card">
+      <div class="loc-map">
+        <svg viewBox="0 0 360 110" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 70 Q 90 40 180 60 T 360 50" stroke="oklch(80% 0.04 150)" stroke-width="6" fill="none"/>
+          <path d="M40 110 Q 120 70 200 90 T 360 80" stroke="oklch(85% 0.03 150)" stroke-width="4" fill="none"/>
+          <circle cx="60" cy="30" r="14" fill="oklch(88% 0.05 150)"/>
+          <circle cx="300" cy="86" r="20" fill="oklch(88% 0.05 150)"/>
+        </svg>
+        <span class="pin"><svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7Z"/><circle cx="12" cy="9" r="2.6" fill="#fff"/></svg></span>
+      </div>
+      <div class="lc-body">
+        <div class="name">Comunidade Pé de Serra</div>
+        <div class="addr">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="10" r="3"/><path d="M12 2a8 8 0 0 0-8 8c0 5 8 12 8 12s8-7 8-12a8 8 0 0 0-8-8Z"/></svg>
+          Estrada do Pé de Serra, km 7
+        </div>
+        <div class="between mt12">
+          <span class="chip ok"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg> Você está no local</span>
+          <span class="chip warn" id="locStatus"><span class="dot"></span>1 de 4 coletados</span>
+        </div>
+      </div>
+    </section>
+
+    <a class="quality-cta" href="07-qualidade.html">
+      <span class="q-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4M12 2v6.5l5 8.5a2 2 0 0 1-1.7 3H8.7A2 2 0 0 1 7 17l5-8.5"/><path d="M8.5 14h7"/></svg></span>
+      <span class="q-main"><span class="q-t">Controle de qualidade da localidade</span><span class="q-s">Temperatura e teste do alizarol · pendente</span></span>
+      <span class="q-go"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
+    </a>
+
+    <div class="section-label">Produtores</div>
+
+    <a class="row done" href="06-coleta.html">
+      <span class="r-lead">MG</span>
+      <span class="r-main"><span class="r-title">Maria das Graças</span><span class="r-sub">Produtora</span></span>
+      <span class="r-trail"><span class="r-amount num">96 <small>L</small></span><span class="chip ok" style="height:24px"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg>Coletado</span></span>
+    </a>
+
+    <a class="row" data-pend="1" href="06-coleta.html">
+      <span class="r-lead">JP</span>
+      <span class="r-main"><span class="r-title">José Pereira</span><span class="r-sub">Produtor</span></span>
+      <span class="r-trail"><span class="btn btn-primary" style="min-height:40px;padding:0 16px;font-size:14px">Registrar</span></span>
+    </a>
+
+    <a class="row" data-pend="1" href="06-coleta.html">
+      <span class="r-lead">AB</span>
+      <span class="r-main"><span class="r-title">Antônio Bezerra</span><span class="r-sub">Produtor</span></span>
+      <span class="r-trail"><span class="btn btn-primary" style="min-height:40px;padding:0 16px;font-size:14px">Registrar</span></span>
+    </a>
+
+    <a class="row" data-pend="1" href="06-coleta.html">
+      <span class="r-lead">SZ</span>
+      <span class="r-main"><span class="r-title">Sítio do Zé</span><span class="r-sub">Produtor</span></span>
+      <span class="r-trail"><span class="btn btn-primary" style="min-height:40px;padding:0 16px;font-size:14px">Registrar</span></span>
+    </a>
+
+    <button class="btn btn-primary btn-block btn-lg mt20" onclick="concluirParada()">Concluir parada</button>
+    <p class="faint center mt8" style="font-size:12.5px">Confira os produtores antes de seguir para a próxima localidade.</p>
+  </div>
+
+  <!-- Confirmação: produtores sem produção informada -->
+  <div class="bsheet-scrim" id="scrim" onclick="fecharConfirm()"></div>
+  <div class="bsheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="bsTitle">
+    <div class="grab"></div>
+    <span class="bs-ic" style="background:var(--warn-wash);color:oklch(48% 0.14 60)">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+    </span>
+    <h3 id="bsTitle">Falta informar <span id="pendN">3</span> produtores</h3>
+    <p class="bs-lead">Estes produtores ainda não tiveram a produção registrada nesta parada. Você pode voltar e registrar os litros, ou marcar que não houve produção hoje.</p>
+    <div class="bs-list" id="pendList">
+      <div class="bs-item"><span class="bi-ic">JP</span><span class="bi-m"><span class="bi-t">José Pereira</span><span class="bi-s">Produtor</span></span></div>
+      <div class="bs-item"><span class="bi-ic">AB</span><span class="bi-m"><span class="bi-t">Antônio Bezerra</span><span class="bi-s">Produtor</span></span></div>
+      <div class="bs-item"><span class="bi-ic">SZ</span><span class="bi-m"><span class="bi-t">Sítio do Zé</span><span class="bi-s">Produtor</span></span></div>
+    </div>
+    <div class="bs-actions">
+      <button class="btn btn-primary btn-block btn-lg" onclick="fecharConfirm()">Voltar e registrar</button>
+      <button class="btn btn-secondary btn-block" onclick="atribuirZero()">Atribuir 0 litros a todos</button>
+      <p class="bs-hint">Atribuir 0 litros registra que não houve produção hoje para esses produtores. O laticínio pode corrigir depois.</p>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+<script src="../js/chrome.js"></script>
+<script>
+  function pendentes(){ return [...document.querySelectorAll('.row[data-pend="1"]')]; }
+  function concluirParada(){
+    const p = pendentes();
+    if(p.length === 0){ location.href = '04-rota.html'; return; }
+    document.getElementById('pendN').textContent = p.length;
+    document.getElementById('scrim').classList.add('open');
+    document.getElementById('sheet').classList.add('open');
+  }
+  function fecharConfirm(){
+    document.getElementById('scrim').classList.remove('open');
+    document.getElementById('sheet').classList.remove('open');
+  }
+  function atribuirZero(){
+    const p = pendentes();
+    p.forEach(r=>{
+      r.removeAttribute('data-pend');
+      r.classList.add('done');
+      r.querySelector('.r-trail').innerHTML =
+        '<span class="r-amount num">0 <small>L</small></span>' +
+        '<span class="chip" style="height:24px"><span class="dot"></span>Sem produção</span>';
+    });
+    const lc = document.getElementById('locStatus');
+    if(lc){ lc.className = 'chip ok'; lc.innerHTML = '<span class="dot"></span>4 de 4 coletados'; }
+    fecharConfirm();
+    toast('Parada concluída · ' + p.length + ' produtores com 0 L');
+    setTimeout(()=>location.href='04-rota.html', 1500);
+  }
+  function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); }
+</script>
+</body>
+</html>

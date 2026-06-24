@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Coleta · Central — Rotas</title>
+<link rel="stylesheet" href="app.css" />
+<link rel="stylesheet" href="css/rotas.css" />
+</head>
+<body>
+<div class="shell">
+  <aside class="side" id="side">
+    <div class="brand">
+      <span class="bm"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M12 3c0 0-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11Z" fill="#fff"/></svg></span>
+      <span class="bw">Coleta<small>Central de comando</small></span>
+    </div>
+    <nav class="nav">
+      <a class="nav-item" href="painel-web.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Visão geral</a>
+      <a class="nav-item" href="pendencias.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>Pendências<span class="ni-badge">2</span></a>
+      <a class="nav-item active" href="rotas.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.4 19H14a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h5.6"/></svg>Rotas</a>
+      <a class="nav-item" href="produtores.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c0 0-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11Z"/></svg>Produtores</a>
+      <a class="nav-item" href="localidades.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>Localidades</a>
+      <a class="nav-item" href="equipe.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/></svg>Equipe</a>
+      <a class="nav-item" href="biblioteca.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m23 7-7 5 7 5V7Z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>Biblioteca</a>
+    </nav>
+    <div class="side-foot">
+      <span class="tb-company"><span class="dot2"></span><span class="cn">Laticínio Boa Serra</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg><div class="menu" role="menu"><div class="mh">Trocar de empresa</div><button type="button" class="mi" role="menuitemradio" data-id="boaserra"><span class="mlogo" style="background:var(--brand)">BS</span><span class="mm"><span class="mt">Laticínio Boa Serra</span><span class="msub">Boa Serra · MG</span></span><svg class="mck" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></button><button type="button" class="mi" role="menuitemradio" data-id="valeverde"><span class="mlogo" style="background:oklch(55% 0.13 250)">VV</span><span class="mm"><span class="mt">Cooperativa Vale Verde</span><span class="msub">Três Pontas · MG</span></span><svg class="mck" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></button></div></span>
+      <div class="sf"><span class="av">AS</span><span class="sf-m"><span class="sf-t">Antônio Silva</span><span class="sf-s">Admin · Boa Serra</span></span></div>
+    </div>  </aside>
+  <div class="side-scrim" id="sideScrim" onclick="document.body.classList.remove('nav-open')"></div>
+
+  <div class="main">
+    <button class="nav-burger" id="burger" aria-label="Abrir menu" onclick="document.body.classList.toggle('nav-open')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+
+    <main class="content">
+      <div class="page-head">
+        <div class="ph-actions">
+          <a class="btn btn-secondary" href="historico.html">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 8v4l3 2"/></svg>
+            Ver histórico
+          </a>
+          <a class="btn btn-primary" href="rota-detalhe.html?nova=1">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            Nova rota
+          </a>
+        </div>
+      </div>
+
+      <section class="panel">
+        <div class="panel-h"><h2>Rotas ativas</h2><span class="badge">4 ativas</span></div>
+        <div class="panel-b flush">
+          <div class="tbl-wrap">
+            <table class="tbl cards">
+              <thead><tr><th>Rota</th><th>Motorista</th><th>Localidades</th><th>Status atual</th><th></th></tr></thead>
+              <tbody>
+                <tr class="rota-row" tabindex="0" onclick="abrirRota('terca-sul')">
+                  <td class="cell-main" data-label="Rota"><span class="cell-id"><span class="av">RS</span><span><span class="rt-day">Terça-feira</span><span class="rt-name" style="display:block">Rota Terça · Sul</span></span></span></td>
+                  <td data-label="Motorista">Antônio Silva</td>
+                  <td data-label="Localidades"><span class="num">5</span></td>
+                  <td data-label="Status atual"><span class="badge warn"><span class="dot"></span>Em andamento</span></td>
+                  <td data-label="Ações"><span class="row-actions"><button type="button" class="iact" aria-label="Ações" aria-haspopup="menu" onclick="abrirMenu(event,'terca-sul','warn')"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button></span></td>
+                </tr>
+                <tr class="rota-row" tabindex="0" onclick="abrirRota('segunda-norte')">
+                  <td class="cell-main" data-label="Rota"><span class="cell-id"><span class="av">RN</span><span><span class="rt-day">Segunda-feira</span><span class="rt-name" style="display:block">Rota Segunda · Norte</span></span></span></td>
+                  <td data-label="Motorista">Carla Nunes</td>
+                  <td data-label="Localidades"><span class="num">6</span></td>
+                  <td data-label="Status atual"><span class="badge ok"><span class="dot"></span>Finalizada</span></td>
+                  <td data-label="Ações"><span class="row-actions"><button type="button" class="iact" aria-label="Ações" aria-haspopup="menu" onclick="abrirMenu(event,'segunda-norte','ok')"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button></span></td>
+                </tr>
+                <tr class="rota-row" tabindex="0" onclick="abrirRota('quinta-oeste')">
+                  <td class="cell-main" data-label="Rota"><span class="cell-id"><span class="av">RO</span><span><span class="rt-day">Quinta-feira</span><span class="rt-name" style="display:block">Rota Quinta · Oeste</span></span></span></td>
+                  <td data-label="Motorista">Antônio Silva</td>
+                  <td data-label="Localidades"><span class="num">5</span></td>
+                  <td data-label="Status atual"><span class="badge"><span class="dot"></span>Programada</span></td>
+                  <td data-label="Ações"><span class="row-actions"><button type="button" class="iact" aria-label="Ações" aria-haspopup="menu" onclick="abrirMenu(event,'quinta-oeste','prog')"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button></span></td>
+                </tr>
+                <tr class="rota-row" tabindex="0" onclick="abrirRota('sexta-leste')">
+                  <td class="cell-main" data-label="Rota"><span class="cell-id"><span class="av">RL</span><span><span class="rt-day">Sexta-feira</span><span class="rt-name" style="display:block">Rota Sexta · Leste</span></span></span></td>
+                  <td data-label="Motorista">Carla Nunes</td>
+                  <td data-label="Localidades"><span class="num">4</span></td>
+                  <td data-label="Status atual"><span class="badge danger"><span class="dot"></span>Reaberta</span></td>
+                  <td data-label="Ações"><span class="row-actions"><button type="button" class="iact" aria-label="Ações" aria-haspopup="menu" onclick="abrirMenu(event,'sexta-leste','danger')"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button></span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div class="rowmenu" id="rowMenu" role="menu"></div>
+<div class="toast" id="toast"></div>
+
+<!-- carrega o shell sempre na versão mais recente (evita cache antigo durante a iteração) -->
+<script>document.write('<script src="shell.js?v=' + Date.now() + '"><\/script>');</script>
+<script>document.write('<script src="js/rotas.js?v=' + Date.now() + '"><\/script>');</script>
+</body>
+</html>

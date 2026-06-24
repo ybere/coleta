@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Coleta avulsa</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  .avhero { text-align:center; border-radius:var(--r-lg); padding:22px; background:oklch(96% 0.05 88); border:1px solid oklch(90% 0.07 88); }
+  .avhero .v { font-family:var(--display); font-weight:800; font-size:46px; letter-spacing:-0.03em; color:var(--milk-deep); line-height:1; }
+  .avhero .v small { font-size:20px; }
+  .avhero .m { font-size:13px; color:var(--muted); margin-top:8px; display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+  .avhero .note { font-size:12.5px; color:oklch(50% 0.08 70); margin-top:10px; }
+  .picker { display:none; margin-top:10px; }
+  .picker.show { display:block; }
+  .actions { padding: 8px 20px calc(20px + env(safe-area-inset-bottom)); }
+</style>
+</head>
+<body data-platform="ios">
+<div class="screen">
+  <div class="statusbar" data-statusbar></div>
+  <header class="appbar">
+    <a class="ab-back" href="13-painel.html" aria-label="Voltar"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></a>
+    <div class="ab-titles"><div class="ab-kicker">Fila de revisão</div><h1>Coleta fora da rota</h1></div>
+  </header>
+
+  <div class="body">
+    <section class="avhero">
+      <div class="v num">120 <small>L</small></div>
+      <div class="m"><span>Antônio · Rota Sul</span><span>·</span><span>16 jun, 10:42</span></div>
+      <div class="note">Registrada perto da Comunidade Pé de Serra · não conta no total até ser vinculada.</div>
+    </section>
+
+    <div class="section-label">O que fazer com esta coleta?</div>
+
+    <label class="opt-card radio sel" data-act="vincular">
+      <span class="ck"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span>
+      <span class="oc-main"><span class="oc-t">Vincular a um produtor</span><span class="oc-s">Atribui os 120 L a um produtor existente</span></span>
+    </label>
+    <label class="opt-card radio" data-act="criar">
+      <span class="ck"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span>
+      <span class="oc-main"><span class="oc-t">Criar produtor e vincular</span><span class="oc-s">Cadastra um novo produtor com esta coleta</span></span>
+    </label>
+    <label class="opt-card radio" data-act="descartar">
+      <span class="ck"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span>
+      <span class="oc-main"><span class="oc-t">Descartar</span><span class="oc-s">Registro indevido, não entra na conta</span></span>
+    </label>
+
+    <div class="picker" id="picker">
+      <div class="section-label">Escolher produtor</div>
+      <div class="search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input placeholder="Buscar produtor" /></div>
+      <div class="mt12">
+        <label class="opt-card radio sel" data-prod><span class="ck"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span><span class="oc-main"><span class="oc-t">José Pereira</span><span class="oc-s">Comunidade Pé de Serra</span></span></label>
+        <label class="opt-card radio" data-prod><span class="ck"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span><span class="oc-main"><span class="oc-t">Antônio Bezerra</span><span class="oc-s">Comunidade Pé de Serra</span></span></label>
+        <label class="opt-card radio" data-prod><span class="ck"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span><span class="oc-main"><span class="oc-t">Sítio do Zé</span><span class="oc-s">Comunidade Pé de Serra</span></span></label>
+      </div>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button class="btn btn-primary btn-block btn-lg" id="cta" onclick="confirmar()">Vincular coleta</button>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+<script src="../js/chrome.js"></script>
+<script>
+  const picker=document.getElementById('picker'), cta=document.getElementById('cta');
+  let act='vincular';
+  document.querySelectorAll('[data-act]').forEach(o=>o.addEventListener('click',e=>{ e.preventDefault();
+    document.querySelectorAll('[data-act]').forEach(x=>x.classList.remove('sel')); o.classList.add('sel');
+    act=o.getAttribute('data-act');
+    picker.classList.toggle('show', act==='vincular');
+    cta.textContent = act==='vincular'?'Vincular coleta' : act==='criar'?'Criar e vincular' : 'Descartar coleta';
+    cta.classList.toggle('btn-secondary', act==='descartar'); cta.classList.toggle('btn-primary', act!=='descartar');
+    cta.style.color = act==='descartar'?'var(--danger)':'';
+  }));
+  document.querySelectorAll('[data-prod]').forEach(o=>o.addEventListener('click',e=>{ e.preventDefault(); document.querySelectorAll('[data-prod]').forEach(x=>x.classList.remove('sel')); o.classList.add('sel'); }));
+  picker.classList.add('show');
+  function confirmar(){ const t=document.getElementById('toast'); t.textContent = act==='descartar'?'Coleta descartada':'Coleta vinculada · 120 L'; t.classList.add('show'); setTimeout(()=>location.href='13-painel.html',1300); }
+</script>
+</body>
+</html>

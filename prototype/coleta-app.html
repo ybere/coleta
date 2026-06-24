@@ -1,0 +1,322 @@
+
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Coleta — Protótipo do app de coleta de leite</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&family=Inter:wght@400;450;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+  :root{
+    --bg:oklch(20% 0.028 162); --bg2:oklch(24% 0.03 160);
+    --ink:oklch(96% 0.01 110); --soft:oklch(78% 0.02 140); --faint:oklch(62% 0.02 150);
+    --brand:oklch(64% 0.15 150); --milk:oklch(82% 0.115 85); --line:oklch(100% 0 0 / .1);
+    --display:'Bricolage Grotesque',system-ui,sans-serif; --body:'Inter',system-ui,sans-serif; --mono:'JetBrains Mono',monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:var(--body); color:var(--ink); background:var(--bg);
+    background-image:
+      radial-gradient(80% 50% at 80% -5%, oklch(40% 0.1 150 / .55), transparent 60%),
+      radial-gradient(60% 40% at 0% 10%, oklch(35% 0.07 85 / .35), transparent 60%);
+    background-attachment:fixed;
+    -webkit-font-smoothing:antialiased; line-height:1.5;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:0 28px}
+  a{color:inherit;text-decoration:none}
+  .mono{font-family:var(--mono);letter-spacing:.06em;text-transform:uppercase}
+
+  /* ---------- Hero ---------- */
+  header.hero{padding:64px 0 26px}
+  .brandmark{display:flex;align-items:center;gap:12px}
+  .brandmark .bm{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;background:linear-gradient(160deg,var(--brand),oklch(48% 0.11 158));box-shadow:0 8px 20px oklch(48% 0.108 158 / .4)}
+  .brandmark .bw{font-family:var(--display);font-weight:800;font-size:20px;letter-spacing:-.02em}
+  h1{font-family:var(--display);font-weight:700;font-size:clamp(40px,6.4vw,76px);line-height:1.02;letter-spacing:-.035em;margin:34px 0 0;max-width:16ch}
+  h1 em{font-style:normal;color:var(--brand)}
+  .sub{font-size:clamp(16px,1.7vw,19px);color:var(--soft);max-width:54ch;margin-top:20px;line-height:1.6}
+  .meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
+  .mchip{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:oklch(100% 0 0 / .04);font-size:13px;font-weight:500;color:var(--soft)}
+  .mchip svg{color:var(--brand)}
+
+  /* ---------- Design system strip ---------- */
+  .ds{display:grid;grid-template-columns:1.1fr 1fr;gap:18px;margin-top:46px;padding:22px;border:1px solid var(--line);border-radius:22px;background:oklch(100% 0 0 / .03)}
+  .ds h3{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);font-weight:600;margin-bottom:14px}
+  .swatches{display:flex;gap:10px;flex-wrap:wrap}
+  .sw{width:54px}
+  .sw i{display:block;height:54px;border-radius:13px;border:1px solid var(--line)}
+  .sw span{display:block;font-size:10.5px;color:var(--faint);margin-top:7px;text-align:center}
+  .types .ty{display:flex;align-items:baseline;gap:12px;padding:7px 0;border-bottom:1px solid var(--line)}
+  .types .ty:last-child{border:0}
+  .types .ty .big{font-family:var(--display);font-weight:700;font-size:26px;letter-spacing:-.02em}
+  .types .ty .lab{font-size:12px;color:var(--faint)}
+  .types .ty .med{font-family:var(--body);font-weight:500;font-size:17px}
+  .types .ty .mn{font-family:var(--mono);font-size:15px}
+  @media(max-width:720px){.ds{grid-template-columns:1fr}}
+
+  /* ---------- Flow sections ---------- */
+  section.flow{padding:54px 0 8px}
+  .flow-head{display:flex;align-items:baseline;gap:14px;margin-bottom:30px;border-top:1px solid var(--line);padding-top:24px}
+  .flow-head .n{font-family:var(--mono);font-size:13px;color:var(--brand)}
+  .flow-head h2{font-family:var(--display);font-weight:700;font-size:26px;letter-spacing:-.02em}
+  .flow-head p{font-size:14px;color:var(--faint);margin-left:auto;max-width:34ch;text-align:right}
+
+  .phones{display:flex;flex-wrap:wrap;gap:40px 30px}
+
+  /* ---------- Device frames ---------- */
+  .card{width:251px}
+  .stage{width:251px;height:523px;position:relative}
+  .device{position:absolute;top:0;left:0;transform:scale(.6);transform-origin:top left;transition:transform .35s cubic-bezier(.2,.8,.3,1)}
+  .card:hover .device{transform:scale(.615)}
+  .device.ios{width:418px;height:872px;background:#0b0d0c;border-radius:60px;padding:14px;box-shadow:0 2px 0 2px oklch(40% 0.02 160) inset,0 40px 70px -20px oklch(8% 0.03 160 / .8),0 0 0 1px oklch(100% 0 0 /.06)}
+  .device.android{width:414px;height:880px;background:#0b0d0c;border-radius:44px;padding:12px;box-shadow:0 40px 70px -20px oklch(8% 0.03 160 / .8),0 0 0 1px oklch(100% 0 0 /.06)}
+  .scr{position:relative;width:390px;height:844px;border-radius:46px;overflow:hidden;background:#fff}
+  .android .scr{border-radius:32px;height:856px}
+  .island{position:absolute;top:13px;left:50%;transform:translateX(-50%);width:120px;height:35px;background:#000;border-radius:20px;z-index:8}
+  .punch{position:absolute;top:14px;left:50%;transform:translateX(-50%);width:13px;height:13px;background:#000;border-radius:50%;z-index:8}
+  iframe{width:390px;height:844px;border:0;display:block;background:#fff}
+  .android iframe{height:856px}
+
+  figcaption{margin-top:18px}
+  figcaption .cn{font-family:var(--mono);font-size:11px;color:var(--brand)}
+  figcaption .ct{display:flex;align-items:center;gap:7px;font-family:var(--display);font-weight:600;font-size:17px;letter-spacing:-.01em;margin-top:3px}
+  figcaption .ct svg{opacity:0;transform:translateX(-4px);transition:.25s;color:var(--brand)}
+  .card:hover figcaption .ct svg{opacity:1;transform:none}
+  figcaption .cs{font-size:13px;color:var(--faint);margin-top:2px;max-width:30ch}
+
+  .platform-tag{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11px;color:var(--faint);margin-bottom:18px}
+  .platform-tag b{color:var(--ink);font-family:var(--body);font-weight:600;letter-spacing:0;text-transform:none;font-size:13px}
+
+  footer{padding:70px 0 90px;color:var(--faint);font-size:13.5px;border-top:1px solid var(--line);margin-top:60px;line-height:1.7}
+  footer b{color:var(--soft);font-weight:600}
+  .tip{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--soft);background:oklch(100% 0 0 / .04);border:1px solid var(--line);padding:8px 14px;border-radius:999px;margin-top:18px}
+
+  /* CTA — Teste em Tela Cheia */
+  .cta-fs{display:inline-flex;align-items:center;gap:12px;margin-top:30px;padding:0 28px;height:62px;border:0;cursor:pointer;
+    border-radius:999px;background:linear-gradient(160deg,var(--brand),oklch(48% 0.11 158));color:#fff;
+    font-family:var(--body);font-weight:600;font-size:17px;letter-spacing:.005em;
+    box-shadow:0 12px 30px oklch(40% 0.1 158 / .45);transition:transform .15s ease,box-shadow .25s ease}
+  .cta-fs:hover{transform:translateY(-2px);box-shadow:0 16px 40px oklch(40% 0.1 158 / .5)}
+  .cta-fs:active{transform:translateY(0)}
+  .cta-fs .pi{width:30px;height:30px;border-radius:9px;background:oklch(100% 0 0 / .18);display:grid;place-items:center}
+  .cta-sub{display:block;font-size:13px;color:var(--faint);margin-top:12px}
+  .cta-map{display:inline-flex;align-items:center;gap:10px;margin-top:14px;height:48px;padding:0 20px;border-radius:999px;border:1px solid var(--line);background:oklch(100% 0 0 / .04);color:var(--ink);font-weight:600;font-size:14px}
+  .cta-map:hover{background:oklch(100% 0 0 / .1)}
+  .cta-map svg{color:var(--brand)}
+  .map-banner{display:flex;align-items:center;gap:20px;padding:24px;border:1px solid var(--line);border-radius:24px;background:linear-gradient(135deg, oklch(26% 0.04 160), oklch(22% 0.03 200))}
+  .map-banner:hover{border-color:oklch(100% 0 0 / .25)}
+  .map-banner .mb-ic{width:64px;height:64px;border-radius:18px;background:oklch(100% 0 0 / .08);display:grid;place-items:center;flex:0 0 auto;color:var(--brand)}
+  .map-banner .mb-t{font-family:var(--display);font-weight:700;font-size:22px;letter-spacing:-0.02em;display:block}
+  .map-banner .mb-s{font-size:14px;color:var(--soft);margin-top:4px;max-width:46ch;display:block}
+  .map-banner .mb-go{margin-left:auto;color:var(--soft);flex:0 0 auto}
+
+  /* Overlay de teste em tela cheia */
+  .fs{position:fixed;inset:0;z-index:9999;display:none;place-items:center;
+    background:radial-gradient(80% 60% at 50% 0%, oklch(30% 0.06 155 / .92), oklch(15% 0.02 160 / .98));
+    -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+  .fs.open{display:grid;animation:fsIn .3s ease}
+  @keyframes fsIn{from{opacity:0}to{opacity:1}}
+  .fs-stage{width:100%;height:100%;display:grid;place-items:center}
+  .fs-device{position:relative;width:418px;height:872px;background:#0b0d0c;border-radius:60px;padding:14px;transform-origin:center center;
+    box-shadow:0 2px 0 2px oklch(40% 0.02 160) inset,0 50px 90px -20px #000,0 0 0 1px oklch(100% 0 0 /.06)}
+  .fs-device .island{position:absolute;top:13px;left:50%;transform:translateX(-50%);width:120px;height:35px;background:#000;border-radius:20px;z-index:8}
+  .fs-scr{position:relative;width:390px;height:844px;border-radius:46px;overflow:hidden;background:#fff}
+  .fs-scr iframe{width:390px;height:844px;border:0;display:block;background:#fff}
+  .fs-bar{position:absolute;top:18px;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:0 22px;z-index:2}
+  .fs-bar .fs-title{font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:oklch(86% 0.03 150)}
+  .fs-actions{display:flex;gap:10px}
+  .fs-btn{display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 16px;border-radius:999px;cursor:pointer;
+    border:1px solid oklch(100% 0 0 / .2);background:oklch(100% 0 0 / .08);color:#fff;font-family:var(--body);font-size:13px;font-weight:600;
+    -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+  .fs-btn:hover{background:oklch(100% 0 0 / .16)}
+  .fs-hint{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);font-family:var(--mono);font-size:11.5px;letter-spacing:.1em;color:oklch(76% 0.02 150)}
+  @media (max-width:480px){.cta-fs{width:100%;justify-content:center}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="brandmark">
+      <span class="bm"><svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M12 3c0 0-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11Z" fill="#fff"/></svg></span>
+      <span class="bw">Coleta</span>
+    </div>
+    <h1>O leite do campo, <em>contado direito</em> — mesmo sem sinal.</h1>
+    <p class="sub">Protótipo do app de coleta de leite para pequenos e médios laticínios e seus produtores rurais. Pensado para quem trabalha no campo: linguagem simples, botões grandes e tudo funciona offline. Um app, duas visões — motorista e laticínio.</p>
+    <div class="meta">
+      <span class="mchip"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 19h2"/></svg> iOS + Android</span>
+      <span class="mchip"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg> 29 telas</span>
+      <span class="mchip"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16"/><path d="M3 12A9 9 0 0 1 18.4 5.6L21 8"/></svg> Offline-first</span>
+      <span class="mchip"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3.5 9h17M3.5 15h17M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg> Português</span>
+    </div>
+
+    <button class="cta-fs" onclick="fsOpen()">
+      <span class="pi"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></span>
+      Teste em Tela Cheia
+    </button>
+    <span class="cta-sub">Use o app de verdade: comece no login e navegue tela a tela, como no celular.</span>
+    <a class="cta-map" href="map.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H15M6 8.5v7M18 8.5v7M8.5 18H15"/></svg> Ver mapa de interação</a>
+
+    <div class="ds">
+      <div>
+        <h3>Paleta · Campo &amp; Leite</h3>
+        <div class="swatches">
+          <span class="sw"><i style="background:oklch(48% 0.108 158)"></i><span>Pasto</span></span>
+          <span class="sw"><i style="background:oklch(62% 0.15 150)"></i><span>Vivo</span></span>
+          <span class="sw"><i style="background:oklch(97.5% 0.009 110)"></i><span>Leite</span></span>
+          <span class="sw"><i style="background:oklch(82% 0.115 85)"></i><span>Dourado</span></span>
+          <span class="sw"><i style="background:oklch(70% 0.155 70)"></i><span>Atenção</span></span>
+          <span class="sw"><i style="background:oklch(57% 0.19 25)"></i><span>Alerta</span></span>
+        </div>
+      </div>
+      <div class="types">
+        <h3>Tipografia</h3>
+        <div class="ty"><span class="big">Aa</span><span class="lab">Bricolage Grotesque · títulos e números</span></div>
+        <div class="ty"><span class="med">Aa</span><span class="lab">Inter · textos e rótulos</span></div>
+        <div class="ty"><span class="mn num">1.240 L</span><span class="lab">Números tabulares · litros</span></div>
+      </div>
+    </div>
+  </header>
+
+  <!-- FLUXO 1 -->
+  <section class="flow">
+    <div class="flow-head"><span class="n">01</span><h2>Entrar e começar</h2><p>Sem senha para decorar: telefone e um código por SMS ou WhatsApp.</p></div>
+    <div class="phones">
+      <figure class="card"><div class="stage"><div class="device ios"><span class="island"></span><div class="scr"><iframe src="screens/01-login.html" loading="lazy" title="Entrar"></iframe></div></div></div>
+        <figcaption><span class="cn">01</span><a class="ct" href="screens/01-login.html" target="_blank">Entrar <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a><span class="cs">Telefone + código. Sem e-mail.</span></figcaption>
+      </figure>
+      <figure class="card"><div class="stage"><div class="device ios"><span class="island"></span><div class="scr"><iframe src="screens/02-permissao.html" loading="lazy" title="Permissão"></iframe></div></div></div>
+        <figcaption><span class="cn">02</span><a class="ct" href="screens/02-permissao.html" target="_blank">Permissão de local <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a><span class="cs">Consentimento único, após o login.</span></figcaption>
+      </figure>
+      <figure class="card"><div class="stage"><div class="device ios"><span class="island"></span><div class="scr"><iframe src="screens/03-inicio.html" loading="lazy" title="Início"></iframe></div></div></div>
+        <figcaption><span class="cn">03</span><a class="ct" href="screens/03-inicio.html" target="_blank">Início <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a><span class="cs">Rota do dia e o botão de iniciar.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- FLUXO 2 -->
+  <section class="flow">
+    <div class="flow-head"><span class="n">02</span><h2>A coleta no campo</h2><p>O caminho do motorista: paradas, produtores, litros e qualidade.</p></div>
+    <div class="phones">
+      <figure class="card"><div class="stage"><div class="device ios"><span class="island"></span><div class="scr"><iframe src="screens/04-rota.html" loading="lazy" title="Rota"></iframe></div></div></div>
+        <figcaption><span class="cn">04</span><a class="ct" href="screens/04-rota.html" target="_blank">Rota de hoje <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a><span class="cs">Progresso e paradas, em qualquer ordem.</span></figcaption>
+      </figure>
+      <figure class="card"><div class="stage"><div class="device ios"><span class="island"></span><div class="scr"><iframe src="screens/05-localidade.html" loading="lazy" title="Localidade"></iframe></div></div></div>
+        <figcaption><span class="cn">05</span><a class="ct" href="screens/05-localidade.html" target="_blank">Localidade <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a><span class="cs">Produtores da localidade.</span></figcaption>
+      </figure>
+      <figure class="card"><div class="stage"><div class="device ios"><span class="island"></span><div class="scr"><iframe src="screens/06-coleta.html" loading="lazy" title="Registrar litros"></iframe></div></div></div>
+        <figcaption><span class="cn">06</span><a class="ct" href="screens/06-coleta.html" target="_blank">Registrar litros <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a><span class="cs">Teclado grande, litros inteiros, pode ser 0.</span></figcaption>
+      </figure>
+      <figure class="card"><div class="stage"><div class="device ios"><span class="island"></span><div class="scr"><iframe src="screens/07-qualidade.html" loading="lazy" title="Qualidade"></iframe></div></div></div>
+        <figcaption><span class="cn">07</span><a class="ct" href="screens/07-qualidade.html" target="_blank">Qualidade <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a><span class="cs">Temperatura, alizarol e vídeo (opcional).</span></figcaption>
+      </figure>
+      <figure class="card"><div class="stage"><div class="device ios"><span class="island"></span><div class="scr"><iframe src="screens/08-buscar-produtor.html" loading="lazy" title="Buscar produtor"></iframe></div></div></div>
+        <figcaption><span class="cn">08</span><a class="ct" href="screens/08-buscar-produtor.html" target="_blank">Buscar produtor <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a><span class="cs">Coleta fora da rota: achar o produtor.</span></figcaption>
+      </figure>
+      <figure class="card"><div class="stage"><div class="device ios"><span class="island"></span><div class="scr"><iframe src="screens/09-avulsa-motorista.html" loading="lazy" title="Registrar avulsa"></iframe></div></div></div>
+        <figcaption><span class="cn">09</span><a class="ct" href="screens/09-avulsa-motorista.html" target="_blank">Registrar avulsa <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a><span class="cs">Litros + nota · vai para a revisão do laticínio.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- FLUXO 3 -->
+  <section class="flow">
+    <div class="flow-head"><span class="n">03</span><h2>Fim do dia e gestão</h2><p>Fechar a rota, enviar tudo e o laticínio acompanhar e corrigir.</p></div>
+    <div class="phones">
+      <figure class="card"><div class="stage"><div class="device ios"><span class="island"></span><div class="scr"><iframe src="screens/10-finalizar.html" loading="lazy" title="Finalizar"></iframe></div></div></div>
+        <figcaption><span class="cn">10</span><a class="ct" href="screens/10-finalizar.html" target="_blank">Finalizar <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a><span class="cs">Avisa pendências e pede confirmação.</span></figcaption>
+      </figure>
+      <figure class="card"><div class="stage"><div class="device ios"><span class="island"></span><div class="scr"><iframe src="screens/11-historico.html" loading="lazy" title="Histórico"></iframe></div></div></div>
+        <figcaption><span class="cn">11</span><a class="ct" href="screens/11-historico.html" target="_blank">Histórico <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a><span class="cs">Coletas passadas e totais da semana.</span></figcaption>
+      </figure>
+      <figure class="card"><div class="stage"><div class="device ios"><span class="island"></span><div class="scr"><iframe src="screens/12-sync.html" loading="lazy" title="Sincronização"></iframe></div></div></div>
+        <figcaption><span class="cn">12</span><a class="ct" href="screens/12-sync.html" target="_blank">Sincronização <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a><span class="cs">Nada se perde sem sinal.</span></figcaption>
+      </figure>
+      <figure class="card"><div class="stage"><div class="device ios"><span class="island"></span><div class="scr"><iframe src="screens/13-painel.html" loading="lazy" title="Painel"></iframe></div></div></div>
+        <figcaption><span class="cn">13</span><a class="ct" href="screens/13-painel.html" target="_blank">Painel do laticínio <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a><span class="cs">Totais, mapa dos motoristas e conflitos.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- CROSS-PLATFORM -->
+  <section class="flow">
+    <div class="flow-head"><span class="n">04</span><h2>iOS e Android</h2><p>Mesmo produto, chrome nativo de cada sistema.</p></div>
+    <div class="phones">
+      <figure class="card">
+        <div class="platform-tag"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M17.05 12.55c-.03-2.8 2.29-4.15 2.39-4.22-1.3-1.9-3.33-2.16-4.05-2.19-1.72-.17-3.36 1.01-4.23 1.01-.87 0-2.22-.99-3.65-.96-1.88.03-3.61 1.09-4.58 2.77-1.95 3.39-.5 8.41 1.4 11.16.93 1.35 2.04 2.86 3.49 2.81 1.4-.06 1.93-.9 3.62-.9 1.69 0 2.17.9 3.65.87 1.51-.03 2.46-1.37 3.38-2.73 1.07-1.57 1.51-3.09 1.53-3.17-.03-.01-2.94-1.13-2.97-4.46Z"/><path d="M14.5 4.5c.77-.93 1.29-2.22 1.15-3.5-1.11.05-2.45.74-3.24 1.67-.71.83-1.33 2.15-1.16 3.41 1.24.1 2.5-.63 3.25-1.58Z"/></svg> <b>iPhone</b></div>
+        <div class="stage"><div class="device ios"><span class="island"></span><div class="scr"><iframe src="screens/03-inicio.html" loading="lazy" title="Início iOS"></iframe></div></div></div>
+      </figure>
+      <figure class="card">
+        <div class="platform-tag"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 9h12v8a2 2 0 0 1-2 2h-1v2h-2v-2h-2v2H9v-2H8a2 2 0 0 1-2-2V9Zm-2 0a1.2 1.2 0 0 1 2.4 0v5A1.2 1.2 0 0 1 4 14V9Zm14 0a1.2 1.2 0 0 1 2.4 0v5A1.2 1.2 0 0 1 18 14V9ZM7.5 7A4.6 4.6 0 0 1 10 3.3l-.8-1.3.6-.3.9 1.4a5.4 5.4 0 0 1 2.6 0l.9-1.4.6.3-.8 1.3A4.6 4.6 0 0 1 16.5 7h-9Z"/></svg> <b>Android (Pixel)</b></div>
+        <div class="stage"><div class="device android"><span class="punch"></span><div class="scr"><iframe src="screens/03-inicio.html?p=android" loading="lazy" title="Início Android"></iframe></div></div></div>
+      </figure>
+    </div>
+  </section>
+
+  <!-- FLUXO 5 — Conta e acesso -->
+  <section class="flow">
+    <div class="flow-head"><span class="n">05</span><h2>Conta e acesso</h2><p>Perfil, dados cadastrais, avisos e o convite de entrada.</p></div>
+    <div class="phones" id="gx-conta"></div>
+  </section>
+
+  <!-- FLUXO 6 — Gestão -->
+  <section class="flow">
+    <div class="flow-head"><span class="n">06</span><h2>Gestão do laticínio</h2><p>Usuários, cadastros, rotas e a resolução de conflitos.</p></div>
+    <div class="phones" id="gx-gestao"></div>
+  </section>
+
+  <!-- FLUXO 7 — Mapa -->
+  <section class="flow">
+    <div class="flow-head"><span class="n">07</span><h2>Mapa de interação</h2><p>Todas as telas e as ligações entre elas.</p></div>
+    <a class="map-banner" href="map.html">
+      <span class="mb-ic"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H15M6 8.5v7M18 8.5v7M8.5 18H15"/></svg></span>
+      <span><span class="mb-t">Abrir o mapa de interação</span><span class="mb-s">Canvas infinito com todas as telas e os caminhos entre elas — arraste, dê zoom e clique para abrir cada uma.</span></span>
+      <span class="mb-go"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
+    </a>
+  </section>
+
+  <script>
+    (function(){
+      var card=function(s){ return '<figure class="card"><div class="stage"><div class="device ios"><span class="island"></span><div class="scr"><iframe src="screens/'+s[1]+'" loading="lazy" title="'+s[2]+'"></iframe></div></div></div><figcaption><span class="cn">'+s[0]+'</span><a class="ct" href="screens/'+s[1]+'" target="_blank">'+s[2]+' <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a><span class="cs">'+s[3]+'</span></figcaption></figure>'; };
+      var conta=[['14','14-conta.html','Conta','Perfil, empresa e papéis'],['15','15-meus-dados.html','Meus dados','Mudança de dados cadastrais'],['16','16-convite.html','Convite','Onboarding por SMS'],['17','17-avisos.html','Avisos','Conflitos, convites e rotas']];
+      var gestao=[['18','18-usuarios.html','Usuários','Equipe da empresa'],['19','19-usuario-novo.html','Convidar usuário','Telefone + papéis'],['20','20-usuario-detalhe.html','Editar usuário','Papéis e status'],['21','21-produtores.html','Produtores','Cadastro'],['22','22-produtor-novo.html','Novo produtor','Formulário'],['23','23-localidades.html','Localidades','Paradas da rota'],['24','24-rotas.html','Rotas','Modelos por dia'],['25','25-rota-editar.html','Editar rota','Montar o modelo'],['26','26-conflitos.html','Conflitos','Titular × substituto'],['27','27-avulsa.html','Coleta avulsa','Vincular ou criar'],['28','28-biblioteca.html','Biblioteca de vídeos','Vídeos instrutivos reutilizáveis'],['29','29-rota-detalhe.html','Detalhe da rota','Corrigir valores · laticínio']];
+      document.getElementById('gx-conta').innerHTML=conta.map(card).join('');
+      document.getElementById('gx-gestao').innerHTML=gestao.map(card).join('');
+    })();
+  </script>
+
+  <footer>
+    <p><b>Coleta</b> — protótipo navegável. Toque nas telas para interagir ou abra cada uma em tela cheia pelo título. Baseado na especificação de domínio fornecida: offline-first, registro por produtor em litros inteiros, módulo de qualidade opcional por rota, rastreamento por heartbeat, e resolução de conflitos pelo laticínio.</p>
+    <span class="tip"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/></svg> Fluxo principal: Entrar → Início → Iniciar coleta → registrar litros → Finalizar.</span>
+  </footer>
+</div>
+
+<!-- Teste em Tela Cheia -->
+<div class="fs" id="fs" role="dialog" aria-modal="true" aria-label="Teste em tela cheia">
+  <div class="fs-bar">
+    <span class="fs-title">Coleta · modo teste</span>
+    <span class="fs-actions">
+      <button class="fs-btn" onclick="fsRestart()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg> Recomeçar</button>
+      <button class="fs-btn" onclick="fsClose()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg> Sair</button>
+    </span>
+  </div>
+  <div class="fs-stage">
+    <div class="fs-device" id="fsDevice">
+      <span class="island"></span>
+      <div class="fs-scr"><iframe id="fsFrame" title="App Coleta em tela cheia"></iframe></div>
+    </div>
+  </div>
+  <div class="fs-hint">Toque na tela para navegar · ESC para sair</div>
+</div>
+<script>
+  (function(){
+    var fs=document.getElementById('fs'), frame=document.getElementById('fsFrame'), dev=document.getElementById('fsDevice');
+    function fit(){ var s=Math.min((window.innerWidth-48)/418,(window.innerHeight-96)/872,1.25); if(!isFinite(s)||s<=0)s=1; dev.style.transform='scale('+s+')'; }
+    window.fsOpen=function(){ if(!frame.getAttribute('src')) frame.setAttribute('src','screens/01-login.html'); fs.classList.add('open'); fit(); document.body.style.overflow='hidden'; try{ if(fs.requestFullscreen) fs.requestFullscreen(); }catch(e){} };
+    window.fsClose=function(){ fs.classList.remove('open'); document.body.style.overflow=''; try{ if(document.fullscreenElement) document.exitFullscreen(); }catch(e){} };
+    window.fsRestart=function(){ frame.setAttribute('src','screens/01-login.html'); };
+    window.addEventListener('resize',function(){ if(fs.classList.contains('open')) fit(); });
+    document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&fs.classList.contains('open')) fsClose(); });
+  })();
+</script>
+</body>
+</html>

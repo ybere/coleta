@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/10-finalizar.html",
+  "entry": "screens/10-finalizar.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-16T22:20:22.380Z",
+  "updatedAt": "2026-06-16T22:20:22.380Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "web/login.html",
+  "entry": "web/login.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-23T18:05:31.726Z",
+  "updatedAt": "2026-06-23T18:05:31.726Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Rota de hoje</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  .track-banner {
+    display: flex; align-items: center; gap: 9px; margin: 0 20px 8px;
+    font-size: 12.5px; color: var(--brand-ink); font-weight: 500;
+  }
+  .track-banner .pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--brand-bright); box-shadow: 0 0 0 0 oklch(62% 0.15 150 / .6); animation: pulse 1.8s infinite; }
+  @keyframes pulse { 0%{box-shadow:0 0 0 0 oklch(62% 0.15 150 / .5)} 70%{box-shadow:0 0 0 8px oklch(62% 0.15 150 / 0)} 100%{box-shadow:0 0 0 0 oklch(62% 0.15 150 / 0)} }
+
+  .prog-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 20px; box-shadow: var(--shadow-2); }
+  .prog-card .pc-top { display: flex; align-items: baseline; justify-content: space-between; }
+  .pc-count { font-family: var(--display); font-weight: 700; font-size: 34px; letter-spacing: -0.03em; }
+  .pc-count small { font-size: 16px; color: var(--muted); font-weight: 600; }
+  .pc-liters { text-align: right; }
+  .pc-liters .v { font-family: var(--display); font-weight: 700; font-size: 26px; letter-spacing: -0.02em; color: var(--milk-deep); }
+  .pc-liters .l { font-size: 12.5px; color: var(--muted); }
+  .pc-sub { font-size: 13.5px; color: var(--muted); margin: 4px 0 14px; }
+
+  .ord-note { font-size: 12.5px; color: var(--faint); margin: 18px 4px 12px; display:flex; gap:7px; align-items:center; }
+  .row .badge-n { font-family: var(--display); }
+  .row .r-prog { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+
+  .avulsa { display:flex; align-items:center; justify-content:center; gap:10px; width:100%; min-height:56px; border:1.5px dashed var(--border-2); border-radius:var(--r); color:var(--brand); font-weight:600; font-size:15px; background:var(--surface); margin-top:14px; }
+  .avulsa:active { background: var(--surface-2); }
+</style>
+</head>
+<body data-platform="ios">
+<div class="screen has-tabs">
+  <div class="statusbar" data-statusbar></div>
+
+  <header class="appbar">
+    <div class="ab-titles">
+      <div class="ab-kicker">Em andamento</div>
+      <h1>Rota Terça · Sul</h1>
+    </div>
+    <a class="ab-action" href="12-sync.html" aria-label="Sincronizar">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-9 9c-2.5 0-4.7-1-6.4-2.6L3 16"/><path d="M3 12a9 9 0 0 1 9-9c2.5 0 4.7 1 6.4 2.6L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg>
+    </a>
+  </header>
+
+  <div class="track-banner"><span class="pulse"></span> Rastreando sua rota enquanto o app está aberto</div>
+
+  <div class="body">
+    <section class="prog-card">
+      <div class="pc-top">
+        <div>
+          <div class="pc-count num">4<small> de 14</small></div>
+          <div class="pc-sub">produtores registrados</div>
+        </div>
+        <div class="pc-liters">
+          <div class="v num">248 L</div>
+          <div class="l">coletado até agora</div>
+        </div>
+      </div>
+      <div class="progress"><i style="width:29%"></i></div>
+    </section>
+
+    <div class="ord-note">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
+      A ordem é só uma sugestão. Você pode coletar em qualquer ordem.
+    </div>
+
+    <!-- localidades / paradas -->
+    <a class="row done" href="05-localidade.html">
+      <span class="r-lead"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg></span>
+      <span class="r-main">
+        <span class="r-title">Sítio Boa Vista</span>
+        <span class="r-sub">3 produtores</span>
+      </span>
+      <span class="r-trail"><span class="chip ok"><span class="dot"></span>Concluída</span><span class="r-prog num">312 L</span></span>
+    </a>
+
+    <a class="row pending" href="05-localidade.html">
+      <span class="r-lead badge-n">2</span>
+      <span class="r-main">
+        <span class="r-title">Comunidade Pé de Serra</span>
+        <span class="r-sub">4 produtores</span>
+      </span>
+      <span class="r-trail"><span class="chip warn"><span class="dot"></span>Em andamento</span><span class="r-prog num">1 de 4</span></span>
+    </a>
+
+    <a class="row" href="05-localidade.html">
+      <span class="r-lead badge-n">3</span>
+      <span class="r-main">
+        <span class="r-title">Fazenda Santa Clara</span>
+        <span class="r-sub">2 produtores</span>
+      </span>
+      <span class="r-trail"><span class="chip"><span class="dot"></span>A coletar</span></span>
+    </a>
+
+    <a class="row" href="05-localidade.html">
+      <span class="r-lead badge-n">4</span>
+      <span class="r-main">
+        <span class="r-title">Recanto do Vale</span>
+        <span class="r-sub">3 produtores</span>
+      </span>
+      <span class="r-trail"><span class="chip"><span class="dot"></span>A coletar</span></span>
+    </a>
+
+    <a class="row" href="05-localidade.html">
+      <span class="r-lead badge-n">5</span>
+      <span class="r-main">
+        <span class="r-title">Bairro Rural Ipê</span>
+        <span class="r-sub">2 produtores</span>
+      </span>
+      <span class="r-trail"><span class="chip"><span class="dot"></span>A coletar</span></span>
+    </a>
+
+    <button class="avulsa" onclick="location.href='08-buscar-produtor.html'">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      Coletar produtor fora da rota
+    </button>
+
+    <button class="btn btn-secondary btn-block mt20" onclick="location.href='10-finalizar.html'">
+      Finalizar coleta do dia
+    </button>
+  </div>
+
+  <nav class="tabbar">
+    <a class="tab" href="03-inicio.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h14V9.5"/></svg>Início</a>
+    <a class="tab active" href="04-rota.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.4 19H14a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h5.6"/></svg>Rota</a>
+    <a class="tab" href="11-historico.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 8v4l3 2"/></svg>Histórico</a>
+    <a class="tab" href="13-painel.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Painel</a>
+  </nav>
+  <div class="home-indicator"></div>
+</div>
+<script src="../js/chrome.js"></script>
+</body>
+</html>

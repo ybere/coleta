@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Localidades</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  .row .r-lead { background:oklch(94% 0.03 150); color:var(--brand); }
+</style>
+</head>
+<body data-platform="ios">
+<div class="screen">
+  <div class="statusbar" data-statusbar></div>
+  <header class="appbar">
+    <a class="ab-back" href="13-painel.html" aria-label="Voltar"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></a>
+    <div class="ab-titles"><div class="ab-kicker">Cadastros</div><h1>Localidades</h1></div>
+  </header>
+
+  <div class="body">
+    <div class="section-label">5 localidades</div>
+    <div class="row"><span class="r-lead"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="10" r="3"/><path d="M12 2a8 8 0 0 0-8 8c0 5 8 12 8 12s8-7 8-12a8 8 0 0 0-8-8Z"/></svg></span><span class="r-main"><span class="r-title">Sítio Boa Vista</span><span class="r-sub">3 produtores</span></span></div>
+    <div class="row"><span class="r-lead"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="10" r="3"/><path d="M12 2a8 8 0 0 0-8 8c0 5 8 12 8 12s8-7 8-12a8 8 0 0 0-8-8Z"/></svg></span><span class="r-main"><span class="r-title">Comunidade Pé de Serra</span><span class="r-sub">4 produtores</span></span></div>
+    <div class="row"><span class="r-lead"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="10" r="3"/><path d="M12 2a8 8 0 0 0-8 8c0 5 8 12 8 12s8-7 8-12a8 8 0 0 0-8-8Z"/></svg></span><span class="r-main"><span class="r-title">Fazenda Santa Clara</span><span class="r-sub">2 produtores</span></span></div>
+    <div class="row"><span class="r-lead"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="10" r="3"/><path d="M12 2a8 8 0 0 0-8 8c0 5 8 12 8 12s8-7 8-12a8 8 0 0 0-8-8Z"/></svg></span><span class="r-main"><span class="r-title">Recanto do Vale</span><span class="r-sub">3 produtores</span></span></div>
+    <div class="row"><span class="r-lead"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="10" r="3"/><path d="M12 2a8 8 0 0 0-8 8c0 5 8 12 8 12s8-7 8-12a8 8 0 0 0-8-8Z"/></svg></span><span class="r-main"><span class="r-title">Bairro Rural Ipê</span><span class="r-sub">2 produtores</span></span></div>
+  </div>
+
+  <button class="fab" onclick="openSheet()" aria-label="Nova localidade">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+
+  <div class="bsheet-scrim" id="scrim" onclick="closeSheet()"></div>
+  <div class="bsheet" id="sheet" role="dialog" aria-modal="true">
+    <div class="grab"></div>
+    <h3>Nova localidade</h3>
+    <p class="bs-lead">Um ponto de parada da rota. Pode ter um ou vários produtores.</p>
+    <div class="field mt16"><label>Nome <span class="req">*</span></label><input class="input" placeholder="Ex.: Recanto do Vale" /></div>
+    <div class="field"><label>Endereço / referência</label><input class="input" placeholder="Estrada, km, ponto de referência" /></div>
+    <button class="btn btn-primary btn-block btn-lg" onclick="salvar()">Salvar localidade</button>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+<script src="../js/chrome.js"></script>
+<script>
+  function openSheet(){ document.getElementById('scrim').classList.add('open'); document.getElementById('sheet').classList.add('open'); }
+  function closeSheet(){ document.getElementById('scrim').classList.remove('open'); document.getElementById('sheet').classList.remove('open'); }
+  function salvar(){ closeSheet(); const t=document.getElementById('toast'); t.textContent='Localidade criada'; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1500); }
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/23-localidades.html",
+  "entry": "screens/23-localidades.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-16T23:56:07.240Z",
+  "updatedAt": "2026-06-16T23:56:07.240Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

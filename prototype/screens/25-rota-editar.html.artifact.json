@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/25-rota-editar.html",
+  "entry": "screens/25-rota-editar.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-16T23:56:49.083Z",
+  "updatedAt": "2026-06-16T23:56:49.083Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

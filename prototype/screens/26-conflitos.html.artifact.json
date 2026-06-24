@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/26-conflitos.html",
+  "entry": "screens/26-conflitos.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-16T23:57:34.505Z",
+  "updatedAt": "2026-06-16T23:57:34.505Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

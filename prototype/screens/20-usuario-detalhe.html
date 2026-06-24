@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Usuário</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  .uhead { display:flex; align-items:center; gap:16px; padding:4px 4px 18px; }
+  .uhead .avatar { width:64px; height:64px; font-size:23px; background:oklch(55% 0.13 250); }
+  .uhead .nm { font-family:var(--display); font-weight:700; font-size:21px; letter-spacing:-0.02em; }
+  .uhead .ph { font-size:13.5px; color:var(--muted); margin-top:2px; }
+  .actions { padding: 8px 20px calc(20px + env(safe-area-inset-bottom)); }
+  .danger-row { color:var(--danger); font-weight:600; }
+</style>
+</head>
+<body data-platform="ios">
+<div class="screen">
+  <div class="statusbar" data-statusbar></div>
+  <header class="appbar">
+    <a class="ab-back" href="18-usuarios.html" aria-label="Voltar"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></a>
+    <div class="ab-titles"><div class="ab-kicker">Usuário</div><h1>Editar pessoa</h1></div>
+  </header>
+
+  <div class="body">
+    <div class="uhead">
+      <span class="avatar">CN</span>
+      <div><div class="nm">Carla Nunes</div><div class="ph num">+55 (34) 9 9550-1180</div><div class="mt8"><span class="chip ok" style="height:24px"><span class="dot"></span>Ativa</span></div></div>
+    </div>
+
+    <div class="section-label">Papéis nesta empresa</div>
+    <div class="toggle-row">
+      <span class="tr-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3z"/><path d="M9 4v13M15 7v13"/></svg></span>
+      <span class="tr-main"><span class="tr-t">Motorista</span><span class="tr-s">Faz a coleta no campo</span></span>
+      <label class="switch"><input type="checkbox" checked /><span class="track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <span class="tr-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 6v6c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6l-8-4Z"/></svg></span>
+      <span class="tr-main"><span class="tr-t">Admin</span><span class="tr-s">Gerencia rotas, dados e correções</span></span>
+      <label class="switch"><input type="checkbox" /><span class="track"></span></label>
+    </div>
+
+    <div class="section-label">Ações</div>
+    <div class="list-group">
+      <a class="link-row" href="#" onclick="reenviar();return false;">
+        <span class="lr-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z"/></svg></span>
+        <span class="lr-m"><span class="lr-t">Reenviar convite</span><span class="lr-s">Por SMS ou WhatsApp</span></span>
+        <span class="lr-go"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
+      </a>
+      <a class="link-row danger-row" href="#" onclick="return false;">
+        <span class="lr-ic" style="background:var(--danger-wash);color:var(--danger)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18.4 6A2 2 0 0 1 20 8v0M6 6 5 20a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2L18 6M10 11v6M14 11v6M4 6h16M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></span>
+        <span class="lr-m"><span class="lr-t">Desativar usuário</span><span class="lr-s">Mantém o histórico, bloqueia o acesso</span></span>
+      </a>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button class="btn btn-primary btn-block btn-lg" onclick="salvar()">Salvar alterações</button>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+<script src="../js/chrome.js"></script>
+<script>
+  function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1600); }
+  function reenviar(){ toast('Convite reenviado'); }
+  function salvar(){ const t=document.getElementById('toast'); t.textContent='Alterações salvas'; t.classList.add('show'); setTimeout(()=>location.href='18-usuarios.html',1100); }
+</script>
+</body>
+</html>

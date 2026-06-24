@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Coleta · Central — Biblioteca</title>
+<link rel="stylesheet" href="app.css" />
+<link rel="stylesheet" href="css/biblioteca.css" />
+</head>
+<body>
+<div class="shell">
+  <aside class="side" id="side">
+    <div class="brand">
+      <span class="bm"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M12 3c0 0-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11Z" fill="#fff"/></svg></span>
+      <span class="bw">Coleta<small>Central de comando</small></span>
+    </div>
+    <nav class="nav">
+      <a class="nav-item" href="painel-web.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Visão geral</a>
+      <a class="nav-item" href="pendencias.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>Pendências<span class="ni-badge">2</span></a>
+      <a class="nav-item" href="rotas.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.4 19H14a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h5.6"/></svg>Rotas</a>
+      <a class="nav-item" href="produtores.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c0 0-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11Z"/></svg>Produtores</a>
+      <a class="nav-item" href="localidades.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>Localidades</a>
+      <a class="nav-item" href="equipe.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/></svg>Equipe</a>
+      <a class="nav-item active" href="biblioteca.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m23 7-7 5 7 5V7Z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>Biblioteca</a>
+    </nav>
+    <div class="side-foot">
+      <span class="tb-company"><span class="dot2"></span><span class="cn">Laticínio Boa Serra</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg><div class="menu" role="menu"><div class="mh">Trocar de empresa</div><button type="button" class="mi" role="menuitemradio" data-id="boaserra"><span class="mlogo" style="background:var(--brand)">BS</span><span class="mm"><span class="mt">Laticínio Boa Serra</span><span class="msub">Boa Serra · MG</span></span><svg class="mck" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></button><button type="button" class="mi" role="menuitemradio" data-id="valeverde"><span class="mlogo" style="background:oklch(55% 0.13 250)">VV</span><span class="mm"><span class="mt">Cooperativa Vale Verde</span><span class="msub">Três Pontas · MG</span></span><svg class="mck" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></button></div></span>
+      <div class="sf"><span class="av">AS</span><span class="sf-m"><span class="sf-t">Antônio Silva</span><span class="sf-s">Admin · Boa Serra</span></span></div>
+    </div>  </aside>
+  <div class="side-scrim" id="sideScrim" onclick="document.body.classList.remove('nav-open')"></div>
+
+  <div class="main">
+    <button class="nav-burger" id="burger" aria-label="Abrir menu" onclick="document.body.classList.toggle('nav-open')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+
+    <main class="content">
+      <div class="toolbar">
+        <span class="tb-search" style="display:flex;width:320px;max-width:60vw"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="busca" placeholder="Buscar vídeo instrutivo" /></span>
+        <span class="tb-spacer"></span>
+        <button class="btn btn-primary" onclick="abrirEnviar()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M5 20h14"/></svg>Enviar vídeo</button>
+      </div>
+
+      <!-- Acervo -->
+      <div class="vgrid" id="grid">
+        <!-- Temperatura -->
+        <article class="vcard" data-name="como medir a temperatura do leite">
+          <div class="vthumb" onclick="verVideo()"><span class="play"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="dur">0:48</span></div>
+          <div class="vbody">
+            <div class="vhead"><span class="vname">Como medir a temperatura do leite</span></div>
+            <span class="vmeta">MP4 · 14 MB · enviado 4 jun</span>
+            <div class="vtags"><span class="vtag">Temperatura</span><span class="vtag">2 rotas</span></div>
+            <div class="vactions">
+              <button class="btn btn-secondary btn-sm" onclick="verVideo()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>Ver</button>
+              <span class="vmenu">
+                <button class="vkebab" aria-label="Mais ações" onclick="toggleMenu(this)"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button>
+                <div class="vpop">
+                  <button onclick="acaoMenu(this,'Renomear vídeo (protótipo)')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Renomear</button>
+                  <button onclick="acaoMenu(this,'Ver rotas que usam este vídeo (protótipo)')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.4 19H14a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h5.6"/></svg>Ver rotas que usam</button>
+                  <button class="danger" onclick="acaoMenu(this,'Vídeo removido (protótipo)')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>Remover</button>
+                </div>
+              </span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Alizarol -->
+        <article class="vcard" data-name="teste do alizarol passo a passo">
+          <div class="vthumb t-aliz" onclick="verVideo()"><span class="play"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="dur">1:12</span></div>
+          <div class="vbody">
+            <div class="vhead"><span class="vname">Teste do alizarol passo a passo</span></div>
+            <span class="vmeta">MP4 · 22 MB · enviado 4 jun</span>
+            <div class="vtags"><span class="vtag">Alizarol</span><span class="vtag">3 rotas</span></div>
+            <div class="vactions">
+              <button class="btn btn-secondary btn-sm" onclick="verVideo()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>Ver</button>
+              <span class="vmenu">
+                <button class="vkebab" aria-label="Mais ações" onclick="toggleMenu(this)"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button>
+                <div class="vpop">
+                  <button onclick="acaoMenu(this,'Renomear vídeo (protótipo)')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Renomear</button>
+                  <button onclick="acaoMenu(this,'Ver rotas que usam este vídeo (protótipo)')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.4 19H14a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h5.6"/></svg>Ver rotas que usam</button>
+                  <button class="danger" onclick="acaoMenu(this,'Vídeo removido (protótipo)')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>Remover</button>
+                </div>
+              </span>
+            </div>
+          </div>
+        </article>
+
+        <!-- pH -->
+        <article class="vcard" data-name="como ler o ph com a fita">
+          <div class="vthumb t-ph" onclick="verVideo()"><span class="play"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="dur">0:39</span></div>
+          <div class="vbody">
+            <div class="vhead"><span class="vname">Como ler o pH com a fita</span></div>
+            <span class="vmeta">MP4 · 11 MB · enviado 11 jun</span>
+            <div class="vtags"><span class="vtag idle">Sem uso ainda</span></div>
+            <div class="vactions">
+              <button class="btn btn-secondary btn-sm" onclick="verVideo()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>Ver</button>
+              <span class="vmenu">
+                <button class="vkebab" aria-label="Mais ações" onclick="toggleMenu(this)"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button>
+                <div class="vpop">
+                  <button onclick="acaoMenu(this,'Renomear vídeo (protótipo)')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Renomear</button>
+                  <button onclick="acaoMenu(this,'Ver rotas que usam este vídeo (protótipo)')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.4 19H14a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h5.6"/></svg>Ver rotas que usam</button>
+                  <button class="danger" onclick="acaoMenu(this,'Vídeo removido (protótipo)')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>Remover</button>
+                </div>
+              </span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Amostra -->
+        <article class="vcard" data-name="coleta de amostra para análise">
+          <div class="vthumb t-geral" onclick="verVideo()"><span class="play"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="dur">1:05</span></div>
+          <div class="vbody">
+            <div class="vhead"><span class="vname">Coleta de amostra para análise</span></div>
+            <span class="vmeta">MP4 · 18 MB · enviado 28 mai</span>
+            <div class="vtags"><span class="vtag idle">Geral</span></div>
+            <div class="vactions">
+              <button class="btn btn-secondary btn-sm" onclick="verVideo()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>Ver</button>
+              <span class="vmenu">
+                <button class="vkebab" aria-label="Mais ações" onclick="toggleMenu(this)"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button>
+                <div class="vpop">
+                  <button onclick="acaoMenu(this,'Renomear vídeo (protótipo)')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Renomear</button>
+                  <button onclick="acaoMenu(this,'Ver rotas que usam este vídeo (protótipo)')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.4 19H14a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h5.6"/></svg>Ver rotas que usam</button>
+                  <button class="danger" onclick="acaoMenu(this,'Vídeo removido (protótipo)')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>Remover</button>
+                </div>
+              </span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Higienização -->
+        <article class="vcard" data-name="higienização do medidor">
+          <div class="vthumb t-geral" onclick="verVideo()"><span class="play"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="dur">0:52</span></div>
+          <div class="vbody">
+            <div class="vhead"><span class="vname">Higienização do medidor</span></div>
+            <span class="vmeta">MP4 · 9 MB · enviado 28 mai</span>
+            <div class="vtags"><span class="vtag idle">Geral</span></div>
+            <div class="vactions">
+              <button class="btn btn-secondary btn-sm" onclick="verVideo()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>Ver</button>
+              <span class="vmenu">
+                <button class="vkebab" aria-label="Mais ações" onclick="toggleMenu(this)"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button>
+                <div class="vpop">
+                  <button onclick="acaoMenu(this,'Renomear vídeo (protótipo)')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Renomear</button>
+                  <button onclick="acaoMenu(this,'Ver rotas que usam este vídeo (protótipo)')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.4 19H14a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h5.6"/></svg>Ver rotas que usam</button>
+                  <button class="danger" onclick="acaoMenu(this,'Vídeo removido (protótipo)')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>Remover</button>
+                </div>
+              </span>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- Estado vazio da busca -->
+      <div class="empty" id="vazio" style="display:none">
+        <div class="ei"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></div>
+        Nenhum vídeo encontrado com esse nome.
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- Modal: enviar vídeo -->
+<div class="scrim" id="enviarScrim" onclick="fecharEnviar()"></div>
+<div class="modal" id="enviarModal" role="dialog" aria-modal="true">
+  <h3>Enviar vídeo instrutivo</h3>
+  <p class="m-lead">Grave no celular ou escolha um arquivo de vídeo. Depois de enviado, ele fica disponível para vincular aos testes de qualquer rota.</p>
+  <div class="field">
+    <label>Nome do vídeo <span class="req">*</span></label>
+    <input class="input" placeholder="Ex.: Como medir a temperatura do leite" />
+  </div>
+  <div class="field">
+    <label>Arquivo (MP4)</label>
+    <input class="input" type="text" placeholder="Selecionar arquivo…" onfocus="this.blur()" readonly style="cursor:pointer;color:var(--faint)" onclick="window.toast('Selecionar arquivo do dispositivo (protótipo)')" />
+  </div>
+  <div class="m-actions">
+    <button class="btn btn-secondary" onclick="fecharEnviar()">Cancelar</button>
+    <button class="btn btn-primary" onclick="confirmarEnviar()">Enviar vídeo</button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<!-- carrega o shell sempre na versão mais recente (evita cache antigo durante a iteração) -->
+<script>document.write('<script src="shell.js?v=' + Date.now() + '"><\/script>');</script>
+<script>document.write('<script src="js/biblioteca.js?v=' + Date.now() + '"><\/script>');</script>
+</body>
+</html>

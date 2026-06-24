@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "web/pendencias.html",
+  "entry": "web/pendencias.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-22T14:02:41.821Z",
+  "updatedAt": "2026-06-22T14:02:41.821Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

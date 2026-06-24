@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Qualidade</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  .qcard { background:var(--surface); border:1px solid var(--border); border-radius:var(--r-lg); padding:18px; box-shadow:var(--shadow-1); }
+  .qcard + .qcard { margin-top:14px; }
+  .qhead { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+  .qhead .qi { width:36px; height:36px; border-radius:10px; background:var(--brand-wash); color:var(--brand); display:grid; place-items:center; flex:0 0 auto; }
+  .qhead .qt { font-weight:600; font-size:16px; }
+  .qhead .qs { font-size:12.5px; color:var(--muted); }
+
+  .temp { display:flex; align-items:center; justify-content:space-between; }
+  .temp .stp { width:56px; height:56px; border-radius:50%; background:var(--surface-2); border:1.5px solid var(--border-2); font-size:26px; font-weight:600; color:var(--fg); display:grid; place-items:center; }
+  .temp .stp:active { background:var(--brand-wash); }
+  .temp .reading { text-align:center; }
+  .temp .reading .v { font-family:var(--display); font-weight:700; font-size:52px; letter-spacing:-0.03em; line-height:1; font-variant-numeric:tabular-nums; }
+  .temp .reading .v small { font-size:22px; color:var(--muted); }
+  .tbar { height:8px; border-radius:var(--r-pill); background:linear-gradient(90deg, oklch(70% 0.15 230), oklch(75% 0.14 150) 45%, oklch(75% 0.16 70) 75%, oklch(65% 0.2 25)); margin-top:16px; position:relative; }
+  .tbar .mk { position:absolute; top:-4px; width:16px; height:16px; border-radius:50%; background:#fff; border:3px solid var(--fg); transform:translateX(-50%); transition:left .15s ease; }
+  .tscale { display:flex; justify-content:space-between; font-size:11px; color:var(--faint); margin-top:6px; }
+
+  .choice2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .choice2 button { min-height:98px; padding:18px 14px; border-radius:var(--r); border:1.5px solid var(--border-2); background:var(--surface-2); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; font-weight:600; font-size:16px; line-height:1.2; color:var(--fg); }
+  .choice2 button .em { width:28px; height:28px; margin-bottom:2px; }
+  .choice2 button[aria-pressed="true"].ok { background:var(--ok-wash); border-color:var(--ok); color:oklch(40% 0.12 150); }
+  .choice2 button[aria-pressed="true"].bad { background:var(--danger-wash); border-color:var(--danger); color:oklch(46% 0.17 25); }
+  .choice2 button .sub { font-size:11.5px; font-weight:500; color:var(--muted); }
+
+  /* Vídeo instrutivo — ícone "?" discreto ao lado da medição */
+  .qhelp { margin-left:auto; flex:0 0 auto; width:36px; height:36px; border-radius:50%; border:1.5px solid var(--border-2); background:var(--surface); color:var(--brand); display:grid; place-items:center; box-shadow:var(--shadow-1); }
+  .qhelp:active { background:var(--brand-wash); border-color:var(--brand); }
+
+  /* Temperatura digitável (mantém o ajuste pelos botões) */
+  .temp .reading .v .tin { font:inherit; font-variant-numeric:tabular-nums; width:2.7em; text-align:center; color:inherit; background:transparent; border:0; border-bottom:2px solid var(--border-2); outline:0; padding:0 2px; }
+  .temp .reading .v .tin:focus { border-bottom-color:var(--brand); }
+
+  /* Captura de evidência (foto/vídeo do teste) */
+  .evid { display:flex; align-items:center; gap:12px; width:100%; min-height:58px; margin-top:12px; border:1.5px dashed var(--border-2); border-radius:var(--r); padding:0 16px; background:var(--surface); color:var(--fg); font-weight:600; font-size:15px; }
+  .evid .vi { width:40px; height:40px; border-radius:10px; background:var(--danger-wash); color:var(--danger); display:grid; place-items:center; flex:0 0 auto; }
+  .evid .req { margin-left:auto; font-size:11px; font-weight:600; color:var(--faint); }
+  .evid.recorded { border-style:solid; border-color:var(--ok); background:var(--ok-wash); }
+  .evid.recorded .vi { background:oklch(90% 0.07 150); color:oklch(42% 0.12 150); }
+  .evid.recorded .req { color:oklch(45% 0.12 150); }
+
+  .ph-input { display:flex; align-items:center; gap:12px; }
+  .ph-input input { flex:1; min-width:0; height:56px; border:1.5px solid var(--border-2); border-radius:var(--r); padding:0 16px; font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; background:var(--surface); outline:0; }
+  .ph-input input:focus { border-color:var(--brand); box-shadow:0 0 0 4px var(--brand-wash); }
+  .ph-input .opt { font-size:12px; color:var(--faint); }
+
+  .q-empty { text-align:center; padding:60px 24px; }
+  .q-empty .ei { width:64px; height:64px; border-radius:20px; background:var(--surface-2); color:var(--faint); display:grid; place-items:center; margin:0 auto 18px; }
+  .q-empty h2 { font-family:var(--display); font-weight:700; font-size:22px; letter-spacing:-0.02em; }
+  .q-empty p { font-size:14px; color:var(--muted); margin-top:8px; line-height:1.5; }
+
+  .body { overflow-x: hidden; }
+  .actions { padding: 18px 20px calc(20px + env(safe-area-inset-bottom)); }
+
+  /* Player do vídeo instrutivo */
+  .player { position:relative; border-radius:18px; overflow:hidden; aspect-ratio:16/9; background:linear-gradient(150deg, oklch(40% 0.06 200), oklch(30% 0.05 160)); display:grid; place-items:center; margin-bottom:14px; }
+  .player .pbtn { width:58px; height:58px; border-radius:50%; background:oklch(100% 0 0 / .92); display:grid; place-items:center; color:var(--fg); box-shadow:var(--shadow-2); }
+  .player .pbtn svg { margin-left:3px; }
+</style>
+</head>
+<body data-platform="ios">
+<div class="screen">
+  <div class="statusbar" data-statusbar></div>
+
+  <header class="appbar">
+    <a class="ab-back" href="05-localidade.html" aria-label="Voltar">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+    </a>
+    <div class="ab-titles">
+      <div class="ab-kicker">Qualidade da localidade</div>
+      <h1>Comunidade Pé de Serra</h1>
+    </div>
+  </header>
+
+  <div class="body">
+    <!-- Temperatura -->
+    <section class="qcard" data-test="temperatura" hidden>
+      <div class="qhead">
+        <span class="qi"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0Z"/><path d="M12 9v6"/></svg></span>
+        <div><div class="qt">Temperatura</div><div class="qs">O ideal é até 4°C</div></div>
+      </div>
+      <div class="temp">
+        <button class="stp" onclick="temp(-1)" aria-label="Diminuir">−</button>
+        <div class="reading"><div class="v num"><input id="tval" class="tin" type="text" inputmode="decimal" value="3,8" aria-label="Temperatura em graus Celsius" /><small>°C</small></div></div>
+        <button class="stp" onclick="temp(1)" aria-label="Aumentar">+</button>
+      </div>
+      <div class="tbar"><span class="mk" id="tmk" style="left:31.6%"></span></div>
+      <div class="tscale"><span>0°</span><span>4°</span><span>8°</span><span>12°</span></div>
+      <div class="center mt12"><span class="chip ok" id="tchip"><span class="dot"></span>Dentro do esperado</span></div>
+      <div data-slot-evid></div>
+    </section>
+
+    <!-- Alizarol -->
+    <section class="qcard" data-test="alizarol" hidden>
+      <div class="qhead">
+        <span class="qi"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4M12 2v6.5l5 8.5a2 2 0 0 1-1.7 3H8.7A2 2 0 0 1 7 17l5-8.5"/><path d="M8.5 14h7"/></svg></span>
+        <div><div class="qt">Teste do alizarol</div><div class="qs">O leite ficou estável ou coalhou?</div></div>
+      </div>
+      <div class="choice2">
+        <button class="ok" aria-pressed="true" onclick="aliz(this)">
+          <svg class="em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+          Estável<span class="sub">leite bom</span>
+        </button>
+        <button class="bad" aria-pressed="false" onclick="aliz(this)">
+          <svg class="em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          Coalhou<span class="sub">avisar o laticínio</span>
+        </button>
+      </div>
+      <div data-slot-evid></div>
+    </section>
+
+    <!-- pH -->
+    <section class="qcard" data-test="ph" hidden>
+      <div class="qhead">
+        <span class="qi"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 3v6l-5 8a2 2 0 0 0 1.7 3h12.6A2 2 0 0 0 20 17l-5-8V3" stroke-linejoin="round"/><path d="M9 3h6" stroke-linecap="round"/></svg></span>
+        <div><div class="qt">pH</div></div>
+      </div>
+      <div class="ph-input">
+        <input type="text" inputmode="decimal" placeholder="6,7" />
+      </div>
+      <div data-slot-evid></div>
+    </section>
+
+    <!-- Vazio: nenhum teste habilitado -->
+    <section class="q-empty" id="qEmpty" hidden>
+      <div class="ei"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4M12 2v6.5l5 8.5a2 2 0 0 1-1.7 3H8.7A2 2 0 0 1 7 17l5-8.5"/><path d="M4 4l16 16"/></svg></div>
+      <h2>Sem exame de qualidade</h2>
+      <p>Esta rota não pede nenhum teste de qualidade. É só registrar a coleta normalmente.</p>
+    </section>
+  </div>
+
+  <div class="actions" id="actions">
+    <button class="btn btn-primary btn-block btn-lg" onclick="location.href='05-localidade.html'">Salvar qualidade</button>
+  </div>
+
+  <!-- Bottom sheet: player do vídeo instrutivo -->
+  <div class="bsheet-scrim" id="scrim" onclick="fecharVideo()"></div>
+  <div class="bsheet" id="vsheet">
+    <div class="grab"></div>
+    <div class="player"><span class="pbtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span></div>
+    <h3 id="vTitle">Vídeo instrutivo</h3>
+    <p class="bs-lead" id="vSub">Veja o passo a passo antes de fazer o teste.</p>
+    <div class="bs-actions mt16">
+      <button class="btn btn-secondary btn-block" onclick="fecharVideo()">Fechar</button>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+<script src="../js/chrome.js"></script>
+<script>
+  // ---- Configuração vinda da tela de rota (21). Default se aberto direto. ----
+  var DEFAULT_CFG = {
+    temperatura: { on:true,  evidencia:'nenhuma', video:null, videoDur:null },
+    alizarol:    { on:true,  evidencia:'video',   video:'Teste do alizarol passo a passo', videoDur:'1:12' },
+    ph:          { on:false, evidencia:'nenhuma', video:null, videoDur:null }
+  };
+  var cfg;
+  try { cfg = JSON.parse(localStorage.getItem('coleta.qual.config')) || DEFAULT_CFG; }
+  catch (e) { cfg = DEFAULT_CFG; }
+
+  var icoVid = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m23 7-7 5 7 5V7Z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>';
+  var icoFoto = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z"/><circle cx="12" cy="13" r="4"/></svg>';
+  var icoCheck = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+
+  var ativos = 0;
+  ['temperatura','alizarol','ph'].forEach(function (test) {
+    var c = cfg[test] || { on:false };
+    var sec = document.querySelector('.qcard[data-test="' + test + '"]');
+    if (!c.on) { return; }
+    sec.hidden = false; ativos++;
+
+    // Vídeo instrutivo — ícone "?" discreto ao lado do título da medição
+    if (c.video) {
+      var help = document.createElement('button');
+      help.type = 'button';
+      help.className = 'qhelp';
+      help.setAttribute('aria-label', 'Como fazer este teste');
+      help.title = 'Como fazer';
+      help.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>';
+      help.addEventListener('click', function () { abrirVideo(c.video); });
+      sec.querySelector('.qhead').appendChild(help);
+    }
+
+    // Captura de evidência
+    if (c.evidencia && c.evidencia !== 'nenhuma') {
+      var foto = c.evidencia === 'foto';
+      var ev = document.createElement('button');
+      ev.className = 'evid';
+      ev.dataset.kind = c.evidencia;
+      ev.innerHTML = '<span class="vi">' + (foto ? icoFoto : icoVid) + '</span>' +
+        '<span class="evtxt">' + (foto ? 'Tirar foto do teste' : 'Gravar vídeo do teste') + '</span>' +
+        '<span class="req">obrigatório</span>';
+      ev.addEventListener('click', function () { toggleEvid(ev, foto); });
+      sec.querySelector('[data-slot-evid]').appendChild(ev);
+    }
+  });
+
+  if (ativos === 0) {
+    document.getElementById('qEmpty').hidden = false;
+    document.getElementById('actions').innerHTML =
+      '<button class="btn btn-primary btn-block btn-lg" onclick="location.href=\'05-localidade.html\'">Voltar à coleta</button>';
+  }
+
+  function toggleEvid(el, foto) {
+    var on = el.classList.toggle('recorded');
+    var txt = el.querySelector('.evtxt'), ic = el.querySelector('.vi');
+    if (on) { ic.innerHTML = icoCheck; txt.textContent = foto ? 'Foto anexada' : 'Vídeo gravado · 6s'; el.querySelector('.req').textContent = 'pronto'; }
+    else { ic.innerHTML = foto ? icoFoto : icoVid; txt.textContent = foto ? 'Tirar foto do teste' : 'Gravar vídeo do teste'; el.querySelector('.req').textContent = 'obrigatório'; }
+  }
+
+  // Player
+  function abrirVideo(title) {
+    document.getElementById('vTitle').textContent = title;
+    document.getElementById('scrim').classList.add('open');
+    document.getElementById('vsheet').classList.add('open');
+  }
+  function fecharVideo() {
+    document.getElementById('scrim').classList.remove('open');
+    document.getElementById('vsheet').classList.remove('open');
+  }
+
+  // Temperatura — digitável e ajustável pelos botões
+  var tv=document.getElementById('tval'), tm=document.getElementById('tmk'), tc=document.getElementById('tchip');
+  function parseT(){ var n=parseFloat(String(tv.value).replace(',','.')); return isNaN(n)?null:n; }
+  function renderT(n){
+    if(n===null){ tc.className='chip'; tc.innerHTML='<span class="dot"></span>Digite a temperatura'; tm.style.left='0%'; return; }
+    var c=Math.max(0,Math.min(12,n)); tm.style.left=(c/12*100)+'%';
+    if(n<=4){ tc.className='chip ok'; tc.innerHTML='<span class="dot"></span>Dentro do esperado'; }
+    else { tc.className='chip warn'; tc.innerHTML='<span class="dot"></span>Acima do ideal — registrado'; }
+  }
+  function temp(d){ var n=parseT(); if(n===null)n=0; n=Math.max(0,Math.min(12,Math.round((n+d)*10)/10)); tv.value=n.toFixed(1).replace('.',','); renderT(n); }
+  tv.addEventListener('input', function(){ renderT(parseT()); });
+  tv.addEventListener('blur', function(){ var n=parseT(); if(n!==null){ n=Math.max(0,Math.min(12,n)); tv.value=n.toFixed(1).replace('.',','); renderT(n); } });
+  renderT(parseT());
+  function aliz(btn){ document.querySelectorAll('.choice2 button').forEach(function(b){ b.setAttribute('aria-pressed','false'); }); btn.setAttribute('aria-pressed','true'); }
+</script>
+</body>
+</html>

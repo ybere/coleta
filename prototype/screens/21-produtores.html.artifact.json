@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/21-produtores.html",
+  "entry": "screens/21-produtores.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-16T23:55:27.956Z",
+  "updatedAt": "2026-06-16T23:55:27.956Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

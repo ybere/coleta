@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/24-rotas.html",
+  "entry": "screens/24-rotas.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-16T23:56:25.515Z",
+  "updatedAt": "2026-06-16T23:56:25.515Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

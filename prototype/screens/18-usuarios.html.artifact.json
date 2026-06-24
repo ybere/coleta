@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/18-usuarios.html",
+  "entry": "screens/18-usuarios.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-16T23:54:03.836Z",
+  "updatedAt": "2026-06-16T23:54:03.836Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

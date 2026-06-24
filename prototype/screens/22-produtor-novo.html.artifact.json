@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/22-produtor-novo.html",
+  "entry": "screens/22-produtor-novo.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-16T23:55:42.317Z",
+  "updatedAt": "2026-06-16T23:55:42.317Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

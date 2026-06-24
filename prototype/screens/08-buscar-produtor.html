@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Escolher produtor</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  .intro { font-size: 13.5px; color: var(--muted); line-height: 1.5; margin: 0 4px 14px; }
+  .bigsearch { display: flex; align-items: center; gap: 12px; height: 58px; padding: 0 16px; background: var(--surface); border: 1.5px solid var(--border-2); border-radius: var(--r); box-shadow: var(--shadow-1); }
+  .bigsearch:focus-within { border-color: var(--brand); box-shadow: 0 0 0 4px var(--brand-wash); }
+  .bigsearch svg { color: var(--faint); flex: 0 0 auto; }
+  .bigsearch input { flex: 1; border: 0; background: none; outline: 0; font-size: 17px; color: var(--fg); }
+  .bigsearch input::placeholder { color: var(--faint); }
+
+  .empty { text-align: center; padding: 40px 24px; color: var(--muted); }
+  .empty .ei { width: 56px; height: 56px; border-radius: 16px; background: var(--surface-2); color: var(--faint); display: grid; place-items: center; margin: 0 auto 14px; }
+  .empty .et { font-weight: 600; font-size: 15px; color: var(--fg); }
+  .empty .es { font-size: 13px; margin-top: 4px; }
+
+  .newprod { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; min-height: 64px; padding: 14px 16px; margin-top: 8px; background: var(--surface); border: 1.5px dashed var(--border-2); border-radius: var(--r); }
+  .newprod:active { background: var(--surface-2); }
+  .newprod .np-ic { width: 42px; height: 42px; border-radius: 12px; background: var(--brand-wash); color: var(--brand); display: grid; place-items: center; flex: 0 0 auto; }
+  .newprod .np-t { display: block; font-weight: 600; font-size: 15px; }
+  .newprod .np-s { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+</style>
+</head>
+<body data-platform="ios">
+<div class="screen">
+  <div class="statusbar" data-statusbar></div>
+  <header class="appbar">
+    <a class="ab-back" href="04-rota.html" aria-label="Voltar"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></a>
+    <div class="ab-titles"><div class="ab-kicker">Fora da rota</div><h1>Escolher produtor</h1></div>
+  </header>
+
+  <div class="body">
+    <p class="intro">Busque o produtor que você vai coletar agora, mesmo que ele não esteja na rota de hoje.</p>
+
+    <div class="bigsearch">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="q" type="text" placeholder="Digite o nome do produtor" autocomplete="off" />
+    </div>
+
+    <div class="section-label" id="countLabel">Todos os produtores</div>
+    <div id="list"></div>
+
+    <div class="empty" id="empty" hidden>
+      <div class="ei"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></div>
+      <div class="et">Nenhum produtor encontrado</div>
+      <div class="es">Confira o nome ou registre uma coleta avulsa.</div>
+    </div>
+
+    <a class="newprod" href="09-avulsa-motorista.html">
+      <span class="np-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h7l1.5 3a4 4 0 0 1 .5 2v6a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><path d="M14 8l2-3h2"/></svg></span>
+      <span><span class="np-t">Não está na lista? Registrar coleta avulsa</span><span class="np-s">O laticínio confere e liga ao produtor depois</span></span>
+    </a>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+<script src="../js/chrome.js"></script>
+<script>
+  var PRODUTORES = [
+    { n:'Maria das Graças', l:'Sítio Boa Vista' },
+    { n:'José Pereira',     l:'Comunidade Pé de Serra' },
+    { n:'Antônio Bezerra',  l:'Comunidade Pé de Serra' },
+    { n:'Sítio do Zé',      l:'Comunidade Pé de Serra' },
+    { n:'Pedro Lima',       l:'Recanto do Vale' },
+    { n:'Tereza Andrade',   l:'Bairro Rural Ipê' },
+    { n:'João Mendes',      l:'Sítio Três Lagoas' },
+    { n:'Benedita Rocha',   l:'Sítio Três Lagoas' }
+  ];
+
+  function semAcento(s){ return s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); }
+  function iniciais(nome){ var p = nome.trim().split(/\s+/); return ((p[0]||'')[0] + (p[1]||'')[0] || (p[0]||'')[0]).toUpperCase(); }
+
+  var listEl = document.getElementById('list'),
+      emptyEl = document.getElementById('empty'),
+      countEl = document.getElementById('countLabel'),
+      q = document.getElementById('q');
+
+  function render(filtro){
+    var f = semAcento(filtro || '');
+    var itens = PRODUTORES.filter(function(p){ return !f || semAcento(p.n).indexOf(f) > -1 || semAcento(p.l).indexOf(f) > -1; });
+    emptyEl.hidden = itens.length > 0;
+    countEl.textContent = filtro ? itens.length + (itens.length === 1 ? ' produtor encontrado' : ' produtores encontrados') : 'Todos os produtores';
+    listEl.innerHTML = itens.map(function(p){
+      return '<a class="row" href="06-coleta.html">' +
+        '<span class="r-lead">' + iniciais(p.n) + '</span>' +
+        '<span class="r-main"><span class="r-title">' + p.n + '</span><span class="r-sub">' + p.l + '</span></span>' +
+        '<span class="r-trail"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--faint)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>' +
+        '</a>';
+    }).join('');
+  }
+
+  q.addEventListener('input', function(){ render(q.value); });
+  render('');
+</script>
+</body>
+</html>

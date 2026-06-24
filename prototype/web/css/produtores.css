@@ -1,0 +1,9 @@
+/* hint do form (reaproveitado do app, sem nova funcionalidade) */
+  .field-hint{font-size:12.5px;color:var(--faint);margin:7px 2px 0;line-height:1.45}
+  /* linha com switch dentro do modal (mescla do toggle-row do app) */
+  .toggle-row{display:flex;align-items:center;gap:14px;padding:12px 0 2px}
+  .toggle-row .tr-main{flex:1;min-width:0}
+  .toggle-row .tr-t{display:block;font-weight:600;font-size:14px}
+  .toggle-row .tr-s{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
+  /* estado vazio da busca */
+  .tbl-empty{display:none;padding:34px 18px;text-align:center;color:var(--faint);font-size:14px}

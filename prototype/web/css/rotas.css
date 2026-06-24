@@ -1,0 +1,15 @@
+.rt-day{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--brand)}
+  .rt-name{font-weight:600;font-size:15px;letter-spacing:-.01em}
+  /* linha de rota clicável */
+  .rota-row{cursor:pointer}
+  .rota-row:focus-visible{outline:3px solid var(--brand);outline-offset:-3px}
+
+  /* ações por linha: ícone kebab + menu (mesmo padrão do histórico) */
+  .iact{width:36px;height:36px;border-radius:9px;border:1px solid var(--border);background:var(--surface);display:grid;place-items:center;color:var(--muted);flex:0 0 auto;transition:color .15s,border-color .15s,background .15s}
+  .iact:hover{color:var(--brand);border-color:var(--brand);background:var(--brand-wash)}
+  .rowmenu{position:fixed;z-index:80;min-width:222px;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-2);padding:6px;display:none}
+  .rowmenu.open{display:block}
+  .rm-item{display:flex;align-items:center;gap:11px;width:100%;padding:9px 11px;border-radius:9px;font-size:14px;font-weight:550;color:var(--fg);text-align:left;background:none;border:0;cursor:pointer}
+  .rm-item:hover{background:var(--surface-2)}
+  .rm-item svg{color:var(--muted);flex:0 0 auto}
+  .rm-item:hover svg{color:var(--brand)}

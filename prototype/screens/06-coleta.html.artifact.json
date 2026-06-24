@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/06-coleta.html",
+  "entry": "screens/06-coleta.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-16T22:18:31.173Z",
+  "updatedAt": "2026-06-16T22:18:31.173Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

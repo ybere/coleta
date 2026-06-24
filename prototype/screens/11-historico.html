@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Histórico</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  .week { position:relative; overflow:hidden; border-radius:var(--r-lg); padding:20px; color:#fff; box-shadow:var(--shadow-2);
+    background: linear-gradient(160deg, oklch(34% 0.09 158), oklch(28% 0.06 165)); }
+  .week .wl { font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; opacity:.8; }
+  .week .wv { font-family:var(--display); font-weight:700; font-size:40px; letter-spacing:-0.03em; margin-top:4px; }
+  .week .wv small { font-size:20px; opacity:.85; }
+  .week .wmeta { display:flex; gap:18px; margin-top:6px; font-size:13.5px; opacity:.9; }
+  .week .spark { position:absolute; right:16px; bottom:16px; display:flex; align-items:flex-end; gap:5px; height:48px; }
+  .week .spark i { width:9px; border-radius:3px; background:oklch(100% 0 0 / .55); }
+
+  .row .r-lead { display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1; gap:2px; background:var(--surface-2); color:var(--fg); }
+  .row .r-lead b { font-family:var(--display); font-size:18px; font-weight:700; }
+  .row .r-lead span { font-size:9.5px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+</style>
+</head>
+<body data-platform="ios">
+<div class="screen has-tabs">
+  <div class="statusbar" data-statusbar></div>
+  <header class="appbar"><div class="ab-titles"><div class="ab-kicker">Suas coletas</div><h1>Histórico</h1></div></header>
+
+  <div class="body">
+    <section class="week">
+      <div class="wl">Esta semana</div>
+      <div class="wv num">5.840 <small>L</small></div>
+      <div class="wmeta"><span>6 rotas</span><span>68 produtores</span></div>
+      <div class="spark"><i style="height:60%"></i><i style="height:80%"></i><i style="height:55%"></i><i style="height:90%"></i><i style="height:70%"></i><i style="height:100%"></i></div>
+    </section>
+
+    <div class="section-label">Junho</div>
+
+    <div class="row" id="rowHoje"><span class="r-lead"><b>16</b><span>Ter</span></span><span class="r-main"><span class="r-title">Rota Terça · Sul</span><span class="r-sub">14 produtores</span></span><span class="r-trail"><span class="r-amount num">1.180 <small>L</small></span><span class="chip ok" style="height:24px"><span class="dot"></span>Enviado</span></span></div>
+
+    <div class="row"><span class="r-lead"><b>15</b><span>Seg</span></span><span class="r-main"><span class="r-title">Rota Segunda · Norte</span><span class="r-sub">16 produtores</span></span><span class="r-trail"><span class="r-amount num">1.420 <small>L</small></span><span class="chip ok" style="height:24px"><span class="dot"></span>Enviado</span></span></div>
+
+    <a class="row" href="13-painel.html"><span class="r-lead"><b>12</b><span>Sex</span></span><span class="r-main"><span class="r-title">Rota Sexta · Leste</span><span class="r-sub">12 produtores</span></span><span class="r-trail"><span class="r-amount num">1.305 <small>L</small></span><span class="chip warn" style="height:24px"><span class="dot"></span>Reaberta</span></span></a>
+
+    <a class="row" href="13-painel.html"><span class="r-lead"><b>11</b><span>Qui</span></span><span class="r-main"><span class="r-title">Rota Quinta · Oeste</span><span class="r-sub">13 produtores · com substituto</span></span><span class="r-trail"><span class="r-amount num">1.260 <small>L</small></span><span class="chip danger" style="height:24px"><span class="dot"></span>Conflito</span></span></a>
+
+    <div class="row"><span class="r-lead"><b>10</b><span>Qua</span></span><span class="r-main"><span class="r-title">Rota Quarta · Centro</span><span class="r-sub">11 produtores</span></span><span class="r-trail"><span class="r-amount num">980 <small>L</small></span><span class="chip ok" style="height:24px"><span class="dot"></span>Enviado</span></span></div>
+  </div>
+
+  <nav class="tabbar">
+    <a class="tab" href="03-inicio.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h14V9.5"/></svg>Início</a>
+    <a class="tab" href="04-rota.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.4 19H14a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h5.6"/></svg>Rota</a>
+    <a class="tab active" href="11-historico.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 8v4l3 2"/></svg>Histórico</a>
+    <a class="tab" href="13-painel.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Painel</a>
+  </nav>
+  <div class="home-indicator"></div>
+</div>
+<script src="../js/chrome.js"></script>
+<script>
+  // Status de entrega no laticínio (reflete a confirmação opcional do motorista)
+  (function(){
+    var st=null; try{ st=localStorage.getItem('coleta.entrega'); }catch(e){}
+    var pend = (st === 'pendente');
+    var row=document.getElementById('rowHoje'); if(!row) return;
+    var trail=row.querySelector('.r-trail'); if(!trail) return;
+    var chip=document.createElement('span');
+    chip.className='chip ' + (pend ? 'warn' : 'ok'); chip.style.height='24px';
+    chip.innerHTML='<span class="dot"></span>' + (pend ? 'Entrega pendente' : 'Entregue');
+    trail.appendChild(chip);
+  })();
+</script>
+</body>
+</html>

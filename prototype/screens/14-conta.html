@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Conta</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  .prof { display:flex; align-items:center; gap:16px; padding:6px 4px 18px; }
+  .prof .avatar { width:68px; height:68px; font-size:24px; background:linear-gradient(160deg,var(--brand),oklch(44% 0.1 162)); }
+  .prof .nm { font-family:var(--display); font-weight:700; font-size:22px; letter-spacing:-0.02em; }
+  .prof .ph { font-size:13.5px; color:var(--muted); margin-top:2px; }
+  .prof .roles { display:flex; gap:6px; margin-top:8px; }
+  .company-card { display:flex; align-items:center; gap:14px; }
+  .company-card .cc-ic { width:46px; height:46px; border-radius:13px; background:var(--brand-wash); color:var(--brand); display:grid; place-items:center; flex:0 0 auto; }
+  .company-card .cc-m { flex:1; }
+  .company-card .cc-t { font-weight:700; font-family:var(--display); font-size:17px; letter-spacing:-0.01em; }
+  .company-card .cc-s { font-size:12.5px; color:var(--muted); margin-top:1px; }
+  .sair { color:var(--danger); font-weight:600; }
+</style>
+</head>
+<body data-platform="ios">
+<div class="screen">
+  <div class="statusbar" data-statusbar></div>
+  <header class="appbar">
+    <a class="ab-back" href="03-inicio.html" aria-label="Voltar"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></a>
+    <div class="ab-titles"><div class="ab-kicker">Você</div><h1>Conta</h1></div>
+  </header>
+
+  <div class="body">
+    <div class="prof">
+      <span class="avatar">AS</span>
+      <div>
+        <div class="nm">Antônio Silva</div>
+        <div class="ph num">+55 (34) 9 8123-4567</div>
+        <div class="roles"><span class="chip brand">Admin</span><span class="chip"><span class="dot"></span>Motorista</span></div>
+      </div>
+    </div>
+
+    <div class="section-label">Empresa</div>
+    <div class="card company-card">
+      <span class="cc-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l6-4 6 4v13"/><path d="M15 21V11l6 4v6"/><path d="M9 21v-5h0"/></svg></span>
+      <div class="cc-m"><div class="cc-t">Laticínio Boa Serra</div><div class="cc-s">Admin e Motorista</div></div>
+      <button class="btn-ghost" style="font-size:14px" onclick="openSheet()">Trocar</button>
+    </div>
+
+    <div class="section-label" id="modoLabel">Ver o app como</div>
+    <div class="seg" id="papelSeg" style="margin-bottom:4px">
+      <button data-papel="admin">Admin + Motorista</button>
+      <button data-papel="motorista">Só Motorista</button>
+    </div>
+    <p class="field-hint" id="papelHint">No modo "Só Motorista", a aba <b>Painel</b> (gestão) some — fica só a operação de campo.</p>
+
+    <div class="section-label">Conta</div>
+    <div class="list-group">
+      <a class="link-row" href="15-meus-dados.html">
+        <span class="lr-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.5 3-6 7-6s7 2.5 7 6"/></svg></span>
+        <span class="lr-m"><span class="lr-t">Meus dados</span><span class="lr-s">Nome e telefone</span></span>
+        <span class="lr-go"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
+      </a>
+      <a class="link-row" href="17-avisos.html">
+        <span class="lr-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></span>
+        <span class="lr-m"><span class="lr-t">Avisos</span><span class="lr-s">Convites, conflitos e rotas</span></span>
+        <span class="lr-badge">3</span>
+      </a>
+      <a class="link-row" href="#">
+        <span class="lr-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.8.4-1 .9-1 1.7M12 17h.01"/></svg></span>
+        <span class="lr-m"><span class="lr-t">Ajuda</span><span class="lr-s">Como usar o app</span></span>
+        <span class="lr-go"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
+      </a>
+    </div>
+
+    <button class="btn btn-secondary btn-block mt20 sair" onclick="location.href='01-login.html'">Sair do app</button>
+    <p class="faint center mt8" style="font-size:12px">Versão 1.0 · Coleta</p>
+  </div>
+
+  <!-- trocar empresa/papel -->
+  <div class="bsheet-scrim" id="scrim" onclick="closeSheet()"></div>
+  <div class="bsheet" id="sheet" role="dialog" aria-modal="true">
+    <div class="grab"></div>
+    <h3>Trocar de empresa</h3>
+    <p class="bs-lead">Você participa de mais de uma empresa. Escolha em qual quer trabalhar agora.</p>
+    <div class="bs-list">
+      <label class="opt-card radio sel">
+        <span class="ck"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span>
+        <span class="oc-main"><span class="oc-t">Laticínio Boa Serra</span><span class="oc-s">Admin e Motorista</span></span>
+      </label>
+      <label class="opt-card radio">
+        <span class="ck"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span>
+        <span class="oc-main"><span class="oc-t">Cooperativa Vale Verde</span><span class="oc-s">Motorista</span></span>
+      </label>
+    </div>
+    <button class="btn btn-primary btn-block btn-lg" onclick="closeSheet()">Confirmar</button>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+<script src="../js/chrome.js"></script>
+<script>
+  function openSheet(){ document.getElementById('scrim').classList.add('open'); document.getElementById('sheet').classList.add('open'); }
+  function closeSheet(){ document.getElementById('scrim').classList.remove('open'); document.getElementById('sheet').classList.remove('open'); }
+  document.querySelectorAll('#sheet .opt-card').forEach(o=>o.addEventListener('click',()=>{ document.querySelectorAll('#sheet .opt-card').forEach(x=>x.classList.remove('sel')); o.classList.add('sel'); }));
+
+  // Papel (Admin+Motorista x Só Motorista) — controla a aba Painel via localStorage.coleta.papel
+  (function(){
+    var seg = document.getElementById('papelSeg'); if(!seg) return;
+    var papel = 'admin'; try { papel = localStorage.getItem('coleta.papel') || 'admin'; } catch(e){}
+    function pinta(){ seg.querySelectorAll('button').forEach(function(b){ b.setAttribute('aria-selected', String(b.dataset.papel === papel)); }); }
+    pinta();
+    seg.querySelectorAll('button').forEach(function(b){
+      b.addEventListener('click', function(){
+        papel = b.dataset.papel;
+        try { localStorage.setItem('coleta.papel', papel); } catch(e){}
+        pinta();
+        var t = document.getElementById('toast');
+        t.textContent = papel === 'motorista' ? 'Modo Motorista · aba Painel escondida' : 'Modo Admin + Motorista · aba Painel visível';
+        t.classList.add('show'); setTimeout(function(){ t.classList.remove('show'); }, 1900);
+      });
+    });
+  })();
+</script>
+</body>
+</html>

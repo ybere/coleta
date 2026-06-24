@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/01-login.html",
+  "entry": "screens/01-login.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-16T22:14:40.021Z",
+  "updatedAt": "2026-06-16T22:14:40.021Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

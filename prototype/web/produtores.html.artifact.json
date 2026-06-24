@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "web/produtores.html",
+  "entry": "web/produtores.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-23T03:12:01.804Z",
+  "updatedAt": "2026-06-23T03:12:01.804Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

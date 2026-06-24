@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "Coleta — Protótipo do app de coleta de leite",
+  "entry": "coleta-app.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "primary": true,
+  "createdAt": "2026-06-16T22:28:54.420Z",
+  "updatedAt": "2026-06-16T22:28:54.429Z",
+  "metadata": {
+    "identifier": "coleta-app",
+    "artifactType": "text/html",
+    "inferred": false
+  }
+}

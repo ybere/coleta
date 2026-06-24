@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Coleta · Central — Detalhe da rota</title>
+<link rel="stylesheet" href="app.css" />
+<link rel="stylesheet" href="css/rota-detalhe.css" />
+</head>
+<body>
+<div class="shell">
+  <aside class="side" id="side">
+    <div class="brand">
+      <span class="bm"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M12 3c0 0-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11Z" fill="#fff"/></svg></span>
+      <span class="bw">Coleta<small>Central de comando</small></span>
+    </div>
+    <nav class="nav">
+      <a class="nav-item" href="painel-web.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Visão geral</a>
+      <a class="nav-item" href="pendencias.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>Pendências<span class="ni-badge">2</span></a>
+      <a class="nav-item active" href="rotas.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.4 19H14a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h5.6"/></svg>Rotas</a>
+      <a class="nav-item" href="produtores.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c0 0-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11Z"/></svg>Produtores</a>
+      <a class="nav-item" href="localidades.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>Localidades</a>
+      <a class="nav-item" href="equipe.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/></svg>Equipe</a>
+      <a class="nav-item" href="biblioteca.html"><svg class="ni-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m23 7-7 5 7 5V7Z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>Biblioteca</a>
+    </nav>
+    <div class="side-foot">
+      <span class="tb-company"><span class="dot2"></span><span class="cn">Laticínio Boa Serra</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg><div class="menu" role="menu"><div class="mh">Trocar de empresa</div><button type="button" class="mi" role="menuitemradio" data-id="boaserra"><span class="mlogo" style="background:var(--brand)">BS</span><span class="mm"><span class="mt">Laticínio Boa Serra</span><span class="msub">Boa Serra · MG</span></span><svg class="mck" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></button><button type="button" class="mi" role="menuitemradio" data-id="valeverde"><span class="mlogo" style="background:oklch(55% 0.13 250)">VV</span><span class="mm"><span class="mt">Cooperativa Vale Verde</span><span class="msub">Três Pontas · MG</span></span><svg class="mck" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></button></div></span>
+      <div class="sf"><span class="av">AS</span><span class="sf-m"><span class="sf-t">Antônio Silva</span><span class="sf-s">Admin · Boa Serra</span></span></div>
+    </div>  </aside>
+  <div class="side-scrim" id="sideScrim" onclick="document.body.classList.remove('nav-open')"></div>
+
+  <div class="main">
+    <button class="nav-burger" id="burger" aria-label="Abrir menu" onclick="document.body.classList.toggle('nav-open')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+
+    <main class="content">
+      <a class="back-link" href="rotas.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Rotas</a>
+
+      <div class="page-head">
+        <div>
+          <span class="rt-day" id="rtDia">Terça-feira</span>
+          <h1 id="rtNome">Rota Terça · Sul</h1>
+          <div class="ph-sub" id="rtSub">Antônio Silva · motorista</div>
+        </div>
+        <div class="ph-actions" id="rotaActions"></div>
+      </div>
+
+      <!-- Banner: qual instância está em tela -->
+      <div class="inst-banner" id="instBanner">
+        <span class="ib-ic" id="ibIc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+        <div><div class="ib-t" id="ibT">Instância mais atual</div><div class="ib-s" id="ibS">—</div></div>
+      </div>
+
+      <!-- KPIs -->
+      <div class="kpis">
+        <div class="kpi milk"><div class="k-label" id="k1lab">Coletado</div><div class="k-val num" id="kTot">— <small>L</small></div><div class="k-meta" id="kTotMeta">soma dos produtores listados</div></div>
+        <div class="kpi"><div class="k-label">Status da coleta</div><div class="k-val" style="font-size:20px;margin-top:12px" id="kStatus">—</div><div class="k-meta" id="kStatusMeta">situação desta coleta</div></div>
+        <div class="kpi"><div class="k-label">Produtores</div><div class="k-val num" id="kProds">—</div><div class="k-meta" id="kProdsMeta">na rota</div></div>
+        <div class="kpi"><div class="k-label">Localidades</div><div class="k-val num" id="kLocs">—</div><div class="k-meta">pontos de parada</div></div>
+      </div>
+
+      <div class="cols c-2">
+        <!-- ===== INSTÂNCIA: a coleta de uma data ===== -->
+        <section class="panel">
+          <div class="panel-h">
+            <h2>Coleta</h2>
+            <span class="badge ok" id="dateBadge" style="margin-left:auto"><span class="dot"></span>hoje</span>
+          </div>
+          <div class="panel-b">
+            <div class="rota-hd">
+              <div class="tot num" id="tot">— <small>L</small></div>
+              <div class="meta" id="rotaMeta">—</div>
+            </div>
+            <div class="ctx">
+              <span class="ci"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
+              <div><div class="ct">Correção do laticínio</div><div class="cs">Ajuste ou lance um valor desta coleta. A correção substitui o registro do motorista.</div></div>
+            </div>
+            <div class="section-label">Produtores</div>
+            <div class="tbl-wrap">
+              <table class="tbl cards">
+                <thead><tr><th>Produtor</th><th>Litros</th><th></th></tr></thead>
+                <tbody id="prodBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===== MODELO (template): vale para todas as instâncias ===== -->
+        <div style="display:flex;flex-direction:column;gap:18px">
+          <section class="panel">
+            <div class="panel-h"><h2>Localidades da rota</h2><span class="badge" id="locCount">—</span></div>
+            <div class="panel-b"><div class="loc-pills" id="locPills"></div></div>
+          </section>
+          <section class="panel">
+            <div class="panel-h"><h2>Exame de qualidade</h2><a class="ph-go" href="#" onclick="abrirEditar();return false;">Configurar →</a></div>
+            <div class="panel-b">
+              <div class="q-summary act" id="qsumPanel">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                <span id="qsumPanelTxt">Formulário de qualidade ativo · 2 testes</span>
+              </div>
+              <p class="field-hint" style="margin-top:10px">As localidades, o motorista e o exame valem para toda a rota. Os litros acima são só desta coleta.</p>
+            </div>
+          </section>
+          <section class="panel">
+            <div class="panel-h"><h2>O que mudou nesta rota</h2></div>
+            <div class="panel-b"><div class="changelog" id="changelog"></div></div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- ===================== Modal: Editar modelo da rota ===================== -->
+<div class="scrim" id="edScrim" onclick="fecharEditar()"></div>
+<div class="modal modal-wide" id="edModal" role="dialog" aria-modal="true" aria-labelledby="edTitle">
+  <h3 id="edTitle">Editar rota</h3>
+  <p class="m-lead">Configurações da rota. As mudanças valem para as próximas coletas, não para as que já foram registradas.</p>
+
+  <div class="field" style="margin-top:18px"><label>Nome da rota <span class="req">*</span></label><input class="input" id="edNome" type="text" value="Rota Terça · Sul" /></div>
+
+  <div class="cols c-2" style="gap:14px">
+    <div class="field">
+      <label>Dia da semana</label>
+      <div class="select-wrap">
+        <select class="input" id="edDia"><option>Terça-feira</option><option>Segunda-feira</option><option>Quarta-feira</option><option>Quinta-feira</option><option>Sexta-feira</option><option>Sábado</option></select>
+        <span class="chev"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
+      </div>
+    </div>
+    <div class="field">
+      <label>Motorista responsável</label>
+      <div class="select-wrap">
+        <select class="input" id="edMot"><option>Antônio Silva</option><option>Carla Nunes</option><option>Marcos Teles</option></select>
+        <span class="chev"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
+      </div>
+    </div>
+  </div>
+  <p class="field-hint">Um substituto pode assumir a rota quando estiver com sinal.</p>
+
+  <div class="section-label">Localidades nesta rota</div>
+  <div class="loc-grid">
+    <button type="button" class="loc sel"><span class="ck"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span><span><span class="lc-t">Sítio Boa Vista</span><span class="lc-s">3 produtores</span></span></button>
+    <button type="button" class="loc sel"><span class="ck"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span><span><span class="lc-t">Comunidade Pé de Serra</span><span class="lc-s">4 produtores</span></span></button>
+    <button type="button" class="loc sel"><span class="ck"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span><span><span class="lc-t">Fazenda Santa Clara</span><span class="lc-s">2 produtores</span></span></button>
+    <button type="button" class="loc sel"><span class="ck"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span><span><span class="lc-t">Recanto do Vale</span><span class="lc-s">3 produtores</span></span></button>
+    <button type="button" class="loc sel"><span class="ck"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span><span><span class="lc-t">Bairro Rural Ipê</span><span class="lc-s">2 produtores</span></span></button>
+    <button type="button" class="loc"><span class="ck"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span><span><span class="lc-t">Chácara Bom Retiro</span><span class="lc-s">2 produtores · adicionar</span></span></button>
+  </div>
+  <p class="field-hint">Adicionar ou remover localidades vale a partir de agora. As coletas que já foram feitas continuam como estavam.</p>
+
+  <div class="section-label">Exame de qualidade</div>
+  <p class="q-intro">Ligue os testes que o motorista faz nesta rota. Cada teste pode pedir uma evidência e ter um vídeo que ensina como fazer. <b>Sem nenhum teste ligado, o exame de qualidade fica desativado.</b></p>
+
+  <div class="qtest on" data-test="temperatura">
+    <div class="qtest-head">
+      <span class="qh-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0Z"/><path d="M12 9v6"/></svg></span>
+      <span class="qh-m"><span class="qh-t">Temperatura</span><span class="qh-s">Mede em °C com o termômetro</span></span>
+      <label class="switch"><input type="checkbox" class="q-on" checked /><span class="track"></span></label>
+    </div>
+    <div class="qtest-body">
+      <div class="qsub">Pedir evidência</div>
+      <div class="seg q-evid">
+        <button type="button" aria-selected="true" data-v="nenhuma">Não pedir</button>
+        <button type="button" aria-selected="false" data-v="foto">Foto</button>
+        <button type="button" aria-selected="false" data-v="video">Vídeo</button>
+      </div>
+      <div class="qsub mt">Vídeo instrutivo</div>
+      <a class="vidpick" data-vidrow href="biblioteca.html">
+        <span class="vp-thumb"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m23 7-7 5 7 5V7Z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg></span>
+        <span class="vp-m"><span class="vp-t">Escolher vídeo da biblioteca</span><span class="vp-s">Mostra ao motorista como medir</span></span>
+        <span class="vp-go">Escolher</span>
+      </a>
+    </div>
+  </div>
+
+  <div class="qtest on" data-test="alizarol">
+    <div class="qtest-head">
+      <span class="qh-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4M12 2v6.5l5 8.5a2 2 0 0 1-1.7 3H8.7A2 2 0 0 1 7 17l5-8.5"/><path d="M8.5 14h7"/></svg></span>
+      <span class="qh-m"><span class="qh-t">Teste do alizarol</span><span class="qh-s">Verifica se o leite está estável</span></span>
+      <label class="switch"><input type="checkbox" class="q-on" checked /><span class="track"></span></label>
+    </div>
+    <div class="qtest-body">
+      <div class="qsub">Pedir evidência</div>
+      <div class="seg q-evid">
+        <button type="button" aria-selected="false" data-v="nenhuma">Não pedir</button>
+        <button type="button" aria-selected="false" data-v="foto">Foto</button>
+        <button type="button" aria-selected="true" data-v="video">Vídeo</button>
+      </div>
+      <div class="qsub mt">Vídeo instrutivo</div>
+      <a class="vidpick chosen" data-vidrow href="biblioteca.html">
+        <span class="vp-thumb"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><span class="vd">1:12</span></span>
+        <span class="vp-m"><span class="vp-t">Teste do alizarol passo a passo</span><span class="vp-s">MP4 · 1:12 · da biblioteca</span></span>
+        <span class="vp-go">Trocar</span>
+      </a>
+    </div>
+  </div>
+
+  <div class="qtest" data-test="ph">
+    <div class="qtest-head">
+      <span class="qh-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 3v6l-5 8a2 2 0 0 0 1.7 3h12.6A2 2 0 0 0 20 17l-5-8V3" stroke-linejoin="round"/><path d="M9 3h6" stroke-linecap="round"/></svg></span>
+      <span class="qh-m"><span class="qh-t">pH</span><span class="qh-s">Leitura com a fita medidora</span></span>
+      <label class="switch"><input type="checkbox" class="q-on" /><span class="track"></span></label>
+    </div>
+    <div class="qtest-body">
+      <div class="qsub">Pedir evidência</div>
+      <div class="seg q-evid">
+        <button type="button" aria-selected="true" data-v="nenhuma">Não pedir</button>
+        <button type="button" aria-selected="false" data-v="foto">Foto</button>
+        <button type="button" aria-selected="false" data-v="video">Vídeo</button>
+      </div>
+      <div class="qsub mt">Vídeo instrutivo</div>
+      <a class="vidpick" data-vidrow href="biblioteca.html">
+        <span class="vp-thumb"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m23 7-7 5 7 5V7Z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg></span>
+        <span class="vp-m"><span class="vp-t">Escolher vídeo da biblioteca</span><span class="vp-s">Mostra ao motorista como ler a fita</span></span>
+        <span class="vp-go">Escolher</span>
+      </a>
+    </div>
+  </div>
+
+  <div class="q-summary act" id="qsum">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+    <span id="qsumTxt">Formulário de qualidade ativo · 2 testes</span>
+  </div>
+
+  <div class="m-actions">
+    <button class="btn btn-secondary" onclick="fecharEditar()">Cancelar</button>
+    <button class="btn btn-primary" onclick="salvarRota()">Salvar rota</button>
+  </div>
+</div>
+
+<!-- ===================== Modal: Corrigir / Lançar valor ===================== -->
+<div class="scrim" id="corrScrim" onclick="fecharCorr()"></div>
+<div class="modal" id="corrModal" role="dialog" aria-modal="true" aria-labelledby="corrTitle">
+  <h3 id="corrTitle">Corrigir valor</h3>
+  <p class="m-lead" id="corrSub">Informe o valor correto em litros. Isso substitui o registro do motorista nesta coleta.</p>
+  <div class="big-num">
+    <input id="corrVal" type="text" inputmode="numeric" value="0" aria-label="Litros" />
+    <span class="un">L</span>
+  </div>
+  <p class="field-hint" style="text-align:center">Pode ser 0 — registra que não houve produção. O motorista não é notificado; fica no histórico da rota.</p>
+  <div class="m-actions">
+    <button class="btn btn-secondary" onclick="fecharCorr()">Cancelar</button>
+    <button class="btn btn-primary" onclick="salvarCorr()">Salvar correção</button>
+  </div>
+</div>
+
+<!-- ===================== Modal: confirmação (reabrir / finalizar) ===================== -->
+<div class="scrim" id="confScrim" onclick="fecharConf()"></div>
+<div class="modal" id="confModal" role="dialog" aria-modal="true" aria-labelledby="confTitle">
+  <h3 id="confTitle">—</h3>
+  <p class="m-lead" id="confLead">—</p>
+  <div class="m-actions">
+    <button class="btn btn-secondary" onclick="fecharConf()">Cancelar</button>
+    <button class="btn btn-primary" id="confOk">Confirmar</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- carrega o shell sempre na versão mais recente (evita cache antigo durante a iteração) -->
+<script>document.write('<script src="shell.js?v=' + Date.now() + '"><\/script>');</script>
+<script>document.write('<script src="js/rota-detalhe.js?v=' + Date.now() + '"><\/script>');</script>
+</body>
+</html>

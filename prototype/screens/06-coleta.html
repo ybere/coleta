@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Registrar litros</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  .screen { background: var(--bg); }
+  .who { display:flex; align-items:center; gap:12px; padding: 2px 20px 6px; }
+  .who .av { width:48px; height:48px; border-radius:14px; background:var(--brand-wash); color:var(--brand); display:grid; place-items:center; font-family:var(--display); font-weight:700; font-size:18px; }
+  .who .nm { font-family:var(--display); font-weight:700; font-size:21px; letter-spacing:-0.02em; }
+  .who .sb { font-size:13px; color:var(--muted); }
+
+  .geo { display:flex; align-items:center; justify-content:center; gap:7px; font-size:12.5px; color:oklch(45% 0.12 150); font-weight:500; margin-top:6px; }
+
+  .num-display { text-align:center; padding: 14px 20px 6px; }
+  .num-display .big { font-family:var(--display); font-weight:700; font-size:96px; line-height:1; letter-spacing:-0.04em; color:var(--fg); font-variant-numeric:tabular-nums; }
+  .num-display .big.zero { color:var(--faint); }
+  .num-display .unit { font-size:22px; font-weight:600; color:var(--muted); margin-left:6px; letter-spacing:-0.01em; }
+  .num-hint { font-size:13px; color:var(--muted); margin-top:6px; }
+
+  .pad { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; padding: 12px 20px 6px; }
+  .pad button { height:62px; border-radius:16px; background:var(--surface); border:1px solid var(--border); box-shadow:var(--shadow-1); font-family:var(--display); font-weight:600; font-size:28px; color:var(--fg); display:grid; place-items:center; }
+  .pad button:active { background:var(--surface-2); transform:translateY(1px); }
+  .pad button.util { font-size:18px; color:var(--muted); background:var(--surface-2); box-shadow:none; }
+
+  .actions { padding: 8px 20px calc(16px + env(safe-area-inset-bottom)); }
+  .nores { display:block; width:100%; text-align:center; color:var(--muted); font-weight:600; font-size:14px; padding:12px; margin-top:6px; }
+  .nores u { text-decoration:none; color:var(--brand); border-bottom:1.5px solid var(--brand-wash); }
+  .immut { font-size:11.5px; color:var(--faint); text-align:center; margin-top:8px; display:flex; gap:6px; align-items:center; justify-content:center; }
+
+  /* success overlay */
+  .done-ov { position:absolute; inset:0; background:oklch(98% 0.01 150 / .96); backdrop-filter:blur(6px); display:none; flex-direction:column; align-items:center; justify-content:center; gap:18px; z-index:60; }
+  .done-ov.show { display:flex; animation: fade .25s ease; }
+  @keyframes fade { from{opacity:0} to{opacity:1} }
+  .done-ov .ring { width:104px; height:104px; border-radius:50%; background:var(--brand); display:grid; place-items:center; box-shadow:0 12px 30px oklch(48% 0.108 158 / .4); animation: pop .4s cubic-bezier(.2,1.3,.5,1); }
+  @keyframes pop { 0%{transform:scale(.4);opacity:0} 100%{transform:scale(1);opacity:1} }
+  .done-ov h2 { font-family:var(--display); font-weight:700; font-size:26px; letter-spacing:-0.02em; }
+  .done-ov p { color:var(--muted); margin-top:-8px; }
+  .done-ov .amt { font-family:var(--display); font-weight:700; font-size:40px; color:var(--milk-deep); }
+</style>
+</head>
+<body data-platform="ios">
+<div class="screen">
+  <div class="statusbar" data-statusbar></div>
+
+  <header class="appbar" style="padding-bottom:6px">
+    <a class="ab-back" href="05-localidade.html" aria-label="Voltar">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+    </a>
+    <div class="ab-titles"><div class="ab-kicker">Registrar coleta</div></div>
+  </header>
+
+  <div class="who">
+    <span class="av">JP</span>
+    <span><span class="nm" style="display:block">José Pereira</span><span class="sb">Comunidade Pé de Serra</span></span>
+  </div>
+  <div class="geo">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="10" r="3"/><path d="M12 2a8 8 0 0 0-8 8c0 5 8 12 8 12s8-7 8-12a8 8 0 0 0-8-8Z"/></svg>
+    Local confirmado pelo GPS
+  </div>
+
+  <div class="num-display">
+    <span class="big zero" id="display">0</span><span class="unit">L</span>
+    <div class="num-hint">Quantos litros foram coletados?</div>
+  </div>
+
+  <div class="pad">
+    <button onclick="press('1')">1</button><button onclick="press('2')">2</button><button onclick="press('3')">3</button>
+    <button onclick="press('4')">4</button><button onclick="press('5')">5</button><button onclick="press('6')">6</button>
+    <button onclick="press('7')">7</button><button onclick="press('8')">8</button><button onclick="press('9')">9</button>
+    <button class="util" onclick="clearVal()">limpar</button>
+    <button onclick="press('0')">0</button>
+    <button class="util" onclick="backspace()" aria-label="Apagar">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 5H8L2 12l6 7h13a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1Z"/><path d="M16 9l-5 6M11 9l5 6"/></svg>
+    </button>
+  </div>
+
+  <div class="actions">
+    <button class="btn btn-primary btn-block btn-lg" onclick="confirmColeta()">Confirmar coleta</button>
+    <button class="nores" onclick="semProducao()"><u>Não houve produção hoje (0 L)</u></button>
+    <div class="immut">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+      O valor é gravado na hora. Para corrigir, registre de novo.
+    </div>
+  </div>
+
+  <div class="done-ov" id="doneOv">
+    <div class="ring"><svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+    <h2>Coleta registrada!</h2>
+    <div class="amt num" id="doneAmt">0 L</div>
+    <p>José Pereira · agora</p>
+  </div>
+</div>
+<script src="../js/chrome.js"></script>
+<script>
+  let val = 0;
+  const disp = document.getElementById('display');
+  function render(){ disp.textContent = val.toLocaleString('pt-BR'); disp.classList.toggle('zero', val===0); }
+  function press(d){ if(String(val).length>=4) return; val = parseInt(String(val===0?'':val)+d,10)||0; render(); }
+  function backspace(){ val = parseInt(String(val).slice(0,-1),10)||0; render(); }
+  function clearVal(){ val=0; render(); }
+  function finish(){ document.getElementById('doneAmt').textContent = val.toLocaleString('pt-BR')+' L'; document.getElementById('doneOv').classList.add('show'); setTimeout(()=>location.href='05-localidade.html', 1400); }
+  function confirmColeta(){ finish(); }
+  function semProducao(){ val=0; render(); finish(); }
+</script>
+</body>
+</html>

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Finalizar o dia</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  .total-hero { text-align:center; padding:18px 20px 6px; }
+  .total-hero .tl { font-size:13px; color:var(--muted); font-weight:500; }
+  .total-hero .tv { font-family:var(--display); font-weight:800; font-size:66px; letter-spacing:-0.04em; line-height:1; color:var(--milk-deep); font-variant-numeric:tabular-nums; }
+  .total-hero .tv small { font-size:26px; color:var(--milk-deep); }
+  .total-hero .tsub { font-size:14px; color:var(--muted); margin-top:8px; }
+
+  .warn-card { background:var(--warn-wash); border:1px solid oklch(85% 0.1 80); border-radius:var(--r); padding:16px; margin-top:6px; }
+  .warn-card .wc-head { display:flex; gap:10px; align-items:flex-start; }
+  .warn-card .wc-ic { width:36px; height:36px; border-radius:10px; background:oklch(90% 0.12 80); color:oklch(48% 0.14 60); display:grid; place-items:center; flex:0 0 auto; }
+  .warn-card .wc-t { font-weight:600; font-size:15px; color:oklch(40% 0.12 60); }
+  .warn-card .wc-s { font-size:13px; color:oklch(45% 0.08 60); margin-top:2px; }
+  .pend-list { margin-top:12px; display:flex; flex-direction:column; gap:8px; }
+  .pend-list .pl { display:flex; align-items:center; gap:10px; background:oklch(99% 0.02 80); border-radius:12px; padding:10px 12px; font-size:14px; }
+  .pend-list .pl .pn { flex:1; font-weight:500; }
+  .pend-list .pl .pc { font-size:12px; color:var(--muted); }
+
+  .brk .row { min-height:60px; }
+  .brk .r-amount { font-size:17px; }
+
+  .confirm { display:flex; gap:12px; align-items:flex-start; background:var(--surface); border:1.5px solid var(--border-2); border-radius:var(--r); padding:14px 16px; margin-top:16px; cursor:pointer; }
+  .confirm input { width:26px; height:26px; flex:0 0 auto; accent-color:var(--brand); margin-top:1px; }
+  .confirm .ct { font-size:14.5px; line-height:1.4; }
+  .confirm .ct b { font-weight:600; }
+  .lock-note { font-size:12.5px; color:var(--faint); text-align:center; margin-top:12px; }
+
+  .actions { padding: 8px 20px calc(20px + env(safe-area-inset-bottom)); }
+  .btn-primary:disabled { opacity:.45; box-shadow:none; }
+
+  .done-ov { position:absolute; inset:0; background:var(--brand); color:#fff; display:none; flex-direction:column; align-items:center; justify-content:center; gap:14px; z-index:60; text-align:center; padding:0 40px; }
+  .done-ov.show { display:flex; animation:fade .3s ease; }
+  @keyframes fade { from{opacity:0} to{opacity:1} }
+  .done-ov .ring { width:104px; height:104px; border-radius:50%; background:oklch(100% 0 0 / .18); display:grid; place-items:center; animation:pop .45s cubic-bezier(.2,1.3,.5,1); }
+  @keyframes pop { 0%{transform:scale(.4);opacity:0} 100%{transform:scale(1)} }
+  .done-ov h2 { font-family:var(--display); font-weight:700; font-size:30px; letter-spacing:-0.02em; }
+  .done-ov p { opacity:.9; max-width:26ch; }
+  .done-ov .ov-deliver { width:100%; max-width:300px; margin-top:10px; }
+  .done-ov .ov-q { font-size:15px; font-weight:600; opacity:.96; margin-bottom:12px; }
+  .done-ov .ov-yes { background:#fff; color:var(--brand); box-shadow:0 6px 16px oklch(20% 0.05 150 / .3); }
+  .done-ov .ov-later { width:100%; min-height:48px; margin-top:8px; color:#fff; font-weight:600; font-size:14.5px; opacity:.9; }
+</style>
+</head>
+<body data-platform="ios">
+<div class="screen">
+  <div class="statusbar" data-statusbar></div>
+
+  <header class="appbar">
+    <a class="ab-back" href="04-rota.html" aria-label="Voltar">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+    </a>
+    <div class="ab-titles">
+      <div class="ab-kicker">Fim do dia</div>
+      <h1>Finalizar coleta</h1>
+    </div>
+  </header>
+
+  <div class="body">
+    <section class="total-hero">
+      <div class="tl">Total coletado na Rota Terça · Sul</div>
+      <div class="tv num">996 <small>L</small></div>
+      <div class="tsub">9 de 14 produtores · 3 de 5 localidades</div>
+    </section>
+
+    <div class="warn-card">
+      <div class="wc-head">
+        <span class="wc-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg></span>
+        <div><div class="wc-t">2 localidades não foram visitadas</div><div class="wc-s">Veja quais logo abaixo. Ao finalizar, você decide se quer voltar e registrar ou fechar a rota sem elas.</div></div>
+      </div>
+    </div>
+
+    <div class="section-label">Resumo por localidade</div>
+    <div class="brk">
+      <div class="row"><span class="r-lead done" style="background:var(--ok-wash);color:oklch(45% 0.12 150)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg></span><span class="r-main"><span class="r-title">Sítio Boa Vista</span><span class="r-sub">3 de 3</span></span><span class="r-trail"><span class="r-amount num">312 <small>L</small></span></span></div>
+      <div class="row"><span class="r-lead done" style="background:var(--ok-wash);color:oklch(45% 0.12 150)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg></span><span class="r-main"><span class="r-title">Comunidade Pé de Serra</span><span class="r-sub">4 de 4</span></span><span class="r-trail"><span class="r-amount num">386 <small>L</small></span></span></div>
+      <div class="row"><span class="r-lead done" style="background:var(--ok-wash);color:oklch(45% 0.12 150)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg></span><span class="r-main"><span class="r-title">Fazenda Santa Clara</span><span class="r-sub">2 de 2</span></span><span class="r-trail"><span class="r-amount num">298 <small>L</small></span></span></div>
+      <div class="row pending"><span class="r-lead">4</span><span class="r-main"><span class="r-title">Recanto do Vale</span><span class="r-sub">0 de 3 produtores</span></span><span class="r-trail"><span class="chip warn" style="height:24px"><span class="dot"></span>Não visitada</span></span></div>
+      <div class="row pending"><span class="r-lead">5</span><span class="r-main"><span class="r-title">Bairro Rural Ipê</span><span class="r-sub">0 de 2 produtores</span></span><span class="r-trail"><span class="chip warn" style="height:24px"><span class="dot"></span>Não visitada</span></span></div>
+    </div>
+
+    <label class="confirm" for="ck">
+      <input type="checkbox" id="ck" onchange="document.getElementById('fin').disabled=!this.checked" />
+      <span class="ct"><b>Confirmo que terminei a coleta de hoje.</b> Depois de finalizar, eu não consigo adicionar novas coletas — só o laticínio pode corrigir.</span>
+    </label>
+  </div>
+
+  <div class="actions">
+    <button class="btn btn-primary btn-block btn-lg" id="fin" disabled onclick="finalizar()">Finalizar e enviar</button>
+    <div class="lock-note">Os dados são enviados ao laticínio quando houver sinal.</div>
+  </div>
+
+  <div class="done-ov" id="ov">
+    <div class="ring"><svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+    <h2>Coleta finalizada!</h2>
+    <p>996 L registrados · serão enviados ao laticínio quando houver sinal.</p>
+    <div class="ov-deliver">
+      <p class="ov-q">Você já entregou o leite no laticínio?</p>
+      <button class="btn btn-block btn-lg ov-yes" onclick="entregar('entregue')">Sim, já entreguei</button>
+      <button class="ov-later" onclick="entregar('pendente')">Confirmar depois</button>
+    </div>
+  </div>
+
+  <!-- Confirmação: localidades não visitadas -->
+  <div class="bsheet-scrim" id="scrim" onclick="fecharConfirm()"></div>
+  <div class="bsheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="bsTitle">
+    <div class="grab"></div>
+    <span class="bs-ic" style="background:var(--warn-wash);color:oklch(48% 0.14 60)">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+    </span>
+    <h3 id="bsTitle">Finalizar sem 2 localidades?</h3>
+    <p class="bs-lead">Estas localidades não foram visitadas hoje. Depois de finalizar, só o laticínio pode reabrir a rota.</p>
+    <div class="bs-list">
+      <div class="bs-item"><span class="bi-ic">4</span><span class="bi-m"><span class="bi-t">Recanto do Vale</span><span class="bi-s">3 produtores não visitados</span></span></div>
+      <div class="bs-item"><span class="bi-ic">5</span><span class="bi-m"><span class="bi-t">Bairro Rural Ipê</span><span class="bi-s">2 produtores não visitados</span></span></div>
+    </div>
+    <div class="bs-actions">
+      <button class="btn btn-secondary btn-block btn-lg" onclick="fecharConfirm(); location.href='04-rota.html'">Voltar à rota</button>
+      <button class="btn btn-ghost btn-block" style="color:oklch(50% 0.16 30)" onclick="confirmarFinal()">Finalizar mesmo assim</button>
+    </div>
+  </div>
+</div>
+<script src="../js/chrome.js"></script>
+<script>
+  function finalizar(){
+    document.getElementById('scrim').classList.add('open');
+    document.getElementById('sheet').classList.add('open');
+  }
+  function fecharConfirm(){
+    document.getElementById('scrim').classList.remove('open');
+    document.getElementById('sheet').classList.remove('open');
+  }
+  function confirmarFinal(){
+    fecharConfirm();
+    try { localStorage.setItem('coleta.rotaPendente','resolvida'); } catch(e){}
+    document.getElementById('ov').classList.add('show');
+  }
+  // Confirmação OPCIONAL de entrega no laticínio (passo pós-finalização)
+  function entregar(estado){
+    try { localStorage.setItem('coleta.entrega', estado === 'entregue' ? 'entregue' : 'pendente'); } catch(e){}
+    location.href='03-inicio.html';
+  }
+</script>
+</body>
+</html>

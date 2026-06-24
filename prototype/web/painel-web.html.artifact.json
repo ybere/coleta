@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "web/painel-web.html",
+  "entry": "web/painel-web.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-22T14:02:16.617Z",
+  "updatedAt": "2026-06-22T14:02:16.617Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

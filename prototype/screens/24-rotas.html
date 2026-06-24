@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Rotas</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  .rcard { display:block; background:var(--surface); border:1px solid var(--border); border-radius:var(--r); padding:16px 18px; box-shadow:var(--shadow-1); }
+  .rcard + .rcard { margin-top:12px; }
+  .rcard:active { background:var(--surface-2); }
+  .rcard .rt-top { display:flex; align-items:center; justify-content:space-between; }
+  .rcard .rt-day { font-family:var(--mono); font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--brand); }
+  .rcard h3 { font-family:var(--display); font-weight:700; font-size:19px; letter-spacing:-0.02em; margin-top:3px; }
+  .rcard .rt-meta { display:flex; gap:14px; margin-top:10px; font-size:13px; color:var(--muted); }
+  .rcard .rt-meta b { color:var(--fg); font-weight:600; }
+</style>
+</head>
+<body data-platform="ios">
+<div class="screen">
+  <div class="statusbar" data-statusbar></div>
+  <header class="appbar">
+    <a class="ab-back" href="13-painel.html" aria-label="Voltar"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></a>
+    <div class="ab-titles"><div class="ab-kicker">Cadastros</div><h1>Rotas</h1></div>
+  </header>
+
+  <div class="body">
+    <div class="section-label">4 rotas ativas</div>
+
+    <a class="rcard" href="25-rota-editar.html">
+      <div class="rt-top"><span class="rt-day">Terça-feira</span><span class="chip ok" style="height:24px"><span class="dot"></span>Qualidade</span></div>
+      <h3>Rota Terça · Sul</h3>
+      <div class="rt-meta"><span>Motorista <b>Antônio</b></span><span><b>5</b> localidades</span><span><b>14</b> produtores</span></div>
+    </a>
+    <a class="rcard" href="25-rota-editar.html">
+      <div class="rt-top"><span class="rt-day">Segunda-feira</span></div>
+      <h3>Rota Segunda · Norte</h3>
+      <div class="rt-meta"><span>Motorista <b>Carla</b></span><span><b>6</b> localidades</span><span><b>16</b> produtores</span></div>
+    </a>
+    <a class="rcard" href="25-rota-editar.html">
+      <div class="rt-top"><span class="rt-day">Quinta-feira</span><span class="chip ok" style="height:24px"><span class="dot"></span>Qualidade</span></div>
+      <h3>Rota Quinta · Oeste</h3>
+      <div class="rt-meta"><span>Motorista <b>Antônio</b></span><span><b>5</b> localidades</span><span><b>13</b> produtores</span></div>
+    </a>
+    <a class="rcard" href="25-rota-editar.html">
+      <div class="rt-top"><span class="rt-day">Sexta-feira</span></div>
+      <h3>Rota Sexta · Leste</h3>
+      <div class="rt-meta"><span>Motorista <b>Carla</b></span><span><b>4</b> localidades</span><span><b>12</b> produtores</span></div>
+    </a>
+  </div>
+
+  <a class="fab" href="25-rota-editar.html" aria-label="Nova rota">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  </a>
+</div>
+<script src="../js/chrome.js"></script>
+</body>
+</html>

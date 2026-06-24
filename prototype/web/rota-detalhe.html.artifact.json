@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "web/rota-detalhe.html",
+  "entry": "web/rota-detalhe.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-22T18:18:24.894Z",
+  "updatedAt": "2026-06-22T18:18:24.894Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

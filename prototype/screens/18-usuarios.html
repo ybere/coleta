@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Usuários</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  .row .r-lead.av-a{ background:linear-gradient(160deg,var(--brand),oklch(44% 0.1 162)); color:#fff; }
+  .row .r-lead.av-b{ background:oklch(55% 0.13 250); color:#fff; }
+  .row .r-lead.av-c{ background:oklch(60% 0.13 30); color:#fff; }
+  .row .r-lead.av-d{ background:oklch(58% 0.12 300); color:#fff; }
+  .rolechips{ display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end; }
+</style>
+</head>
+<body data-platform="ios">
+<div class="screen">
+  <div class="statusbar" data-statusbar></div>
+  <header class="appbar">
+    <a class="ab-back" href="13-painel.html" aria-label="Voltar"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></a>
+    <div class="ab-titles"><div class="ab-kicker">Laticínio Boa Serra</div><h1>Usuários</h1></div>
+  </header>
+
+  <div class="body">
+    <div class="search mt4">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      <input placeholder="Buscar pessoa ou telefone" />
+    </div>
+
+    <div class="section-label">4 pessoas</div>
+
+    <a class="row" href="20-usuario-detalhe.html">
+      <span class="r-lead av-a">AS</span>
+      <span class="r-main"><span class="r-title">Antônio Silva</span><span class="r-sub num">(34) 9 8123-4567</span></span>
+      <span class="r-trail"><span class="rolechips"><span class="chip brand" style="height:24px">Admin</span><span class="chip" style="height:24px">Motorista</span></span></span>
+    </a>
+    <a class="row" href="20-usuario-detalhe.html">
+      <span class="r-lead av-b">CN</span>
+      <span class="r-main"><span class="r-title">Carla Nunes</span><span class="r-sub num">(34) 9 9550-1180</span></span>
+      <span class="r-trail"><span class="rolechips"><span class="chip" style="height:24px">Motorista</span></span></span>
+    </a>
+    <a class="row" href="20-usuario-detalhe.html">
+      <span class="r-lead av-c">MT</span>
+      <span class="r-main"><span class="r-title">Marcos Teles</span><span class="r-sub num">(34) 9 9712-4408</span></span>
+      <span class="r-trail"><span class="rolechips"><span class="chip warn" style="height:24px"><span class="dot"></span>Convite enviado</span></span></span>
+    </a>
+    <a class="row" href="20-usuario-detalhe.html">
+      <span class="r-lead av-d">LR</span>
+      <span class="r-main"><span class="r-title">Lúcia Ramos</span><span class="r-sub num">(34) 9 8841-0092</span></span>
+      <span class="r-trail"><span class="rolechips"><span class="chip brand" style="height:24px">Admin</span></span></span>
+    </a>
+  </div>
+
+  <a class="fab" href="19-usuario-novo.html" aria-label="Convidar usuário">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  </a>
+</div>
+<script src="../js/chrome.js"></script>
+</body>
+</html>

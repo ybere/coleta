@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "web/biblioteca.html",
+  "entry": "web/biblioteca.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-22T14:02:47.881Z",
+  "updatedAt": "2026-06-22T14:02:47.881Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

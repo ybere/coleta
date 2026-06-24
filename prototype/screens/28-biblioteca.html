@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Biblioteca de vídeos</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  .pickbar { display:flex; gap:12px; align-items:center; background:var(--brand-wash); border:1px solid oklch(85% 0.06 150); border-radius:var(--r); padding:13px 15px; margin-bottom:16px; }
+  .pickbar .pi { width:38px; height:38px; border-radius:11px; background:var(--brand); color:#fff; display:grid; place-items:center; flex:0 0 auto; }
+  .pickbar .pm { flex:1; min-width:0; }
+  .pickbar .pt { display:block; font-weight:600; font-size:14.5px; color:var(--brand-ink); line-height:1.3; }
+  .pickbar .ps { display:block; font-size:12.5px; color:var(--brand-ink); opacity:.8; margin-top:2px; line-height:1.4; }
+
+  .vfile { display:flex; gap:14px; background:var(--surface); border:1px solid var(--border); border-radius:var(--r); padding:12px; box-shadow:var(--shadow-1); align-items:center; }
+  .vfile + .vfile { margin-top:12px; }
+  .vfile.sel { border-color:var(--brand); background:var(--brand-wash); }
+  .vthumb { width:88px; height:62px; border-radius:13px; flex:0 0 auto; position:relative; overflow:hidden;
+            background:linear-gradient(150deg, oklch(58% 0.1 200), oklch(48% 0.108 158)); display:grid; place-items:center; }
+  .vthumb.t-aliz { background:linear-gradient(150deg, oklch(62% 0.13 25), oklch(54% 0.14 35)); }
+  .vthumb.t-ph   { background:linear-gradient(150deg, oklch(60% 0.13 300), oklch(52% 0.12 280)); }
+  .vthumb.t-geral{ background:linear-gradient(150deg, oklch(70% 0.12 88), oklch(58% 0.1 70)); }
+  .vthumb .play { width:30px; height:30px; border-radius:50%; background:oklch(100% 0 0 / .92); display:grid; place-items:center; color:var(--fg); box-shadow:var(--shadow-1); }
+  .vthumb .play svg { margin-left:2px; }
+  .vthumb .dur { position:absolute; right:5px; bottom:5px; font-size:10.5px; font-weight:600; color:#fff; background:oklch(20% 0.03 160 / .72); padding:1px 6px; border-radius:6px; font-variant-numeric:tabular-nums; }
+  .vmain { flex:1; min-width:0; }
+  .vname { display:block; font-weight:600; font-size:15px; line-height:1.3; letter-spacing:-0.01em; text-wrap:pretty; }
+  .vmeta { display:block; font-size:12px; color:var(--faint); margin-top:4px; font-variant-numeric:tabular-nums; }
+  .vtags { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; }
+  .vtag { font-size:10.5px; font-weight:600; letter-spacing:.02em; color:var(--brand-ink); background:var(--brand-wash); border-radius:999px; padding:2px 8px; }
+  .vtag.idle { color:var(--faint); background:var(--surface-2); }
+  .vtrail { flex:0 0 auto; align-self:center; }
+  .vpick { height:40px; padding:0 16px; border-radius:var(--r-pill); background:var(--brand); color:#fff; font-weight:600; font-size:14px; }
+  .vfile.sel .vpick { background:var(--brand-press); }
+  .vkebab { width:40px; height:40px; border-radius:50%; display:grid; place-items:center; color:var(--faint); }
+  .vkebab:active { background:var(--surface-2); }
+  .seltick { width:26px; height:26px; border-radius:50%; background:var(--brand); color:#fff; display:none; place-items:center; margin-right:4px; }
+  .vfile.sel .seltick { display:grid; }
+
+  .empty-up { margin-top:16px; border:1.5px dashed var(--border-2); border-radius:var(--r); padding:20px; display:flex; gap:14px; align-items:center; background:var(--surface); }
+  .empty-up .ui { width:46px; height:46px; border-radius:13px; background:var(--brand-wash); color:var(--brand); display:grid; place-items:center; flex:0 0 auto; }
+  .empty-up .ut { font-weight:600; font-size:14.5px; }
+  .empty-up .us { font-size:12.5px; color:var(--muted); margin-top:2px; line-height:1.4; }
+</style>
+</head>
+<body data-platform="ios">
+<div class="screen">
+  <div class="statusbar" data-statusbar></div>
+  <header class="appbar">
+    <a class="ab-back" id="back" href="13-painel.html" aria-label="Voltar"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></a>
+    <div class="ab-titles"><div class="ab-kicker">Arquivos</div><h1>Biblioteca de vídeos</h1></div>
+  </header>
+
+  <div class="body">
+    <div class="pickbar" id="pickbar" hidden>
+      <span class="pi"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
+      <span class="pm"><span class="pt" id="pickTitle">Escolha o vídeo instrutivo</span><span class="ps">Toque em “Usar” para vincular ao teste. O mesmo vídeo pode servir a várias rotas.</span></span>
+    </div>
+
+    <div class="search">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      <input type="text" placeholder="Buscar vídeo instrutivo" />
+    </div>
+
+    <div class="section-label">5 vídeos · reutilizáveis nas rotas</div>
+
+    <div id="list">
+      <!-- Temperatura -->
+      <div class="vfile" data-id="temp" data-name="Como medir a temperatura do leite" data-dur="0:48">
+        <span class="vthumb"><span class="play"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="dur">0:48</span></span>
+        <span class="vmain">
+          <span class="vname">Como medir a temperatura do leite</span>
+          <span class="vmeta">MP4 · 14 MB · enviado 4 jun</span>
+          <span class="vtags"><span class="vtag">Temperatura</span><span class="vtag">2 rotas</span></span>
+        </span>
+        <span class="vtrail"><span class="seltick"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+      </div>
+
+      <!-- Alizarol -->
+      <div class="vfile" data-id="aliz" data-name="Teste do alizarol passo a passo" data-dur="1:12">
+        <span class="vthumb t-aliz"><span class="play"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="dur">1:12</span></span>
+        <span class="vmain">
+          <span class="vname">Teste do alizarol passo a passo</span>
+          <span class="vmeta">MP4 · 22 MB · enviado 4 jun</span>
+          <span class="vtags"><span class="vtag">Alizarol</span><span class="vtag">3 rotas</span></span>
+        </span>
+        <span class="vtrail"><span class="seltick"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+      </div>
+
+      <!-- pH -->
+      <div class="vfile" data-id="ph" data-name="Como ler o pH com a fita" data-dur="0:39">
+        <span class="vthumb t-ph"><span class="play"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="dur">0:39</span></span>
+        <span class="vmain">
+          <span class="vname">Como ler o pH com a fita</span>
+          <span class="vmeta">MP4 · 11 MB · enviado 11 jun</span>
+          <span class="vtags"><span class="vtag idle">Sem uso ainda</span></span>
+        </span>
+        <span class="vtrail"><span class="seltick"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+      </div>
+
+      <!-- Amostra -->
+      <div class="vfile" data-id="amostra" data-name="Coleta de amostra para análise" data-dur="1:05">
+        <span class="vthumb t-geral"><span class="play"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="dur">1:05</span></span>
+        <span class="vmain">
+          <span class="vname">Coleta de amostra para análise</span>
+          <span class="vmeta">MP4 · 18 MB · enviado 28 mai</span>
+          <span class="vtags"><span class="vtag idle">Geral</span></span>
+        </span>
+        <span class="vtrail"><span class="seltick"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+      </div>
+
+      <!-- Higienização -->
+      <div class="vfile" data-id="higiene" data-name="Higienização do medidor" data-dur="0:52">
+        <span class="vthumb t-geral"><span class="play"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="dur">0:52</span></span>
+        <span class="vmain">
+          <span class="vname">Higienização do medidor</span>
+          <span class="vmeta">MP4 · 9 MB · enviado 28 mai</span>
+          <span class="vtags"><span class="vtag idle">Geral</span></span>
+        </span>
+        <span class="vtrail"><span class="seltick"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+      </div>
+    </div>
+
+    <div class="empty-up" id="uploadCard">
+      <span class="ui"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M5 20h14"/></svg></span>
+      <span><span class="ut">Enviar um novo vídeo</span><span class="us">Grave no celular ou escolha um arquivo. Fica disponível para todas as rotas.</span></span>
+    </div>
+  </div>
+
+  <button class="fab" id="fab" aria-label="Enviar vídeo">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M5 20h14"/></svg>
+  </button>
+  <div class="toast" id="toast"></div>
+</div>
+<script src="../js/chrome.js"></script>
+<script>
+  var qp = new URLSearchParams(location.search);
+  var pick = qp.get('pick');            // 'temperatura' | 'alizarol' | 'ph' | null
+  var ret  = qp.get('return') || '25-rota-editar.html';
+  var rotuloTeste = { temperatura:'Temperatura', alizarol:'Alizarol', ph:'pH' };
+
+  if (pick) {
+    document.getElementById('back').setAttribute('href', ret);
+    var pb = document.getElementById('pickbar'); pb.hidden = false;
+    document.getElementById('pickTitle').textContent = 'Escolher vídeo para o teste de ' + (rotuloTeste[pick] || pick);
+    // troca o trail por um botão "Usar"
+    document.querySelectorAll('.vfile').forEach(function (f) {
+      var trail = f.querySelector('.vtrail');
+      var b = document.createElement('button');
+      b.className = 'vpick'; b.textContent = 'Usar';
+      trail.appendChild(b);
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var sel = { id:f.dataset.id, name:f.dataset.name, dur:f.dataset.dur };
+        try { localStorage.setItem('coleta.bib.pick.' + pick, JSON.stringify(sel)); } catch (e2) {}
+        f.classList.add('sel');
+        var t = document.getElementById('toast');
+        t.textContent = 'Vídeo vinculado ao teste de ' + (rotuloTeste[pick] || pick);
+        t.classList.add('show');
+        setTimeout(function () { location.href = ret; }, 850);
+      });
+    });
+  }
+
+  document.querySelectorAll('.vfile').forEach(function (f) {
+    f.addEventListener('click', function () {
+      var t = document.getElementById('toast');
+      t.textContent = 'Pré-visualização do vídeo (protótipo)';
+      t.classList.add('show'); setTimeout(function(){ t.classList.remove('show'); }, 1400);
+    });
+  });
+
+  function upMsg(){ var t=document.getElementById('toast'); t.textContent='Enviar vídeo do celular (protótipo)'; t.classList.add('show'); setTimeout(function(){ t.classList.remove('show'); }, 1600); }
+  document.getElementById('fab').addEventListener('click', upMsg);
+  document.getElementById('uploadCard').addEventListener('click', upMsg);
+</script>
+</body>
+</html>

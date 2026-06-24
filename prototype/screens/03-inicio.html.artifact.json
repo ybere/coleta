@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/03-inicio.html",
+  "entry": "screens/03-inicio.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-16T22:23:10.407Z",
+  "updatedAt": "2026-06-16T22:23:10.407Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

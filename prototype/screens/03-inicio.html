@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
+<title>Coleta — Início</title>
+<link rel="stylesheet" href="../css/app.css" />
+<style>
+  .greet h1 { font-size: 27px; }
+  .hero-route {
+    position: relative; overflow: hidden; color: #fff; border-radius: var(--r-lg);
+    padding: 22px 22px 24px; margin-top: 4px;
+    background:
+      radial-gradient(130% 120% at 90% -20%, oklch(62% 0.15 150 / .85), transparent 55%),
+      linear-gradient(165deg, var(--brand), oklch(43% 0.10 162));
+    box-shadow: 0 14px 30px oklch(48% 0.108 158 / .28);
+  }
+  .hero-route .road { position: absolute; right: -10px; bottom: -10px; opacity: .35; }
+  .hero-route .hr-label { font-size: 12px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; opacity: .85; }
+  .hero-route h2 { font-family: var(--display); font-weight: 700; font-size: 30px; letter-spacing: -0.025em; margin-top: 6px; }
+  .hero-route .hr-meta { display: flex; gap: 16px; margin-top: 8px; font-size: 14.5px; opacity: .92; }
+  .hero-route .hr-meta b { font-weight: 600; }
+  .hero-route .hr-chips { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+  .hr-chips .hchip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: var(--r-pill); background: oklch(100% 0 0 / .16); font-size: 12.5px; font-weight: 600; }
+  .hr-status { display: flex; align-items: center; gap: 8px; margin-top: 18px; font-size: 14.5px; font-weight: 500; }
+  .hr-status .ic { width: 22px; height: 22px; border-radius: 50%; background: oklch(100% 0 0 / .22); display: grid; place-items: center; }
+  .start-btn { margin-top: 18px; background: #fff; color: var(--brand); box-shadow: 0 6px 16px oklch(20% 0.05 150 / .25); }
+  .start-btn:active { background: oklch(96% 0.01 150); }
+
+  .twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: 16px; box-shadow: var(--shadow-1); }
+  .stat .s-val { font-family: var(--display); font-weight: 700; font-size: 26px; letter-spacing: -0.02em; }
+  .stat .s-val small { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .stat .s-lab { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .stat.milk { background: oklch(96% 0.05 88); border-color: oklch(90% 0.07 88); }
+  .stat.milk .s-val { color: var(--milk-deep); }
+
+  .sync-row { display: flex; align-items: center; gap: 12px; }
+  .sync-row .sr-ic { width: 42px; height: 42px; border-radius: 12px; background: var(--ok-wash); color: oklch(45% 0.12 150); display: grid; place-items: center; flex: 0 0 auto; }
+  .sync-row .sr-main { flex: 1; }
+  .sync-row .sr-t { font-weight: 600; font-size: 15px; }
+  .sync-row .sr-s { font-size: 13px; color: var(--muted); }
+
+  /* Troca de empresa (motorista em mais de uma empresa) */
+  .emp-switch { display: flex; align-items: center; gap: 13px; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow-1); padding: 11px 14px; margin-bottom: 14px; }
+  .emp-switch:active { background: var(--surface-2); }
+  .es-av { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; flex: 0 0 auto; color: #fff; font-family: var(--display); font-weight: 700; font-size: 16px; }
+  .es-m { flex: 1; min-width: 0; }
+  .es-k { display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--faint); }
+  .es-n { display: block; font-weight: 600; font-size: 16px; letter-spacing: -0.01em; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .es-go { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; color: var(--muted); }
+  .es-count { font-size: 12px; font-weight: 600; color: var(--faint); }
+
+  .emp-opt { display: flex; align-items: center; gap: 13px; width: 100%; text-align: left; background: var(--surface); border: 1.5px solid var(--border-2); border-radius: var(--r); box-shadow: var(--shadow-1); padding: 13px 14px; }
+  .emp-opt + .emp-opt { margin-top: 10px; }
+  .emp-opt.active { border-color: var(--brand); background: var(--brand-wash); }
+  .eo-av { width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; flex: 0 0 auto; color: #fff; font-family: var(--display); font-weight: 700; font-size: 16px; }
+  .eo-m { flex: 1; min-width: 0; }
+  .eo-n { display: block; font-weight: 600; font-size: 15.5px; letter-spacing: -0.01em; }
+  .eo-s { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .eo-ck { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--border-2); display: grid; place-items: center; flex: 0 0 auto; color: #fff; }
+  .emp-opt.active .eo-ck { background: var(--brand); border-color: var(--brand); }
+  .emp-opt .eo-ck svg { opacity: 0; }
+  .emp-opt.active .eo-ck svg { opacity: 1; }
+
+  /* Alvos de toque maiores p/ público não-técnico */
+  .appbar .ab-action { width: 52px; height: 52px; }
+  .sr-see { display: inline-flex; align-items: center; min-height: 48px; padding: 0 20px; border-radius: var(--r-pill); background: var(--surface-2); border: 1px solid var(--border); font-weight: 600; font-size: 14.5px; color: var(--brand); flex: 0 0 auto; }
+  .sr-see:active { background: var(--brand-wash); }
+
+  /* Ação secundária rara (cobrir rota de colega) — discreta */
+  .cover-link { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 50px; padding: 0 18px; font-size: 14.5px; font-weight: 600; color: var(--muted); }
+  .cover-link:active { color: var(--brand); }
+  .cover-link svg { color: var(--faint); }
+
+  /* Bloqueio: rota anterior em aberto */
+  .pend-banner { background: var(--warn-wash); border: 1px solid oklch(85% 0.1 80); border-radius: var(--r); padding: 15px 16px; margin-bottom: 14px; }
+  .pend-banner .pb-head { display: flex; gap: 11px; align-items: flex-start; margin-bottom: 12px; }
+  .pend-banner .pb-ic { width: 38px; height: 38px; border-radius: 11px; background: oklch(90% 0.12 80); color: oklch(48% 0.14 60); display: grid; place-items: center; flex: 0 0 auto; }
+  .pend-banner .pb-t { display: block; font-weight: 600; font-size: 15px; color: oklch(40% 0.12 60); line-height: 1.3; }
+  .pend-banner .pb-s { display: block; font-size: 12.5px; color: oklch(45% 0.08 60); margin-top: 4px; line-height: 1.45; }
+  .start-btn:disabled { background: oklch(95% 0.01 150); color: var(--faint); box-shadow: none; }
+
+  /* Entrega no laticínio — card opcional, após finalizar */
+  .deliver-card { background: var(--brand-wash); border: 1px solid oklch(85% 0.06 150); border-radius: var(--r); padding: 15px 16px; margin-bottom: 14px; }
+  .deliver-card .dc-head { display: flex; gap: 11px; align-items: flex-start; margin-bottom: 12px; }
+  .deliver-card .dc-ic { width: 38px; height: 38px; border-radius: 11px; background: var(--brand); color: #fff; display: grid; place-items: center; flex: 0 0 auto; }
+  .deliver-card .dc-t { display: block; font-weight: 600; font-size: 15px; color: var(--brand-ink); line-height: 1.3; }
+  .deliver-card .dc-s { display: block; font-size: 12.5px; color: var(--brand-ink); opacity: .85; margin-top: 4px; line-height: 1.45; }
+  .deliver-card .dc-later { width: 100%; min-height: 48px; margin-top: 6px; font-weight: 600; font-size: 14px; color: var(--muted); }
+</style>
+</head>
+<body data-platform="ios">
+<div class="screen has-tabs">
+  <div class="statusbar" data-statusbar></div>
+
+  <header class="appbar greet">
+    <div class="ab-titles">
+      <div class="ab-kicker">Terça-feira · 16 jun</div>
+      <h1>Bom dia, Antônio</h1>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center">
+      <a class="ab-action" href="17-avisos.html" aria-label="Avisos">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+        <span style="position:absolute;top:9px;right:10px;width:9px;height:9px;border-radius:50%;background:var(--warn);border:2px solid #fff"></span>
+      </a>
+      <a class="ab-action" href="14-conta.html" aria-label="Conta" style="background:linear-gradient(160deg,var(--brand),oklch(44% 0.1 162));color:#fff;font-family:var(--display);font-weight:700;font-size:15px">AS</a>
+    </div>
+  </header>
+
+  <div class="body">
+    <!-- Bloqueio: rota anterior não finalizada -->
+    <div class="pend-banner" id="pendBanner" hidden>
+      <div class="pb-head">
+        <span class="pb-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg></span>
+        <span><span class="pb-t">Você tem uma rota em aberto</span><span class="pb-s">A rota de ontem (Segunda · Norte) não foi finalizada. Finalize e envie antes de iniciar a de hoje.</span></span>
+      </div>
+      <button class="btn btn-primary btn-block" onclick="location.href='10-finalizar.html'">Finalizar rota em aberto</button>
+    </div>
+
+    <!-- Entrega no laticínio — opcional, aparece após finalizar a rota -->
+    <div class="deliver-card" id="deliverCard" hidden>
+      <div class="dc-head">
+        <span class="dc-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13V6a1 1 0 0 1 1-1h10v9H4a1 1 0 0 1-1-1Z"/><path d="M14 8h3l3 3v3h-6"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/></svg></span>
+        <span><span class="dc-t">Já entregou o leite no laticínio?</span><span class="dc-s">A rota de hoje foi finalizada. Confirme a entrega quando chegar — é opcional.</span></span>
+      </div>
+      <button class="btn btn-primary btn-block" onclick="confirmarEntrega()">Confirmar entrega</button>
+      <button class="dc-later" onclick="adiarEntrega()">Agora não</button>
+    </div>
+
+    <!-- Troca de empresa — aparece quando o motorista coleta para mais de uma -->
+    <button class="emp-switch" id="empSwitch" onclick="abrirEmpresas()" aria-haspopup="dialog">
+      <span class="es-av" id="esAv">BS</span>
+      <span class="es-m">
+        <span class="es-k">Empresa</span>
+        <span class="es-n" id="esNome">Laticínio Boa Serra</span>
+      </span>
+      <span class="es-go">
+        <span class="es-count" id="esCount">Tocar para trocar</span>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10h14l-3.5-3.5M17 14H3l3.5 3.5"/></svg>
+      </span>
+    </button>
+
+    <section class="hero-route">
+      <svg class="road" width="160" height="150" viewBox="0 0 160 150" fill="none" aria-hidden="true">
+        <path d="M20 150 C 40 90 90 110 80 60 C 72 22 120 30 140 -10" stroke="#fff" stroke-width="3" stroke-dasharray="2 12" stroke-linecap="round"/>
+        <circle cx="20" cy="150" r="6" fill="#fff"/><circle cx="80" cy="60" r="5" fill="#fff"/><circle cx="140" cy="-10" r="6" fill="#fff"/>
+      </svg>
+      <div class="hr-label">Rota de hoje</div>
+      <h2 id="heroRota">Rota Terça · Sul</h2>
+      <div class="hr-meta"><span><b id="heroProd">14</b> produtores</span><span><b id="heroLoc">5</b> localidades</span></div>
+      <div class="hr-chips">
+        <span class="hchip" id="heroQual">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
+          Qualidade ligada
+        </span>
+        <span class="hchip">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="3"/></svg>
+          Localização ligada
+        </span>
+      </div>
+      <div class="hr-status">
+        <span class="ic"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span>
+        <span id="heroStatus">Rota pronta no celular · atualizada agora há pouco</span>
+      </div>
+      <button class="btn btn-block btn-lg start-btn" onclick="location.href='04-rota.html'">
+        Iniciar coleta de hoje
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </button>
+    </section>
+
+    <div class="section-label" id="resumoLabel">Resumo de ontem · Laticínio Boa Serra</div>
+    <div class="twocol">
+      <div class="stat milk">
+        <div class="s-val num" id="ontemL">1.240 <small>L</small></div>
+        <div class="s-lab">Coletado ontem</div>
+      </div>
+      <div class="stat">
+        <div class="s-val num" id="visit">14 <small>de 14</small></div>
+        <div class="s-lab">Produtores visitados</div>
+      </div>
+    </div>
+
+    <div class="section-label">Coletas salvas</div>
+    <div class="card sync-row">
+      <span class="sr-ic">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      </span>
+      <div class="sr-main">
+        <div class="sr-t">Tudo salvo e enviado</div>
+        <div class="sr-s">Enviado há 2 minutos · nada pendente</div>
+      </div>
+      <a class="sr-see" href="12-sync.html">Ver</a>
+    </div>
+
+    <div class="center mt20">
+      <button class="cover-link" onclick="abrirCobrir()">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3z"/><path d="M9 4v13M15 7v13"/></svg>
+        Cobrir a rota de um colega
+      </button>
+    </div>
+    <p class="faint center mt4" style="font-size:12.5px">Para cobrir a rota de um colega é preciso estar com sinal.</p>
+  </div>
+
+  <!-- Seleção de empresa -->
+  <div class="bsheet-scrim" id="empScrim" onclick="fecharEmpresas()"></div>
+  <div class="bsheet" id="empSheet" role="dialog" aria-modal="true" aria-labelledby="empTitle">
+    <div class="grab"></div>
+    <h3 id="empTitle">Suas empresas</h3>
+    <p class="bs-lead">Você coleta para mais de uma empresa. Escolha qual quer ver agora.</p>
+    <div class="bs-list" id="empList"></div>
+  </div>
+
+  <!-- Cobrir a rota de um colega -->
+  <div class="bsheet-scrim" id="cobScrim" onclick="fecharCobrir()"></div>
+  <div class="bsheet" id="cobSheet" role="dialog" aria-modal="true" aria-labelledby="cobTitle">
+    <div class="grab"></div>
+    <h3 id="cobTitle">Cobrir a rota de um colega</h3>
+    <p class="bs-lead">Escolha a rota que você vai assumir hoje. Para baixar a rota de um colega é preciso estar com sinal.</p>
+    <div class="bs-list">
+      <button class="emp-opt" onclick="assumir('Rota Quarta · Centro')">
+        <span class="eo-av" style="background:linear-gradient(160deg,oklch(60% 0.13 40),oklch(52% 0.13 35))">MT</span>
+        <span class="eo-m"><span class="eo-n">Rota Quarta · Centro</span><span class="eo-s">Marcos Teles · 11 produtores</span></span>
+        <span style="color:var(--faint);flex:0 0 auto"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
+      </button>
+      <button class="emp-opt" onclick="assumir('Rota Quinta · Oeste')">
+        <span class="eo-av" style="background:linear-gradient(160deg,oklch(58% 0.12 280),oklch(50% 0.12 285))">CN</span>
+        <span class="eo-m"><span class="eo-n">Rota Quinta · Oeste</span><span class="eo-s">Carla Nunes · 13 produtores</span></span>
+        <span style="color:var(--faint);flex:0 0 auto"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
+      </button>
+    </div>
+    <p class="bs-hint"><span style="display:inline-flex;align-items:center;gap:6px;color:oklch(45% 0.12 150)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Você está com sinal agora — dá para baixar.</span></p>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <nav class="tabbar">
+    <a class="tab active" href="03-inicio.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h14V9.5"/></svg>Início</a>
+    <a class="tab" href="04-rota.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.4 19H14a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h5.6"/></svg>Rota</a>
+    <a class="tab" href="11-historico.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 8v4l3 2"/></svg>Histórico</a>
+    <a class="tab" href="13-painel.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Painel</a>
+  </nav>
+  <div class="home-indicator"></div>
+</div>
+<script src="../js/chrome.js"></script>
+<script>
+  // Empresas em que este motorista coleta. Com 1 só, o seletor fica oculto.
+  var EMPRESAS = [
+    { sigla:'BS', nome:'Laticínio Boa Serra',
+      cor:'linear-gradient(160deg, var(--brand), oklch(44% 0.1 162))',
+      rota:'Rota Terça · Sul', prod:14, loc:5, qual:true,
+      status:'Rota pronta no celular · atualizada agora há pouco',
+      ontem:'1.240', visit:14, total:14, resumo:'Rota Terça · Sul · pronta' },
+    { sigla:'VL', nome:'Cooperativa Vale do Leite',
+      cor:'linear-gradient(160deg, oklch(55% 0.13 250), oklch(46% 0.12 255))',
+      rota:'Rota Terça · Leste', prod:9, loc:3, qual:false,
+      status:'Rota pronta no celular · atualizada há 12 min',
+      ontem:'820', visit:9, total:9, resumo:'Rota Terça · Leste · pronta' }
+  ];
+
+  var $ = function (id) { return document.getElementById(id); };
+  var ativa = 0;
+  try { var s = +localStorage.getItem('coleta.empresaAtiva'); if (s >= 0 && s < EMPRESAS.length) ativa = s; } catch (e) {}
+
+  // Oculta o seletor se houver apenas uma empresa
+  if (EMPRESAS.length < 2) { $('empSwitch').style.display = 'none'; }
+
+  function aplicar(i) {
+    var e = EMPRESAS[i]; ativa = i;
+    $('esAv').textContent = e.sigla; $('esAv').style.background = e.cor;
+    $('esNome').textContent = e.nome;
+    $('heroRota').textContent = e.rota;
+    $('heroProd').textContent = e.prod; $('heroLoc').textContent = e.loc;
+    $('heroQual').style.display = e.qual ? '' : 'none';
+    $('heroStatus').textContent = e.status;
+    $('ontemL').innerHTML = e.ontem + ' <small>L</small>';
+    $('visit').innerHTML = e.visit + ' <small>de ' + e.total + '</small>';
+    $('resumoLabel').textContent = 'Resumo de ontem · ' + e.nome;
+    try { localStorage.setItem('coleta.empresaAtiva', i); } catch (e2) {}
+  }
+
+  function renderLista() {
+    $('empList').innerHTML = EMPRESAS.map(function (e, i) {
+      return '<button class="emp-opt' + (i === ativa ? ' active' : '') + '" onclick="trocarEmpresa(' + i + ')">' +
+        '<span class="eo-av" style="background:' + e.cor + '">' + e.sigla + '</span>' +
+        '<span class="eo-m"><span class="eo-n">' + e.nome + '</span><span class="eo-s">' + e.resumo + '</span></span>' +
+        '<span class="eo-ck"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>' +
+        '</button>';
+    }).join('');
+  }
+
+  function abrirEmpresas() { renderLista(); $('empScrim').classList.add('open'); $('empSheet').classList.add('open'); }
+  function fecharEmpresas() { $('empScrim').classList.remove('open'); $('empSheet').classList.remove('open'); }
+  function trocarEmpresa(i) {
+    var trocou = i !== ativa;
+    aplicar(i); renderLista();
+    fecharEmpresas();
+    if (trocou) { var t = $('toast'); t.textContent = 'Mostrando ' + EMPRESAS[i].nome; t.classList.add('show'); setTimeout(function () { t.classList.remove('show'); }, 1600); }
+  }
+
+  aplicar(ativa);
+
+  // Cobrir a rota de um colega (assumir com sinal → pull pontual)
+  function abrirCobrir(){ $('cobScrim').classList.add('open'); $('cobSheet').classList.add('open'); }
+  function fecharCobrir(){ $('cobScrim').classList.remove('open'); $('cobSheet').classList.remove('open'); }
+  function assumir(nome){ fecharCobrir(); var t=$('toast'); t.textContent='Baixando ' + nome + '…'; t.classList.add('show'); setTimeout(function(){ location.href='04-rota.html'; }, 950); }
+
+  // Bloqueio: rota anterior em aberto (finalize antes de iniciar hoje)
+  (function(){
+    var pend = true; try { pend = localStorage.getItem('coleta.rotaPendente') !== 'resolvida'; } catch(e){}
+    if (!pend) return;
+    var b = $('pendBanner'); if (b) b.hidden = false;
+    var sb = document.querySelector('.start-btn');
+    if (sb) {
+      sb.disabled = true; sb.setAttribute('aria-disabled','true');
+      sb.onclick = function(){
+        if (!b) return;
+        b.style.transition = 'box-shadow .2s ease';
+        b.style.boxShadow = '0 0 0 3px oklch(70% 0.155 70 / .55)';
+        setTimeout(function(){ b.style.boxShadow = ''; }, 650);
+      };
+    }
+  })();
+
+  // Entrega no laticínio — card opcional quando há entrega pendente
+  (function(){
+    var st=null; try{ st=localStorage.getItem('coleta.entrega'); }catch(e){}
+    if (st === 'pendente') { var c=$('deliverCard'); if (c) c.hidden = false; }
+  })();
+  function confirmarEntrega(){
+    try { localStorage.setItem('coleta.entrega','entregue'); } catch(e){}
+    var c=$('deliverCard'); if (c) c.hidden = true;
+    var t=$('toast'); t.textContent='Entrega confirmada · obrigado!'; t.classList.add('show'); setTimeout(function(){ t.classList.remove('show'); }, 1900);
+  }
+  function adiarEntrega(){ var c=$('deliverCard'); if (c) c.hidden = true; }
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "web/rotas.html",
+  "entry": "web/rotas.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-22T14:02:43.728Z",
+  "updatedAt": "2026-06-22T14:02:43.728Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}

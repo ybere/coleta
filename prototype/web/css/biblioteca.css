@@ -1,0 +1,34 @@
+/* Acervo de vídeos — grade de cards (reaproveita tokens do app.css) */
+  .vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
+  .vcard{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-1);overflow:hidden;display:flex;flex-direction:column;transition:box-shadow .15s,border-color .15s,transform .1s}
+  .vcard:hover{box-shadow:var(--shadow-2);border-color:var(--border-2)}
+  .vthumb{position:relative;aspect-ratio:16/9;display:grid;place-items:center;cursor:pointer;
+          background:linear-gradient(150deg, oklch(58% 0.1 200), oklch(48% 0.108 158))}
+  .vthumb.t-aliz { background:linear-gradient(150deg, oklch(62% 0.13 25), oklch(54% 0.14 35)); }
+  .vthumb.t-ph   { background:linear-gradient(150deg, oklch(60% 0.13 300), oklch(52% 0.12 280)); }
+  .vthumb.t-geral{ background:linear-gradient(150deg, oklch(70% 0.12 88), oklch(58% 0.1 70)); }
+  .vthumb .play{width:48px;height:48px;border-radius:50%;background:oklch(100% 0 0 / .92);display:grid;place-items:center;color:var(--fg);box-shadow:var(--shadow-1);transition:transform .12s}
+  .vthumb:hover .play{transform:scale(1.06)}
+  .vthumb .play svg{margin-left:3px}
+  .vthumb .dur{position:absolute;right:8px;bottom:8px;font-size:11.5px;font-weight:600;color:#fff;background:oklch(20% 0.03 160 / .72);padding:2px 8px;border-radius:7px;font-variant-numeric:tabular-nums}
+  .vbody{padding:13px 15px 15px;display:flex;flex-direction:column;gap:9px;flex:1}
+  .vhead{display:flex;align-items:flex-start;gap:8px}
+  .vname{font-weight:600;font-size:15px;line-height:1.3;letter-spacing:-.01em;text-wrap:pretty;flex:1;min-width:0}
+  .vmeta{font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums;margin-top:-2px}
+  .vtags{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:4px}
+  .vtag{font-size:10.5px;font-weight:600;letter-spacing:.02em;color:var(--brand-ink);background:var(--brand-wash);border-radius:999px;padding:3px 9px}
+  .vtag.idle{color:var(--faint);background:var(--surface-2)}
+  .vactions{display:flex;align-items:center;gap:8px;margin-top:4px}
+  .vactions .btn{flex:1}
+  /* menu kebab por card */
+  .vmenu{position:relative;flex:0 0 auto}
+  .vkebab{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--muted);border:1.5px solid var(--border-2);background:var(--surface)}
+  .vkebab:hover{background:var(--surface-2)}
+  .vpop{position:absolute;right:0;bottom:calc(100% + 6px);min-width:188px;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-2);padding:6px;display:none;z-index:20}
+  .vpop.open{display:block}
+  .vpop button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px 11px;border-radius:9px;font-size:13.5px;font-weight:500;color:var(--fg)}
+  .vpop button:hover{background:var(--surface-2)}
+  .vpop button.danger{color:var(--danger)}
+  .vpop button svg{flex:0 0 auto;color:var(--muted)}
+  .vpop button.danger svg{color:var(--danger)}
+  @media (max-width:560px){ .vgrid{grid-template-columns:1fr} }

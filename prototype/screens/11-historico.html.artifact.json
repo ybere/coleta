@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "screens/11-historico.html",
+  "entry": "screens/11-historico.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-06-16T22:23:17.202Z",
+  "updatedAt": "2026-06-16T22:23:17.202Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}
