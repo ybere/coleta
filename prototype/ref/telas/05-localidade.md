@@ -7,7 +7,9 @@
 ---
 
 ## Propósito
-Conduzir a coleta **dentro de uma localidade**: confirmar presença no local, abrir o controle de qualidade, registrar a produção de cada produtor (1..N por localidade) e concluir a parada. Ao concluir, se houver produtores sem produção informada, exige uma **confirmação** — voltar e registrar ou atribuir 0 litros (não houve produção).
+Conduzir a coleta **dentro de uma localidade**: confirmar presença no local, abrir o controle de qualidade, registrar a produção de cada produtor (1..N por localidade) e concluir a parada. Ao concluir, se houver produtores ainda **não registrados**, exige uma **confirmação** — voltar e registrar ou atribuir 0 litros a todos.
+
+> **Domínio — desfecho único:** existe só um desfecho, "coletado", com uma quantidade que **pode ser 0** (ver [Q5/Q6](../02-arquitetura-e-dominio.md)). Não há "recusado" nem "sem produção". A copy desta tela usa sempre **"Coletado · 0 L"** para o zero — nunca "sem produção". O que se distingue é **não registrado** (pendente) × **registrado com 0 L** (F3), não o motivo do zero.
 
 ## Navegação (de / para)
 - **Chega de:** `04-rota.html` (qualquer linha de localidade); também o retorno de `06-coleta.html` (voltar / após registrar a coleta) e de `07-qualidade.html` (voltar / após "Salvar qualidade").
@@ -56,12 +58,12 @@ Conduzir a coleta **dentro de uma localidade**: confirmar presença no local, ab
 - **Copy:** `Concluir parada` · nota `Confira os produtores antes de seguir para a próxima localidade.`
 - **Interação:** `concluirParada()` — se não há `.row[data-pend="1"]` → vai direto a `04-rota.html`; se há, abre a bottom sheet de confirmação preenchendo a contagem.
 
-### 6. Bottom sheet — produtores sem produção informada
+### 6. Bottom sheet — produtores ainda não registrados
 - **Propósito:** decidir o destino dos produtores ainda não registrados.
 - **Design system:** `.bsheet-scrim`/`.bsheet` (`role="dialog"` `aria-modal` `aria-labelledby`), `.grab`, `.bs-ic` (alerta em `--warn-wash`), h3 com `#pendN`, `.bs-lead`, `.bs-list` > `.bs-item` (`.bi-ic` iniciais, `.bi-t`/`.bi-s`), `.bs-actions` com primária + secundária + `.bs-hint`.
-- **Copy/dados (exemplo):** título `Falta informar 3 produtores`; lead `Estes produtores ainda não tiveram a produção registrada nesta parada. Você pode voltar e registrar os litros, ou marcar que não houve produção hoje.`; itens `José Pereira` / `Antônio Bezerra` / `Sítio do Zé`; ações `Voltar e registrar` / `Atribuir 0 litros a todos`; hint `Atribuir 0 litros registra que não houve produção hoje para esses produtores. O laticínio pode corrigir depois.`
-- **Interação:** "Voltar e registrar" → `fecharConfirm()` (volta à lista); "Atribuir 0 litros a todos" → `atribuirZero()`: marca cada pendente como `.done` com `0 L` + chip "Sem produção", atualiza `#locStatus` para `.chip.ok` "4 de 4 coletados", fecha a sheet, mostra toast e vai a `04-rota.html` após ~1,5s.
-- **Regra de domínio:** distinção **0 litros (sem produção)** × **não registrado**; correção pós-registro é do laticínio — ver [F3](../04-views-e-fluxos.md) e [§3.1](../03-refinamentos.md).
+- **Copy/dados (exemplo):** título `Falta registrar 3 produtores`; lead `Estes produtores ainda não tiveram a produção registrada nesta parada. Você pode voltar e registrar os litros, ou atribuir 0 litros a todos.`; itens `José Pereira` / `Antônio Bezerra` / `Sítio do Zé`; ações `Voltar e registrar` / `Atribuir 0 litros a todos`; hint `Atribuir 0 litros registra a coleta destes produtores como 0 L. O laticínio pode corrigir depois.`
+- **Interação:** "Voltar e registrar" → `fecharConfirm()` (volta à lista); "Atribuir 0 litros a todos" → `atribuirZero()`: marca cada pendente como `.done` com `0 L` + chip "Coletado", atualiza `#locStatus` para `.chip.ok` "4 de 4 coletados", fecha a sheet, mostra toast e vai a `04-rota.html` após ~1,5s.
+- **Regra de domínio:** distinção **não registrado** × **registrado com 0 L** (mesmo desfecho "coletado", quantidade 0); correção pós-registro é do laticínio — ver [F3](../04-views-e-fluxos.md) e [§3.1](../03-refinamentos.md). ⚠ **Protótipo:** o HTML usa o chip/título "Sem produção"; ajustar para "Coletado".
 
 ---
 
@@ -71,14 +73,14 @@ Conduzir a coleta **dentro de uma localidade**: confirmar presença no local, ab
 - **Produtor pendente:** botão `Registrar`.
 - **Concluir com pendentes:** abre a sheet de confirmação.
 - **Concluir sem pendentes:** vai direto à rota.
-- **Após "Atribuir 0 litros":** pendentes viram `.done` "0 L · Sem produção"; chip da localidade vira `.ok` "4 de 4 coletados"; toast `Parada concluída · N produtores com 0 L`.
+- **Após "Atribuir 0 litros":** pendentes viram `.done` "0 L · Coletado"; chip da localidade vira `.ok` "4 de 4 coletados"; toast `Parada concluída · N produtores com 0 L`.
 
 ## Multiplataforma (iOS / Android · React Native)
 - **Status bar:** `.statusbar` padrão via `js/chrome.js`/`data-platform`; em RN `StatusBar` + `SafeAreaView`. Esta tela usa `.screen` **sem** `has-tabs` (sem tabbar) e sem home indicator próprio.
 - **Mapa:** o `.loc-map` é estilizado (SVG); em RN substituir por `MapView` (react-native-maps) com pin na localidade, ou manter ilustração leve quando offline.
 - **Bottom sheet:** confirmação de pendentes → `Modal` + `@gorhom/bottom-sheet` (ou Action Sheet). Em decisões com consequência de dados, preferir sheet/dialog explícito (como aqui) a `Alert` simples.
 - **Alvos de toque:** "Voltar" 44px; linhas de produtor grandes; "Concluir parada" 64px (`.btn-lg`); ações da sheet `.btn-block`/`.btn-lg` — cobrem 44px(HIG)/48dp(Material). O botão "Registrar" compacto tem 40px de altura mas a linha inteira é tocável.
-- **Mapa RN:** lista de produtores → `FlatList` com `data-pend` mapeado a estado; conclusão e atribuição de 0 L → `Pressable` + atualização de estado; persistência dos litros (inteiros, imutáveis) e do "sem produção" → backend + `AsyncStorage`/store local no lugar do DOM; `Platform.select` para ajustes finos da sheet.
+- **Mapa RN:** lista de produtores → `FlatList` com `data-pend` mapeado a estado; conclusão e atribuição de 0 L → `Pressable` + atualização de estado; persistência dos litros (inteiros, imutáveis, inclusive 0) → backend + `AsyncStorage`/store local no lugar do DOM; `Platform.select` para ajustes finos da sheet.
 
 ## Acessibilidade
 - Alvos grandes (linhas de produtor, "Concluir parada" 64px) adequados ao público rural.

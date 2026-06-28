@@ -35,13 +35,14 @@
 | **Telas (Views & UX)** — telas por papel, componentes, estados e padrões reutilizáveis | [`telas/00-indice.md`](./telas/00-indice.md) (um arquivo por tela em `telas/`) |
 | **Mapa de navegação** — fluxo entre telas | [`map.html`](../map.html) |
 | **Domínio, decisões e fluxos** — modelo de dados, ciclo de vida, papéis, stack, fluxos (F1–F14) e notas de consistência | Sessões 2–5: [`02-arquitetura-e-dominio.md`](./02-arquitetura-e-dominio.md) · [`03-refinamentos.md`](./03-refinamentos.md) · [`04-views-e-fluxos.md`](./04-views-e-fluxos.md) · [`05-revisao-de-consistencia.md`](./05-revisao-de-consistencia.md) |
+| **Mapa de domínios** — bounded contexts orientados a caso de uso, base para os contratos de API | [`arquitetura/dominios.md`](./arquitetura/dominios.md) |
 
 ---
 
 ## Pontos ainda em aberto
 
-- **Super admin:** console web à parte (recomendado) ou telas gated no mesmo app.
-- **Login:** confirmar OTP puro (sem senha) vs. telefone + senha.
+- **Super admin:** console web à parte (decidido); contratos detalhados adiados.
+- **Login:** ~~OTP puro vs. telefone + senha~~ → **resolvido: OTP por telefone, sem senha** (ver [`arquitetura/dominios.md`](./arquitetura/dominios.md) §1).
 
 ## Próximos passos possíveis
 

@@ -12,7 +12,7 @@ Solicitar a localização **uma única vez** (F8), com transparência sobre o us
 ## Navegação (de / para)
 - **Chega de:** `01-login.html` (no primeiro acesso, quando `coleta.localizacao` ainda não foi decidido).
 - **Vai para:**
-  - `03-inicio.html` — em ambos os casos: "Permitir localização" (`permitir()`, grava `permitida`) ou "Agora não" (vai direto, sem gravar).
+  - `03-inicio.html` — em ambos os casos: "Permitir localização" (`permitir()`, grava `permitida`) ou "Agora não" (grava `adiada` e segue). **As duas decisões são persistidas** para que o pedido **não se repita** (F8).
 
 ---
 
@@ -42,14 +42,14 @@ Solicitar a localização **uma única vez** (F8), com transparência sobre o us
 - **Propósito:** decidir o consentimento.
 - **Design system:** `.actions` (empurrado ao fim por `margin-top:auto`); primária `.btn.btn-primary.btn-block.btn-lg` (≥64px); secundária `.later` (texto em `--muted`, `min-height: var(--tap)` 56px).
 - **Copy:** `Permitir localização` / `Agora não`.
-- **Interação:** `permitir()` grava `localStorage.coleta.localizacao = 'permitida'` e vai a `03-inicio.html`; "Agora não" → `03-inicio.html` **sem** gravar (o pedido pode reaparecer no próximo login, já que `coleta.localizacao` permanece indefinido). **Observação de domínio:** o protótipo não grava um valor de recusa — se a intenção é "pedir só uma vez", a recusa também deveria ser persistida.
+- **Interação:** `permitir()` grava `localStorage.coleta.localizacao = 'permitida'` e vai a `03-inicio.html`; "Agora não" grava `localStorage.coleta.localizacao = 'adiada'` e vai a `03-inicio.html`. Em ambos os casos `coleta.localizacao` passa a estar **definido**, então os próximos logins **não re-exibem** esta tela (F8: pedido único). ⚠ **Protótipo:** o HTML atual de "Agora não" navega **sem gravar** (`location.href='03-inicio.html'`), fazendo o pedido reaparecer — ajustar para persistir `adiada`.
 
 ---
 
 ## Estados
 - **Padrão:** tela de consentimento com as duas ações.
 - **Permitido:** grava `permitida` → próximos logins pulam direto ao Início (ver `01-login.entrar()`).
-- **Adiado ("Agora não"):** vai ao Início, mas sem persistir a decisão (pendência: pode repetir o pedido).
+- **Adiado ("Agora não"):** grava `adiada` e vai ao Início → próximos logins também pulam o pedido (rastreio degrada, sem mapa do trajeto). ⚠ **Protótipo:** ainda não persiste `adiada` (ver Componente 4).
 - **Sem variações de erro:** não há diálogo do SO simulado no protótipo (o consentimento real do OS acontece no app nativo).
 
 ## Multiplataforma (iOS / Android · React Native)

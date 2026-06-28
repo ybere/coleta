@@ -1,6 +1,6 @@
 # Documentação de telas — Coleta
 
-Especificação de **componentes por tela** do protótipo (app de coleta de leite · iOS + Android · implementação **React Native**). Um arquivo por tela, espelhando o nome em `screens/`. Público: **design + desenvolvimento**.
+Especificação de **componentes por tela** do protótipo de coleta de leite. As telas de **campo** (motorista) são do app (RN, `screens/`); as telas de **gestão** (admin) têm **duas implementações atuais** — o **app (RN, `screens/`)** e a **Central web (`web/`)** —, sendo a **web a referência do padrão compartilhado** (onde o app diverge, é inconsistência a reconciliar, não legado). Exclusivas da web são apenas as **visualizações ricas** (percurso/mapa por heartbeat; mapa com todos os motoristas). Cada arquivo aponta as implementações reais nas duas plataformas. Público: **design + desenvolvimento**.
 
 Cada arquivo cobre, na mesma ordem: **Propósito · Navegação (de/para) · Componentes** (propósito · design system · copy/dados · acessibilidade · interação) **· Estados · Multiplataforma (iOS/Android · RN) · Acessibilidade · Regra de domínio** (links ao `ref/`). Padrão de referência: [`10-finalizar.md`](./10-finalizar.md).
 
@@ -40,7 +40,7 @@ Cada arquivo cobre, na mesma ordem: **Propósito · Navegação (de/para) · Com
 | 13 | Painel (Visão geral) | [`13-painel.md`](./13-painel.md) | Admin | Hub (painel web): widgets Leite/Produtores/Pendências, tabela **Rotas hoje** (todas as rotas + kebab por status), **Ver no mapa**, percurso, finalizar/reabrir, entrega. |
 | 18 | Usuários | [`18-usuarios.md`](./18-usuarios.md) | Admin | Equipe (motoristas e admins); convidar. |
 | 19 | Convidar usuário | [`19-usuario-novo.md`](./19-usuario-novo.md) | Admin | Telefone + papéis; envia por SMS/WhatsApp (C5). |
-| 20 | Editar usuário | [`20-usuario-detalhe.md`](./20-usuario-detalhe.md) | Admin | Papéis, reenviar, desativar. |
+| 20 | Editar usuário | [`20-usuario-detalhe.md`](./20-usuario-detalhe.md) | Admin | Papéis, reenviar, desativar/reativar (soft delete; web é a referência). |
 | 21 | Produtores | [`21-produtores.md`](./21-produtores.md) | Admin | Lista e busca de produtores; novo. |
 | 22 | Novo produtor | [`22-produtor-novo.md`](./22-produtor-novo.md) | Admin | Cadastro: nome, localidade, telefone, ativo. |
 | 23 | Localidades | [`23-localidades.md`](./23-localidades.md) | Admin | Localidades (1..N produtores); criar. |

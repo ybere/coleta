@@ -1,10 +1,12 @@
 # 13 · Painel (Visão geral)
 
-**Papel:** Admin (laticínio) · **Fluxo:** Gestão · **Plataforma alvo:** iOS/Android (React Native)
+**Papel:** Admin (laticínio) · **Fluxo:** Gestão · **Plataforma canônica:** **Central web** (`web/`) · **App (RN):** subconjunto essencial
 
-**Realizações:**
-- **Painel web (implementação viva):** `web/painel-web.html` + `web/css/painel-web.css` + `web/js/painel-web.js`. É a tela construída e mantida; tudo que este spec descreve em detalhe de classe/comportamento refere-se a ela, salvo quando marcado **(RN)**.
-- **App RN (alvo):** `screens/13-painel.html` é o equivalente conceitual no app do motorista/admin; as notas **(RN)** indicam como cada componente se traduz para o app nativo.
+> **Recorte de plataforma (app × web).** O app (RN) e a Central web são **duas implementações atuais** — não há tela legada. As telas de gestão (18–29) existem **nas duas plataformas**. A **web** é a **referência do padrão compartilhado**; onde o app diverge, trata-se de **inconsistência a reconciliar** (web como referência), não de algo a descartar. São **exclusivas da web** apenas as **opções de visualização ricas**: o **percurso/mapa por heartbeat** de uma rota (componente 5) e o **mapa com todos os motoristas ao vivo** (componente 4b). As notas **(RN)** descrevem como cada componente se traduz no app.
+
+**Implementações:**
+- **Central web (implementação canônica):** `web/painel-web.html` + `web/css/painel-web.css` + `web/js/painel-web.js`. É a referência do padrão; tudo que este spec descreve em detalhe de classe/comportamento refere-se a ela, salvo quando marcado **(RN)**.
+- **App RN:** `screens/13-painel.html`. ⚠ **Inconsistência a reconciliar:** o HTML atual em `screens/` diverge deste spec (layout antigo de KPI único + "Motoristas agora" + "Rotas finalizadas"); alinhar ao recorte do app descrito aqui (resumo do dia + finalizar/reabrir), mantendo o detalhe/percurso de rota como exclusivo da web.
 
 > Hub do laticínio. Primeira linha com **três widgets de resumo** (Leite, Produtores, Pendências), cada um com ícone ao lado do nome. Abaixo, a tabela **Rotas hoje** em largura total com **todas as rotas do dia** (qualquer status), ritmo, status e **kebab de ações por status**; no cabeçalho dela, o botão **Ver no mapa** abre um popup com a **última posição de todos os motoristas ao mesmo tempo**. O painel ainda dá acesso ao **percurso por rota** (linha do tempo + mapa) e à **finalização de rota em aberto pelo laticínio**.
 
@@ -63,7 +65,7 @@ O admin também pode **finalizar uma rota em aberto pelo laticínio** e **reabri
 - **Ver no mapa** abre `#mapModal`; hover/foco num pino mostra o cartão da rota.
 
 ### (RN) equivalências de navegação
-No app: `.role-pill` (cabeçalho) → `14-conta.html`; alertas de pendência → `26-conflitos.html` / `27-avulsa.html`; rota → `29-rota-detalhe.html`; abas da `.tabbar` → `03-inicio.html`, `04-rota.html`, `11-historico.html`. Gestão via `.link-row` → `18-usuarios.html`, `21-produtores.html`, `23-localidades.html`, `24-rotas.html`, `28-biblioteca.html`.
+No app: `.role-pill` (cabeçalho) → `14-conta.html`; alertas de pendência → `26-conflitos.html` / `27-avulsa.html`; rota → `29-rota-detalhe.html`; abas da `.tabbar` → `03-inicio.html`, `04-rota.html`, `11-historico.html`. Gestão via `.link-row` → `18-usuarios.html`, `21-produtores.html`, `23-localidades.html`, `24-rotas.html`, `28-biblioteca.html`. **Exclusivo da web:** o **percurso/mapa por heartbeat** (componente 5) e o **mapa com todos os motoristas** (componente 4b) — no app, finalizar/reabrir e confirmar entrega acontecem em sheets, sem essas visualizações de mapa.
 
 ---
 
@@ -142,8 +144,8 @@ No app: `.role-pill` (cabeçalho) → `14-conta.html`; alertas de pendência →
 - **(RN):** mapa nativo (`react-native-maps`) + `FlatList` da linha do tempo, aberto a partir da lista de motoristas.
 
 ### 6. Gestão — acessos administrativos
-- **Web:** os cadastros/ferramentas ficam na **sidebar** (componente 1): Pendências, Rotas, Produtores, Localidades, Equipe, Biblioteca. Não há mais a lista `.link-row` no corpo da página.
-- **(RN):** `.section-label` `Gestão` + `.list-group` com `.link-row` (`.lr-ic`/`.lr-m`>`.lr-t`/`.lr-s`/`.lr-go`): `Usuários` "Motoristas e admins" → `18-usuarios.html`; `Produtores` "42 ativos" → `21-produtores.html`; `Localidades` "5 paradas" → `23-localidades.html`; `Rotas` "4 modelos por dia" → `24-rotas.html`; `Biblioteca de vídeos` "5 vídeos" → `28-biblioteca.html`.
+- **Web:** os cadastros/ferramentas ficam na **sidebar** (componente 1): Pendências, Rotas, Produtores, Localidades, Equipe, Biblioteca. Não há mais a lista `.link-row` no corpo da página. **Toda a gestão pesada é web** (decisão de recorte — ver topo).
+- **(RN):** `.section-label` `Gestão` + `.list-group` com `.link-row` (`.lr-ic`/`.lr-m`>`.lr-t`/`.lr-s`/`.lr-go`): `Usuários` "Motoristas e admins" → `18-usuarios.html`; `Produtores` "42 ativos" → `21-produtores.html`; `Localidades` "5 paradas" → `23-localidades.html`; `Rotas` "4 modelos por dia" → `24-rotas.html`; `Biblioteca de vídeos` "5 vídeos" → `28-biblioteca.html`. (Os cadastros existem no app e na web; só as visualizações de percurso/mapa ficam web-only.)
 
 ### 7. Modal — finalizar rota em aberto pelo laticínio
 - **Propósito:** guarda ativa antes de o laticínio fechar uma rota ainda em andamento.

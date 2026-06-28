@@ -1,8 +1,14 @@
 # 21 · Produtores
 
-`screens/21-produtores.html` · Papel: **Admin (laticínio)** · Fluxo: **Gestão** · Plataforma: iOS/Android (RN)
+Papel: **Admin (laticínio)** · Fluxo: **Gestão** · Plataforma: **app (RN, `screens/21-produtores.html`) + Central web (`web/produtores.html`)**
 
-> Lista de produtores da empresa, com busca, localidade e status (Ativo/Inativo); FAB para cadastrar novo. Cada linha abre o cadastro do produtor.
+> **Recorte de plataforma (app × web).** O app (RN) e a Central web são **duas implementações atuais** — não há tela legada. A gestão de produtores existe **nas duas plataformas**. A **web** é a **referência do padrão compartilhado**; onde o app diverge, trata-se de **inconsistência a reconciliar** (web como referência), não de algo a descartar.
+
+**Implementações:**
+- **Central web (implementação canônica):** `web/produtores.html` + `web/css/produtores.css` + `web/js/produtores.js`. É a referência do padrão; cadastro/edição é um **modal** (`#prodModal`) que serve tanto **Novo** quanto **Editar** produtor.
+- **App RN:** `screens/21-produtores.html`. Lista com busca, localidade e status; **FAB** cria novo e cada **linha** abre `22-produtor-novo.html` (push) como cadastro/edição.
+
+> Lista de produtores da empresa, com busca, localidade e status (Ativo/Inativo); ação para cadastrar novo. Cada linha/ação abre o cadastro do produtor.
 
 ---
 
@@ -25,8 +31,9 @@ Dar ao **admin** o cadastro de produtores do laticínio: nome, localidade e stat
 - **Interação/navegação:** Voltar → `13-painel.html`.
 
 ### 2. Busca
-- **Design system:** `.search.mt4` (lupa + `input`).
-- **Copy:** placeholder `Buscar produtor`.
+- **Design system:** `.search.mt4` (lupa + `input`) no app; `.tb-search` no topo da view web (`#prodBusca`).
+- **Copy (canônico):** placeholder `Buscar produtor ou localidade` — a busca filtra por nome **e** por localidade (a web filtra a linha inteira, que inclui a localidade).
+- ⚠ **Inconsistência a reconciliar:** o app/`screens` usam o placeholder mais curto `Buscar produtor`; a web (referência) usa `Buscar produtor ou localidade`. Unificar o app para o texto canônico.
 
 ### 3. Contador da seção
 - **Design system:** `.section-label`.
@@ -45,9 +52,9 @@ Dar ao **admin** o cadastro de produtores do laticínio: nome, localidade e stat
 - **Acessibilidade:** linha inteira clicável; status por chip textual (não só cor).
 - **Interação/navegação:** qualquer linha → `22-produtor-novo.html` (mesma tela serve de cadastro/edição no protótipo).
 
-### 5. FAB — novo produtor
-- **Design system:** `.fab` (ícone +), `aria-label="Novo produtor"`.
-- **Interação/navegação:** → `22-produtor-novo.html`.
+### 5. FAB / botão Novo produtor
+- **App (RN):** `.fab` (ícone +), `aria-label="Novo produtor"` → push para `22-produtor-novo.html`.
+- **Web (referência):** botão `Novo produtor` (`.btn.btn-primary`) no topo da view (`abrirProd()`) → abre o modal `#prodModal` em modo "novo". Não navega.
 
 ---
 
@@ -61,9 +68,10 @@ Dar ao **admin** o cadastro de produtores do laticínio: nome, localidade e stat
 No painel web, **Produtores** é um item próprio da navegação lateral (separado de **Localidades**) — não é uma aba de uma tela "Cadastros". A antiga `web/cadastros.html` (Produtores + Localidades em abas segmentadas) foi dividida em duas views.
 - **Topo da view (linha única):** **busca à esquerda** (`Buscar produtor ou localidade`) + botão de ação **Novo produtor à direita** (padrão de topo das views web).
 - **Tabela:** `.tbl.cards` com colunas `Nome` (`.cell-id` com avatar de iniciais) · `Localidade` · `Status` (`.badge.ok` "Ativo" / `.badge` neutro "Inativo") · ações. No mobile a tabela vira cartões empilhados.
-- **Ação por linha:** botão **Editar** (`.btn.btn-secondary.btn-sm`) abre o modal de produtor (nome, localidade, telefone, ativo) — mesmo componente do **Novo produtor**.
-- **Busca:** filtra as linhas no cliente (`#prodBusca` sobre `#prodTbody tr`), com estado vazio `Nenhum produtor encontrado.`
-- **Diferença do mobile:** o cadastro/edição é um **modal** no web, em vez do push para `22-produtor-novo` do app.
+- **Ação por linha:** botão **Editar** (`.btn.btn-secondary.btn-sm` → `editarProd(this)`) abre o modal `#prodModal` (nome, localidade, telefone, ativo) — **mesmo componente** do **Novo produtor** (`abrirProd()`), trocando título/botão para `Editar produtor` / `Salvar alterações`.
+- **Busca:** filtra as linhas no cliente (`#prodBusca` sobre `#prodTbody tr`, por nome **ou** localidade), com estado vazio `Nenhum produtor encontrado.`
+- **Validação (referência):** `salvarProd()` **valida o nome** — vazio dispara `Informe o nome do produtor` e bloqueia o salvamento. Ver tela [22](22-produtor-novo.md) para a regra canônica de obrigatórios.
+- **Diferença do mobile:** o cadastro/edição é um **modal** no web (`#prodModal`), em vez do push para `22-produtor-novo.html` do app.
 
 ## Multiplataforma (iOS / Android · React Native)
 - **Status bar:** `[data-statusbar]` via `data-platform` (`ios`) / `?p=android`. Em RN: `StatusBar` + `SafeAreaView`.
@@ -78,6 +86,8 @@ No painel web, **Produtores** é um item próprio da navegação lateral (separa
 - Foco visível por teclado (camada global `app.css`); alvos amplos.
 
 ## Regra de domínio relacionada
-- [`ref/02-arquitetura-e-dominio.md`](../02-arquitetura-e-dominio.md) — **Q8** multi-tenant (`company_id`): produtores pertencem à companhia.
-- [`ref/04-views-e-fluxos.md`](../04-views-e-fluxos.md) — **F9** conflito por produtor; **F12** coleta avulsa vinculada a um produtor.
-- Tela relacionada: `22-produtor-novo.html` (cadastro/edição de produtor).
+- [`ref/02-arquitetura-e-dominio.md`](../02-arquitetura-e-dominio.md) — **Q4** produtor pertence a **uma** localidade; **Q8** multi-tenant (`company_id`): produtores pertencem à companhia; **Q16** soft delete (inativar como alternativa à exclusão).
+- [`ref/04-views-e-fluxos.md`](../04-views-e-fluxos.md) — **F9** conflito por produtor; **F12** coleta avulsa vinculada a um produtor; **F12** montar rota — todos os produtores **ativos** de uma localidade entram automaticamente.
+- Tela relacionada: `22-produtor-novo.html` / `web/produtores.html` modal (cadastro/edição de produtor).
+
+> ⚠ **Protótipo (dado a unificar).** As telas de cadastro usam um conjunto de localidades — *Sítio Boa Vista · Comunidade Pé de Serra · Fazenda Santa Clara · Recanto do Vale · Bairro Rural Ipê* — enquanto a busca global (`web/shell.js`) e o percurso (`web/js/percurso-data.js`) usam outro — *Boa Serra · Cristais · Aguanil*. São **dois universos de dados** no protótipo; unificar a base de localidades quando houver fonte real (não corrigir o HTML agora).

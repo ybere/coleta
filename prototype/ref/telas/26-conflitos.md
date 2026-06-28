@@ -1,8 +1,14 @@
 # 26 · Resolver conflito
 
-`screens/26-conflitos.html` · Papel: **Admin** · Fluxo: **Gestão (reconciliação)** · Plataforma: iOS/Android (RN)
+**Papel:** Admin (laticínio) · **Fluxo:** Gestão (reconciliação) · **Plataforma canônica:** **Central web** (`web/`) · **App (RN):** subconjunto essencial
 
-> Quando mais de um motorista coleta na mesma rota (titular, substituto e eventuais apoios), o mesmo produtor pode ter **duas ou mais** medições no dia. Aqui o admin escolhe, produtor a produtor, qual valor vale — **ou registra o valor do laticínio** quando nenhuma das medições está certa. Nada é descartado sozinho. A confirmação gera um registro do laticínio que substitui os demais. As pendências podem **acumular por vários dias**; no painel web (`web/pendencias.html`) aparecem **agrupadas por dia**, em blocos de ação independentes.
+> **Recorte de plataforma (app × web).** O app (RN) e a Central web são **duas implementações atuais** — não há tela legada. A resolução de conflito existe **nas duas plataformas**. A **web** é a **referência do padrão compartilhado**; onde o app diverge, trata-se de **inconsistência a reconciliar** (web como referência), não de algo a descartar. Conflitos não têm visualização rica exclusiva da web — a única diferença é a riqueza da reconciliação (N medições, valor do laticínio, agrupamento por dia), que a web traz completa e o app ainda não. As notas **(RN)** descrevem como cada componente se traduz no app.
+
+**Implementações:**
+- **Central web (implementação canônica):** **aba "Conflitos" de `web/pendencias.html`** + `web/css/pendencias.css` + `web/js/pendencias.js`. É a referência do padrão; tudo que este spec descreve em detalhe de classe/comportamento refere-se a ela, salvo quando marcado **(RN)**. Não é uma página própria: a entrada é o widget **Pendências → `pendencias.html?tab=conf`** do painel (componente 3 da [tela 13](13-painel.md)); a aba é selecionada por `mostrar('conf')` (lendo `?tab=`).
+- **App RN:** `screens/26-conflitos.html`. ⚠ **Inconsistência a reconciliar:** o HTML atual do app está **incompleto vs. a regra [F9](../04-views-e-fluxos.md)** e diverge da web — **não** tem a opção "Valor do laticínio" (`.pick-admin`), **não** agrupa por dia (só um bloco) e mostra **apenas 2 medições** por produtor (sem a 3ª, ex.: apoio "Marcos Teles"). Alinhar à web (comportamento canônico abaixo), mantendo o layout de cartões nativos.
+
+> Quando mais de um motorista coleta na mesma rota (titular, substituto e eventuais apoios), o mesmo produtor pode ter **duas ou mais** medições no dia. Aqui o admin escolhe, produtor a produtor, qual valor vale — **ou registra o valor do laticínio** quando nenhuma das medições está certa. Nada é descartado sozinho. A confirmação **grava um evento origem=admin que substitui os demais**. As pendências podem **acumular por vários dias**; na aba "Conflitos" de `web/pendencias.html` aparecem **agrupadas por dia**, em blocos de ação independentes.
 
 ---
 
@@ -33,12 +39,14 @@ Resolver o **conflito** de coleta múltipla: dois ou mais motoristas (titular, s
 - **Regra de domínio:** conflito por produtor (titular + substituto) — ver [F9](../04-views-e-fluxos.md).
 
 ### 3. Agrupamento por dia + rótulo de contagem
-- **Design system:** `.section-label` (mobile) / no painel web, divisor de dia `.day-divider` (`.dd-date`/`.dd-line`/`.dd-count`) por bloco.
-- **Copy/dados (exemplo):** `2 produtores em conflito`; no web, cada dia é um bloco: `Quinta · 11 jun` · `2 produtores em conflito`, `Terça · 09 jun` · `1 produtor em conflito`.
-- **Regra de domínio:** pendências acumulam por vários dias; cada dia é um **bloco de ação** com seu próprio botão de confirmação.
+- **Design system:** na web, divisor de dia `.day-divider` (`.dd-date`/`.dd-line`/`.dd-count`) por bloco (`.daygroup`) — cada bloco tem seu próprio `.ctx`, seus cartões e seu botão. No app, hoje só `.section-label`.
+- **Copy/dados (exemplo):** no web, cada dia é um bloco: `Quinta · 11 jun` · `2 produtores em conflito`; `Terça · 09 jun` · `1 produtor em conflito` (este último com o produtor `Sebastião Alves`, titular `310 L` × substituto `295 L`). O **mesmo produtor pode ter conflitos independentes em dias/rotas diferentes**, cada um em seu bloco.
+- ⚠ **Inconsistência a reconciliar (app):** `screens/26-conflitos.html` **não agrupa por dia** — exibe um único `.section-label` (`2 produtores em conflito`) sem `.daygroup`/`.day-divider`. A web é canônica (blocos por dia, ação independente). Alinhar o app.
+- **Regra de domínio:** pendências acumulam por vários dias; cada dia é um **bloco de ação** com seu próprio botão de confirmação ([F9](../04-views-e-fluxos.md)).
 
 ### 4. Cartões de conflito por produtor (N medições + valor do laticínio)
 - **Propósito:** para cada produtor, mostrar **todas as medições em conflito (duas ou mais)** e deixar escolher uma — ou registrar o valor do laticínio.
+- ⚠ **Inconsistência a reconciliar (app):** `screens/26-conflitos.html` mostra **só 2 medições** por produtor (titular + substituto) e **não** tem a opção `.pick-admin` ("Valor do laticínio"). A web é canônica: pode haver **3+** medições (ex.: Benedita Rocha tem titular `88 L`, substituta `102 L` e apoio "Marcos Teles" `95 L`) e **sempre** há a opção do valor do laticínio. Alinhar o app.
 - **Design system:** `.conf` (`[data-conf]`, surface, `--r-lg`, `--shadow-1`) > `.cf-name` (display) + `.cf-loc` (muted) + **N** `.pick` empilhadas (`.ck` rádio circular, `.who` > `.w1`/`.w2`, `.lit.num` com `<small>` para a unidade). Selecionada usa `.pick.sel`. A última opção é `.pick.pick-admin` (borda tracejada) com `.tag` "Você define" + `input` numérico (`.adminval`) onde o admin digita os litros do laticínio.
 - **Copy/dados (exemplo):**
   - **João Mendes** — `Sítio Três Lagoas` · `Antônio Silva` `Titular · 08:14` `245 L` (selecionada); `Carla Nunes` `Substituta · 09:02` `230 L`; `Valor do laticínio` — campo aberto.
@@ -52,7 +60,8 @@ Resolver o **conflito** de coleta múltipla: dois ou mais motoristas (titular, s
 - **Design system:** mobile `.btn.btn-primary.btn-block.btn-lg` (≥64px) em `.actions` (`env(safe-area-inset-bottom)`); no painel web, `.block-actions` com `.btn.btn-primary` ao final de cada bloco de dia + nota explicativa.
 - **Copy/dados (exemplo):** botão `Confirmar valores deste dia` · nota `Gera um registro do laticínio que substitui os demais.`
 - **Acessibilidade:** alvo grande; nota explica a consequência antes da ação.
-- **Interação/navegação:** valida o campo do laticínio quando selecionado (exige número); `resolverConflito(bloco)` → toast `Conflitos de <dia> resolvidos · valores gravados`; o bloco sai da lista e os contadores se atualizam (no mobile, redireciona a `13-painel.html` em ~1,3 s).
+- **Interação/navegação:** valida o campo do laticínio quando selecionado (exige número); `resolverConflito(bloco)` → toast `Conflitos de <dia> resolvidos · valores gravados`; o bloco sai da lista e os contadores se atualizam (no mobile, `resolver()` redireciona a `13-painel.html` em ~1,3 s).
+- ⚠ **Protótipo:** a escolha do admin **deveria gravar um evento origem=admin que substitui os demais** ([C3](../05-revisao-de-consistencia.md)/[F9](../04-views-e-fluxos.md)) — isso **não está representado em nenhuma implementação**. Tanto `resolverConflito()` (web) quanto `resolver()` (app) apenas removem/redirecionam: não persistem o valor escolhido, não distinguem "valor de uma medição" de "valor do laticínio digitado" e não geram o evento que substitui as medições originais.
 - **Regra de domínio:** confirmação gera registro origem=admin (laticínio) que substitui os demais — ver [F9](../04-views-e-fluxos.md).
 
 ### 6. Toast de confirmação
@@ -66,7 +75,9 @@ Resolver o **conflito** de coleta múltipla: dois ou mais motoristas (titular, s
 - **Seleção alterada:** clicar em outra `.pick` move o `.sel` dentro daquele cartão; demais cartões não mudam.
 - **Valor do laticínio:** selecionar a opção foca o campo; confirmar sem preencher mostra `Informe o valor do laticínio antes de confirmar`.
 - **Vários dias:** blocos acumulados aparecem em ordem; resolver um bloco remove-o e mantém os demais.
-- **Resolvido:** toast de confirmação; no web os contadores (aba + badge) se atualizam e, ao zerar, mostra estado vazio `Sem conflitos em aberto`.
+- **Resolvido:** toast de confirmação; no web os contadores (aba + badge) se atualizam e, ao zerar, mostra estado vazio `Sem conflitos em aberto. Tudo conciliado.`.
+- ⚠ **Protótipo (bug a corrigir, ambas as abas):** no boot, `renderAv()` chama `atualizarBadge()`, que faz `document.getElementById('navBadge').textContent = …`. **Não existe** `id="navBadge"` — o badge da nav é `.ni-badge` (classe, sem id). O `getElementById` devolve `null` e `null.textContent` **lança erro no load** de `pendencias.html` (afeta as duas abas). Corrigir o seletor para `.ni-badge`.
+- ⚠ **Contadores a reconciliar:** as abas mostram `Conflitos · 3` / `Avulsas · 3` (3 conflitos: 2 em 11 jun + 1 em 09 jun; 3 avulsas), mas o badge da sidebar (`.ni-badge`) é **fixo em `2`** no HTML. O badge deveria refletir o total pendente (3 + 3 = 6, como `atualizarBadge()` pretende) — dado a reconciliar.
 
 ## Multiplataforma (iOS / Android · React Native)
 - **Status bar:** desenhada por `js/chrome.js` a partir de `data-platform="ios"` (ou `?p=android`). Em RN: `StatusBar` + `SafeAreaView`.

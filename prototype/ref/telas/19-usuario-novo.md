@@ -1,8 +1,14 @@
 # 19 · Convidar pessoa
 
-`screens/19-usuario-novo.html` · Papel: **Admin (laticínio)** · Fluxo: **Gestão** · Plataforma: iOS/Android (RN)
+**Papel:** Admin (laticínio) · **Fluxo:** Gestão · **Plataforma:** app (RN, `screens/19-usuario-novo.html`) + Central web (`web/equipe.html`, modal `#conviteModal`)
 
-> Formulário de convite: telefone (DDI +55), nome opcional e seleção de papéis; envia o convite por SMS ou WhatsApp com link + código que entra a pessoa na empresa.
+> **Recorte de plataforma (app × web).** O convite existe **nas duas plataformas** — não há tela legada. A **web** é a **referência do padrão compartilhado**; onde o app diverge, trata-se de **inconsistência a reconciliar** (web como referência). No app é uma **tela de pilha** (push do FAB); na web é um **modal** (`#conviteModal`) sobre a lista de equipe.
+
+**Implementações:**
+- **Central web (referência do padrão):** modal `#conviteModal` em `web/equipe.html`, com `abrirConvite()`/`fecharConvite()`/`enviarConvite()` em `web/js/equipe.js`. Mesmos campos (telefone, nome opcional, papéis) e o mesmo toast.
+- **App RN:** `screens/19-usuario-novo.html` (tela cheia com app bar, campos e botão de envio).
+
+> Formulário de convite: telefone (DDI +55), nome opcional e seleção de papéis; envia o convite por SMS ou WhatsApp com link + código que entra a pessoa na empresa. **Sem e-mail/senha** (F11/C5).
 
 ---
 
@@ -35,23 +41,29 @@ Adicionar uma pessoa à empresa por **convite via telefone**. O admin informa o 
 
 ### 4. Papéis nesta empresa (obrigatório, multisseleção)
 - **Propósito:** definir o que a pessoa pode fazer (um ou ambos os papéis).
-- **Design system:** `.field` com `label` + `.req`; dois `.opt-card[data-role]` (cada um com `.ck` check + `.oc-main`>`.oc-t`/`.oc-s`); o estado selecionado é a classe `.sel`. Por padrão **Motorista** já vem `.sel` (marcado).
+- **Design system (app):** `.field` com `label` + `.req`; dois `.opt-card[data-role]` (cada um com `.ck` check + `.oc-main`>`.oc-t`/`.oc-s`); o estado selecionado é a classe `.sel`. Por padrão **Motorista** já vem `.sel` (marcado).
+- **Design system (web):** `.m-sub` "Papéis nesta empresa" + duas `.role-row` (`.rr-ic` ícone, `.rr-m`>`.rr-t`/`.rr-s`, `.switch` com `input[type=checkbox]` + `.track`). Por padrão **Motorista** vem `checked`.
 - **Copy/dados (exemplo):**
   - Motorista — `Faz a coleta no campo` (pré-selecionado).
   - Admin — `Gerencia rotas, dados e correções`.
-- **Acessibilidade:** cards são `label` clicáveis; seleção comunicada visualmente pelo check; no app real expor como `role="checkbox"`/`aria-checked`.
-- **Interação:** clique alterna `.sel` (`o.classList.toggle('sel')`, com `preventDefault`) — multisseleção independente.
+- **Acessibilidade:** controles clicáveis com rótulo; no app real expor como `role="checkbox"`/`aria-checked` (cards) ou `role="switch"` (web/RN).
+- **Interação:** **app** alterna `.sel` (`o.classList.toggle('sel')`, com `preventDefault`); **web** alterna o `checkbox` do `.switch`. Multisseleção independente nos dois.
+- **⚠ Inconsistência a reconciliar (web como referência):** o app usa **cards de seleção** (`.opt-card`) e a web usa **switches** (`.switch`) — o mesmo padrão de toggle da edição (tela 20), o que torna a web mais coerente entre convidar e editar. A web é a referência.
 - **Regra de domínio:** papéis admin/motorista, acumuláveis — ver [Q9](../02-arquitetura-e-dominio.md).
 
 ### 5. Ação primária — Enviar convite
-- **Design system:** bloco `.actions` (padding com `env(safe-area-inset-bottom)`); `.btn.btn-primary.btn-block.btn-lg` com ícone de envio (avião de papel).
+- **Design system (app):** bloco `.actions` (padding com `env(safe-area-inset-bottom)`); `.btn.btn-primary.btn-block.btn-lg` com ícone de envio (avião de papel).
+- **Design system (web):** `.m-actions` com `.btn.btn-secondary` Cancelar + `.btn.btn-primary` "Enviar convite" (ícone de envio).
 - **Copy:** `Enviar convite`.
-- **Interação/navegação:** `enviar()` mostra o `.toast` `Convite enviado por SMS / WhatsApp` e redireciona para `18-usuarios.html` após ~1,3 s.
+- **Interação/navegação:**
+  - **App:** `enviar()` mostra o `.toast` `Convite enviado por SMS / WhatsApp` e redireciona para `18-usuarios.html` após ~1,3 s.
+  - **Web:** `enviarConvite()` fecha o modal e mostra o mesmo `.toast` (sem navegar — já está na lista de equipe).
 - **Regra de domínio:** convite por telefone; admin convida na própria companhia — ver [F11](../04-views-e-fluxos.md), [C5](../05-revisao-de-consistencia.md).
 
 ### 6. Toast de confirmação
 - **Design system:** `.toast` (`#toast`), classe `.show`.
-- **Copy:** `Convite enviado por SMS / WhatsApp`.
+- **Copy:** `Convite enviado por SMS / WhatsApp` (idêntico nas duas plataformas).
+- **Consistência (F11/C5):** o convite chega **apenas por telefone (SMS ou WhatsApp)** com link + código. **Não há e-mail nem senha** em nenhuma das duas implementações — confirmado em `screens/19-usuario-novo.html` e em `web/js/equipe.js` (nenhum campo/cópia de e-mail/senha).
 
 ---
 

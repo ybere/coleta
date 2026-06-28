@@ -7,7 +7,9 @@
 ---
 
 ## Propósito
-Capturar a quantidade coletada de um produtor de forma rápida e à prova de erro em campo, com dígitos enormes e teclado dedicado. Reforça as regras de domínio: **litros inteiros**, **pode ser 0** (sem produção) e **valor gravado na hora / imutável** — qualquer correção é um novo registro, não uma edição. Mostra o **GPS** como prova de presença na localidade.
+Capturar a quantidade coletada de um produtor de forma rápida e à prova de erro em campo, com dígitos enormes e teclado dedicado. Reforça as regras de domínio: **litros inteiros**, **pode ser 0** e **valor gravado na hora / imutável** — qualquer correção é um novo registro, não uma edição. Mostra o **GPS** como prova de presença na localidade.
+
+> **Domínio — desfecho único:** o único desfecho é "coletado", com quantidade que pode ser 0 (não há "recusado"/"sem produção" e não se captura motivo do zero — ver [Q5/Q6](../02-arquitetura-e-dominio.md)). Registrar 0 L é diferente de **não registrar** (F3), mas ambos os casos exibem sempre **"Coletado"** — nunca "sem produção".
 
 ## Navegação (de / para)
 - **Chega de:** `05-localidade.html` (lista de produtores da parada) · `08-buscar-produtor.html` (busca fora da rota — cada produtor da lista aponta para `06-coleta.html`).
@@ -61,12 +63,12 @@ Capturar a quantidade coletada de um produtor de forma rápida e à prova de err
 - **Copy:** `Confirmar coleta`.
 - **Interação:** `confirmColeta()` → `finish()` (mostra overlay com o valor atual e navega de volta).
 
-### 7. Atalho "Não houve produção hoje (0 L)"
-- **Propósito:** registrar explicitamente coleta zerada — distinção entre **0 deliberado** e ausência de registro.
+### 7. Atalho "Registrar 0 litros"
+- **Propósito:** registrar explicitamente uma coleta de 0 L — distinção entre **0 deliberado** e ausência de registro.
 - **Design system:** `.nores` (link-botão centralizado, custom local), `.nores u` (sublinhado em `--brand`).
-- **Copy:** `Não houve produção hoje (0 L)`.
-- **Interação:** `semProducao()` → zera (`val=0`), renderiza e `finish()` (registra 0 L).
-- **Regra de domínio:** registrar 0 é diferente de não visitado — ver [F3](../04-views-e-fluxos.md) e [Q5](../02-arquitetura-e-dominio.md).
+- **Copy:** `Registrar 0 litros`.
+- **Interação:** `registrarZero()` → zera (`val=0`), renderiza e `finish()` (registra 0 L).
+- **Regra de domínio:** registrar 0 é diferente de não visitado, mas continua sendo "coletado" — ver [F3](../04-views-e-fluxos.md) e [Q5](../02-arquitetura-e-dominio.md). ⚠ **Protótipo:** o HTML usa a copy "Não houve produção hoje (0 L)" e a função `semProducao()`; ajustar para "Registrar 0 litros".
 
 ### 8. Nota de imutabilidade
 - **Propósito:** comunicar que o valor é definitivo.
@@ -87,7 +89,7 @@ Capturar a quantidade coletada de um produtor de forma rápida e à prova de err
 - **Inicial (zero):** display `0` em `--faint` (classe `zero`); botão sempre habilitado.
 - **Digitando:** dígitos acumulam até 4 caracteres; `limpar`/apagar editam.
 - **Confirmado:** overlay de sucesso com o valor + nome + "agora", depois volta à localidade.
-- **Sem produção (0 L):** mesmo overlay, valor `0 L` (registro deliberado).
+- **Zero registrado (0 L):** mesmo overlay, valor `0 L` (registro deliberado de "coletado · 0 L").
 - **GPS:** selo fixo "Local confirmado pelo GPS" (protótipo não simula falha de GPS).
 
 ## Multiplataforma (iOS / Android · React Native)
@@ -99,7 +101,7 @@ Capturar a quantidade coletada de um produtor de forma rápida e à prova de err
 ## Acessibilidade
 - Alvos grandes: teclas 62px, ação primária ≥64px, "Voltar" 44px, botão de apagar com `aria-label`.
 - Display gigante com `tabular-nums` — legível para usuário em movimento/luz forte.
-- Linguagem simples ("Quantos litros foram coletados?", "Não houve produção hoje").
+- Linguagem simples ("Quantos litros foram coletados?", "Registrar 0 litros").
 - Foco visível por teclado e `prefers-reduced-motion` respeitado (camada global `app.css`).
 
 ## Regra de domínio relacionada

@@ -10,7 +10,7 @@
 Permitir que uma pessoa convidada **entre na equipe de coleta** de um laticínio, conferindo antes os dados do convite: empresa, função e a identidade que ela assumirá. Oferece aceitar ou ignorar (caso não reconheça). É parte do fluxo de onboarding por convite (F11).
 
 ## Navegação (de / para)
-- **Chega de:** link/deep-link do convite (SMS, WhatsApp, e-mail) — não há app bar / voltar nesta tela.
+- **Chega de:** link/deep-link do convite (SMS ou WhatsApp — **sem e-mail**, ver [F11](../04-views-e-fluxos.md)) — não há app bar / voltar nesta tela.
 - **Vai para:**
   - `03-inicio.html` — botão "Aceitar convite".
   - **Ignorar:** o botão "Ignorar" **não tem ação ligada** no protótipo (sem `onclick`/href) — pendência: definir destino (provavelmente sair/voltar ao login `01-login.html`).

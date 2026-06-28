@@ -1,0 +1,145 @@
+# Contrato — Composições de leitura (BFF / agregadores)
+
+> Leituras que **cruzam domínios** ou **compõem uma tela inteira numa chamada**. Aqui **não** se redefinem as consultas dos domínios — elas são **referenciadas pelos nomes canônicos** ([`coleta.md`](./coleta.md), [`rotas.md`](./rotas.md), [`rastreamento.md`](./rastreamento.md), [`notificacoes.md`](./notificacoes.md)); cada composição diz **o que agrega** e **por que vive aqui**. Fundamentos em [`../dominios.md`](../dominios.md); convenções e marcadores no [`00-indice.md`](./00-indice.md).
+>
+> Convenções (do índice): `company`/papéis vêm do **token**; consultas: `GET /v1/<domain>/<action>` (online) ou pull unificado (motorista). Marcadores: 🔁 multi-componente · 🌐 web-only · 📴 offline (motorista) · 📤 mídia · ⚠ a reconciliar.
+
+---
+
+## Princípio — quando agregar, quando separar
+
+- **Prefira AGREGADORES** quando **uma tela mostra vários componentes coerentes do mesmo conjunto de dados**: 1 chamada → **coerência garantida** (os widgets, a tabela e o popup leem do mesmíssimo recorte; impossível mostrarem números divergentes).
+- **Mantenha SEPARADO** o que é **carregado sob demanda** (percurso/mapa por heartbeat) ou tem **granularidade fina diferente** (roster, changelog detalhado). Juntar isso só engorda a query-mãe e quebra o cache.
+- **Reconsultar após escrita:** toda composição é leitura; após qualquer comando que a afete (finalizar/reabrir/confirmar entrega/vincular/resolver), **reconsultar** — invalidação de leitura pós-escrita (princípio 4–5 do índice).
+- Estas composições **não introduzem novas projeções de domínio**: são **fan-in** das projeções já contratadas. Se um campo não existe num domínio, ele se contrata **lá**, não aqui.
+
+---
+
+## Consultas (leitura)
+
+### `dashboard/daily` · GET /v1/dashboard/daily · 🔁 (tela 13 — **query-mãe**)
+
+A **única** consulta da home da Central. Serve **simultaneamente**, do **mesmo conjunto de rotas-do-dia**:
+
+- **widgets de resumo** — Leite, Produtores, Pendências;
+- **subtítulo dinâmico** (ex.: "N rotas em andamento · M finalizadas");
+- **tabela "Rotas hoje"**;
+- **popup de mapa** (multi-motorista), quando pedido.
+
+Tudo derivado do **MESMO recorte** garante coerência (o widget "Leite" bate com a soma da tabela). **Cruza domínios:** Coleta (litros, produtores, status de run, entrega) + Rastreamento (última posição) + Reconciliação (contadores de pendências).
+
+- **Parâmetros:** `data` (default = hoje), `rota?`, `motorista?`, `status?`, `incluir_posicao?: bool` (🌐 **web** — quando `true`, anexa `ultima_posicao` em cada item p/ o popup de mapa).
+- **DTO — item por rota** (referencia *Painel — Rotas hoje* de [`coleta.md`](./coleta.md) + *última posição* de [`rastreamento.md`](./rastreamento.md)):
+  ```
+  {
+    rota_id, rota_nome,
+    motorista { id, nome, iniciais, cor },
+    status: "andamento" | "finalizada" | "reaberta",
+    progresso { feitos, total },
+    litros_coletados,
+    ritmo { media_entre_paradas, no_horario: bool, atraso_min_por_parada },
+    atualizado {
+      tipo: "heartbeat" | "ultima_parada",
+      min_desde_heartbeat,            // quando tipo = heartbeat
+      horario_ultima_parada           // quando tipo = ultima_parada
+    },
+    entrega { status: "entregue" | "pendente" | "nenhum" },
+    ultima_posicao? { lat, lng }      // só quando incluir_posicao = true (🌐)
+  }
+  ```
+- **DTO — agregados** (do mesmo recorte; o widget é só uma redução da lista):
+  ```
+  {
+    resumo_leite       { coletado, entregue, estimado },
+    resumo_produtores  { coletados, estimados, zerados },
+    pendencias         { conflitos, avulsas },          // ver collection/pending-counts
+    contagem_por_status{ total, andamento, finalizada, reaberta }
+  }
+  ```
+- **Web-only / fora da query-mãe:**
+  - o **popup de mapa multi-motorista** depende de `incluir_posicao` (🌐) — última posição é best-effort de Rastreamento;
+  - o **percurso por rota** (`tracking/route-trail`) é **carregado sob demanda** ao abrir o detalhe de um motorista no mapa — **NÃO** faz parte desta query-mãe (granularidade e custo diferentes).
+- **Pós-escrita:** após `collection/finalize` / `collection/reopen` / `collection/confirm-delivery` (e resoluções de Reconciliação), **reconsultar** — a query-mãe é a fonte única que mantém todos os componentes coerentes.
+
+---
+
+### `routes/detail` · GET /v1/routes/detail · (tela 29 — agregador)
+
+BFF que **compõe numa carga** o que a tela de detalhe da rota precisa para abrir, sem o cliente orquestrar várias chamadas. Cruza **Coleta + Rotas**.
+
+- **Parâmetros:** `rota_id`, `data?` (default = **coleta mais recente** dessa rota).
+- **DTO — blocos** (cada bloco **aponta** para sua consulta-fonte; **não** duplicar campos aqui):
+  ```
+  {
+    instancia:  → collection/run-detail    // produtores, valor atual, total, status do run
+                  (ver "Detalhe da rota / coleta" em coleta.md)
+    modelo:     → routes/model             // localidades, motorista, qualidade do modelo
+                  (ver rotas.md)
+    changelog:  → routes/changelog         // 🌐 "o que mudou nesta rota"
+                  (ver rotas.md)
+    banner_instancia: { ... }              // estado da run (andamento/finalizada/reaberta,
+                                           //  reaberta-por, lançado-após-finalização)
+  }
+  ```
+- **Fora do agregador (de propósito):**
+  - `routes/roster` fica **SEPARADO** — é usado **ao iniciar a run** e para **coletas futuras** (resolve o roster vigente), não para descrever uma run já existente (que tem snapshot próprio).
+  - **Percurso/mapa** (Rastreamento) permanece **separado e web-only** — vive na tela 13 (`dashboard/daily` + `tracking/route-trail`), não na 29.
+- **Pós-escrita:** após `collection/correct-value` / `collection/link-loose` / `collection/finalize` / `collection/reopen`, **reconsultar** o bloco `instancia` (o `modelo`/`changelog` mudam só por comandos de Rotas).
+
+---
+
+### `collection/driver-history` · GET /v1/collection/driver-history · 📴 (tela 11)
+
+**Hero de agregados + lista diária numa única leitura.** Cruza **apenas Coleta**, mas é **leitura composta de uma tela** — por isso aparece aqui.
+
+- **Parâmetros:** `motorista?` (default = autor do token), `periodo?` (default = semana corrente).
+- **DTO:**
+  ```
+  {
+    resumo_semana {
+      total_litros,
+      rotas_count,
+      produtores_count,
+      sparkline: [ ... ]          // série diária p/ o mini-gráfico do hero
+    },
+    dias: [
+      {
+        rota_id, data, rota_nome,
+        produtores_count,
+        obs?,
+        total_litros,
+        status: "enviado" | "reaberta" | "conflito",
+        is_hoje: bool,
+        entrega_status?            // "entregue" | "pendente" | "nenhum"
+      }
+    ]
+  }
+  ```
+- **NOTA (onde isto mora):** logicamente esta projeção pertence a [`coleta.md`](./coleta.md) (*"Histórico do motorista"*); está listada aqui por ser **leitura composta de uma tela** (hero + lista de uma vez). **Evitar duplicar** — referenciar a projeção-fonte; ver ⚠ na seção final sobre onde fixá-la em definitivo.
+
+---
+
+### `collection/pending-counts` · GET /v1/collection/pending-counts · 🔁 (telas 26/27 abas · sidebar `.ni-badge` · widget "Pendências" do painel)
+
+**UMA query de contadores servindo 4 lugares.** No protótipo esses números estavam **hard-coded** e divergiam; centralizar evita números diferentes na mesma sessão.
+
+- **Parâmetros:** (nenhum além do contexto de token; opcional `data?` se o painel quiser pendências do dia).
+- **DTO:**
+  ```
+  { conflitos, avulsas, total }      // total = conflitos + avulsas
+  ```
+- **Consumidores:**
+  - abas de Reconciliação (telas **26** conflitos / **27** avulsas);
+  - badge da sidebar (`.ni-badge`);
+  - widget **"Pendências"** do painel — exposto também dentro de `dashboard/daily`.pendencias (mesma fonte; ver acima);
+  - feed de **Notificações** ([`notificacoes.md`](./notificacoes.md)) referencia este mesmo contador (não recalcula).
+- **Pós-escrita:** após `collection/resolve-conflict` / `collection/link-loose` / `collection/create-and-link-loose` / `collection/discard-loose`, **reconsultar** (os 4 lugares atualizam juntos).
+
+---
+
+## Pendências / a grilar ⚠
+
+- **Tempo-real vs polling do painel:** `dashboard/daily` é **pull periódico** (polling) ou recebe **push** quando há heartbeat/comando novo? Última posição é best-effort — definir cadência e se o popup de mapa abre um canal próprio.
+- **Ordenação / paginação do painel:** ordenar "Rotas hoje" por status? por atraso? por nome? Há paginação ou o dia cabe sempre numa página?
+- **Total da run:** o `progresso.total` e `resumo_produtores` contam **todos os produtores do roster** ou **só os exibidos/filtrados**? (impacta o widget quando há filtro `rota?`/`motorista?`).
+- **Onde fixar `collection/driver-history` e `collection/pending-counts`:** ficam nos contratos de **domínio** ([`coleta.md`](./coleta.md)) e aqui só se **referencia**, ou permanecem **aqui** como composições de tela? (ambas cruzam só Coleta, mas são leitura-de-tela). Decidir para não duplicar DTO.

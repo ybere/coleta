@@ -1,8 +1,14 @@
 # 28 · Biblioteca de vídeos
 
-`screens/28-biblioteca.html` · Papel: **Admin** · Fluxo: **Gestão (arquivos)** · Plataforma: iOS/Android (RN)
+**Papel:** Admin (laticínio) · **Fluxo:** Gestão (arquivos) · **Plataforma canônica:** **Central web** (`web/`) · **App (RN):** mesmo acervo + modo seleção
 
-> Biblioteca de vídeos instrutivos reutilizáveis: busca, lista com miniaturas/uso por rota e envio de novos vídeos. Quando aberta a partir da edição de rota (`?pick=`), entra em modo seleção e mostra um botão "Usar" para vincular o vídeo ao teste.
+> **Recorte de plataforma (app × web).** O app (RN) e a Central web são **duas implementações atuais** — não há tela legada. A biblioteca de vídeos existe **nas duas plataformas** e é a tela mais **consistente** entre elas: mesmo acervo (5 vídeos, durações, tags), mesma copy de envio. A **web** é a **referência do padrão compartilhado** (gestão do acervo: ver, renomear, ver rotas que usam, remover). É **exclusivo do app** apenas o **modo seleção** (`?pick=`/botão "Usar"), que faz parte do fluxo mobile de vincular um vídeo a um teste durante a edição de rota — corretamente **ausente na web**, que é só gestão do acervo.
+
+**Implementações:**
+- **Central web (implementação canônica):** `web/biblioteca.html` + `web/css/biblioteca.css` + `web/js/biblioteca.js`. É a referência do padrão; tudo descrito em detalhe de classe/comportamento refere-se a ela, salvo quando marcado **(RN)**. Acervo em **grade de cards** (`.vgrid` › `.vcard`), busca + "Enviar vídeo" no topo (`.toolbar`), envio por modal e ações por card (Ver + kebab Renomear/Ver rotas que usam/Remover).
+- **App RN:** `screens/28-biblioteca.html`. Mesmo acervo em **lista** (`.vfile`), com FAB/`.empty-up` para envio e o **modo seleção** (`?pick=`) exclusivo do app.
+
+> Biblioteca de vídeos instrutivos reutilizáveis: busca, listagem com miniaturas/uso por rota e envio de novos vídeos. No app, quando aberta a partir da edição de rota (`?pick=`), entra em modo seleção e mostra um botão "Usar" para vincular o vídeo ao teste; na web não há esse modo (só gestão do acervo).
 
 ---
 

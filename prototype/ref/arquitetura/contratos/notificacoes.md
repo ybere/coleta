@@ -1,0 +1,83 @@
+# Contrato — Domínio Notificações (feed por destinatário + estado de leitura)
+
+> Casos de uso (comandos de escrita) e consultas (leitura) do feed de avisos por usuário. Comandos: `POST /v1/notifications/<action>` (online) ou no lote do `POST /v1/sync/push` (offline); consultas: `GET /v1/notifications/<action>` (online) ou pull unificado (motorista). Ver fundamentos em [`../dominios.md`](../dominios.md) e convenções em [`00-indice.md`](./00-indice.md).
+>
+> Convenções (decididas — ver "Regras transversais" e princípio 7 em `dominios.md`): `company`, papéis e **destinatário** vêm do **token** (nunca do payload); **identidade + idempotência por um único UUIDv7 do cliente** (o `id` do write); ids são **opacos** ao usuário.
+
+---
+
+## Modelo (decisão fechada)
+
+Itens **persistidos** com estado de leitura (lido/não-lido) **por destinatário** (papel/usuário na company), **gerados por eventos de outros domínios** (conflito detectado, avulsa pendente, convite aceito, rota reaberta, coleta enviada). Cada item **referencia o item de origem** para navegação (deep-link), mas detém **só** o estado de leitura/entrega — **não** o estado de negócio (que vive no domínio de origem). Badges somam os não-lidos. MVP é **pull**; a lógica é abstraída para virar **push** (via [Mensageria](./mensageria.md)) sem retrabalho.
+
+---
+
+## Agregado
+- **Notificação** — `aggregate_id = notificacao_id` (UUIDv7, materializada pelo servidor por destinatário a partir do evento de origem). O estado mutável é apenas `lido` (e, futuramente, `entregue`).
+- A **identidade do destinatário** vem do token; não há item "global" — o fan-out já produziu um item por destinatário.
+
+---
+
+## Comandos (escrita)
+
+> Campos comuns: `id` (UUIDv7 do cliente = **identidade do write + chave de idempotência**), `type`, `occurred_at` (cliente). `destinatário`/`company` **não** vão no payload — carimbados pelo servidor a partir do token.
+
+### `notifications/mark-read` · POST /v1/notifications/mark-read · papel-de-ação: destinatário (ambos papéis) · online/📴
+- **Payload:** `id`, `notificacao_id`.
+- **Efeito:** marca a notificação do destinatário como **lida**. Disparado ao **tocar/abrir** o item no feed.
+- **Idempotência:** o próprio `id` (= `id` do write); reaplicar sobre item já lido = no-op (`duplicado`). Marcar uma `notificacao_id` de outro destinatário = `rejeitado`.
+
+### `notifications/mark-all-read` · POST /v1/notifications/mark-all-read · papel-de-ação: destinatário (ambos papéis) · online/📴
+- **Payload:** `id`.
+- **Efeito:** marca **todos** os itens do destinatário como lidos. Zera o badge.
+- **Idempotência:** o próprio `id`; varredura idempotente (itens já lidos permanecem lidos).
+
+---
+
+## Consultas / projeções (leitura)
+
+> Projeções por destinatário. O contador **deriva** do feed.
+
+### `notifications/feed` · GET /v1/notifications/feed · destinatário · 🔁
+- **Telas:** 17-avisos (lista principal); o **badge** deriva daqui.
+- **Parâmetros:** paginação ⚠ (cursor/limite — ver Pendências); **agrupamento por dia** derivado de `criado_em` (calculado na consulta/cliente).
+- **DTO (por item):**
+  ```
+  {
+    notificacao_id,
+    categoria: conflito | avulsa | convite_aceito | rota_reaberta | coleta_enviada,
+    titulo,
+    descricao,
+    criado_em,                 // timestamp absoluto — tempo relativo é calculado no cliente
+    lido: bool,
+    destino { tela, params },  // deep-link p/ a tela de resolução
+    origem { evento_id }       // referência ao item de origem (outro domínio)
+  }
+  ```
+- **Deep-link por categoria** (`destino.tela`): `conflito → 26`, `avulsa → 27`, `convite_aceito → 18`, `rota_reaberta → 11`, `coleta_enviada → 11`.
+
+### `notifications/unread-count` · GET /v1/notifications/unread-count · destinatário · 🔁
+- **Componentes:** badge em 03-inicio, 14-conta e na **sidebar web** (pendências).
+- **DTO:** `{ total }`.
+- **Derivação:** pode ser obtido como `count(lido = false)` sobre o mesmo conjunto do feed. Documentado como **agrupável** ao `feed` (mesmo endpoint/projeção leve) — o badge não exige uma chamada pesada separada.
+
+---
+
+## Nota — origem dos itens
+
+As notificações são **geradas por eventos de outros domínios**; as **telas de origem** (26-conflitos, 27-avulsa, 18-usuarios, 11-historico) é onde a **resolução** acontece. Este domínio **só materializa** itens por destinatário com estado de leitura — não detém estado de negócio. **Push nativo** (APNs/FCM, via Mensageria) leva ao **mesmo destino** por deep-link; **não** substitui a lista do feed.
+
+---
+
+## Estado vazio / erro
+
+A tela real (17-avisos) precisa de **estado vazio** ("nenhum aviso") e de tratamento de erro de carga. O protótipo **não** os tem. Documentado como ⚠.
+
+---
+
+## Pendências / a grilar
+- **Paginação/limite do feed** ⚠: formato do cursor, tamanho de página, janela de retenção (itens antigos somem do feed?).
+- **Marcar-lido automático ao abrir** vs **explícito**: tocar o item já dispara `notifications/mark-read`, ou só ao navegar para o destino? Comportamento por categoria?
+- **Filtros por categoria** no feed (conflito/avulsa/etc.) — incluir como parâmetro?
+- **Fan-out:** quando exatamente **cada evento de origem** gera notificação e **para quais destinatários** (papéis/usuários na company). Mapear por categoria: conflito, avulsa pendente, convite aceito, rota reaberta, coleta enviada.
+- **Entrega/push:** modelagem do `entregue` por canal quando a Mensageria assumir push (sem retrabalho no estado de leitura).

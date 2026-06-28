@@ -38,7 +38,7 @@ Capturar uma coleta que não se liga a um produtor da rota, deixando o trabalho 
 - **Copy/dados (exemplo):** label `Quantos litros?` · placeholder `0` · `inputmode="numeric"` · hint `Apenas litros inteiros.`
 - **Interação:** no `input`, `lit.value = lit.value.replace(/\D/g, '')` força só dígitos (litros inteiros).
 - **Acessibilidade:** label associada; input gigante; teclado numérico.
-- **Regra de domínio:** litros inteiros, pode ser 0 — ver [Q5](../02-arquitetura-e-dominio.md).
+- **Regra de domínio:** litros inteiros e **maior que 0** — diferente da coleta normal (Q5, onde 0 é válido), a **avulsa exige quantidade > 0**: ela existe para registrar um produtor fora da rota, e um "0" avulso não teria o que revisar. Registrar 0/vazio é bloqueado (ver Componente 6) — ver [Q5](../02-arquitetura-e-dominio.md).
 
 ### 4. Campo de identificação (nota)
 - **Propósito:** ajudar o laticínio a reconhecer de quem é a coleta.

@@ -1,8 +1,14 @@
 # 27 · Coleta fora da rota (avulsa)
 
-`screens/27-avulsa.html` · Papel: **Admin** · Fluxo: **Gestão (fila de revisão)** · Plataforma: iOS/Android (RN)
+**Papel:** Admin (laticínio) · **Fluxo:** Gestão (fila de revisão) · **Plataforma canônica:** **Central web** (`web/`) · **App (RN):** subconjunto essencial
 
-> Fila de revisão de uma coleta avulsa (fora de rota): o admin decide vincular a um produtor existente, criar produtor e vincular, ou descartar — enquanto não vinculada, os litros não entram no total.
+> **Recorte de plataforma (app × web).** O app (RN) e a Central web são **duas implementações atuais** — não há tela legada. A fila de avulsas existe **nas duas plataformas**. A **web** é a **referência do padrão compartilhado**; onde o app diverge, trata-se de **inconsistência a reconciliar** (web como referência), não de algo a descartar. O fluxo de decisão (vincular / criar-e-vincular / descartar — [F10](../04-views-e-fluxos.md)) é o mesmo; muda só a apresentação: **tabela + kebab** na web, **opt-cards + CTA** no app. As notas **(RN)** descrevem como cada componente se traduz no app.
+
+**Implementações:**
+- **Central web (implementação canônica):** **aba "Avulsas" de `web/pendencias.html`** + `web/css/pendencias.css` + `web/js/pendencias.js`. É a referência do padrão; tudo que este spec descreve em detalhe de classe/comportamento refere-se a ela, salvo quando marcado **(RN)**. Não é uma página própria: a entrada é o widget **Pendências → `pendencias.html?tab=av`** do painel ([tela 13](13-painel.md)); a aba é selecionada por `mostrar('av')` (lendo `?tab=`).
+- **App RN:** `screens/27-avulsa.html`. ⚠ **Inconsistência a reconciliar:** o app resolve **uma coleta por vez** (hero + opt-cards), enquanto a web é uma **fila/tabela** com várias avulsas. Dados também divergem (app mostra **1** avulsa; web mostra **3** — ver "Dados"). A web é canônica; alinhar o app à mesma fila e dados.
+
+> Fila de revisão de coletas avulsas (fora de rota): o admin decide vincular a um produtor existente, criar produtor e vincular, ou descartar — enquanto não vinculada, os litros não entram no total ([C6](../05-revisao-de-consistencia.md)).
 
 ---
 
@@ -22,6 +28,7 @@ Resolver uma coleta **registrada fora da rota** (sem produtor atribuído). A tel
 - **Propósito:** identificar a fila de revisão e permitir recuar sem decidir.
 - **Design system:** `.appbar`, `.ab-back`, `.ab-titles`, `.ab-kicker`, `.appbar h1`.
 - **Copy/dados (exemplo):** kicker `Fila de revisão` · título `Coleta fora da rota`.
+- ⚠ **Inconsistência a reconciliar (nomenclatura):** o app intitula a tela `Coleta fora da rota`, enquanto a web rotula a aba e o painel como **`Avulsas`** / **`Fora de rota`** (e o painel `web/painel-web.html` chama `Fora de rota`). Padronizar o termo entre as plataformas.
 - **Acessibilidade:** `.ab-back` 44px, `aria-label="Voltar"`; foco visível (camada global `app.css`).
 - **Interação/navegação:** voltar → `13-painel.html`.
 
@@ -48,6 +55,7 @@ Resolver uma coleta **registrada fora da rota** (sem produtor atribuído). A tel
 - **Copy/dados (exemplo):** placeholder `Buscar produtor`; produtores `José Pereira · Comunidade Pé de Serra`, `Antônio Bezerra · Comunidade Pé de Serra`, `Sítio do Zé · Comunidade Pé de Serra`.
 - **Acessibilidade:** busca por texto; cada item é card clicável; seleção única via `.sel`.
 - **Interação/navegação:** clicar em um `data-prod` move o `.sel` para ele (busca não filtra de fato no protótipo).
+- ⚠ **Protótipo (criar-e-vincular cairia na localidade errada):** na web, `confirmarCriar()` pré-seleciona a localidade da avulsa fazendo `option.text === a.local`. Mas a avulsa de 12 jun (Marcos Teles) usa `local: 'Estrada do Riacho'`, que **não existe** no `<select id="criarLoc">` (opções: `Sítio Boa Vista`, `Comunidade Pé de Serra`, `Fazenda Santa Clara`, `Recanto do Vale`, `Bairro Rural Ipê`). Como não há match, o select fica no índice 0 (`Sítio Boa Vista`) e o produtor criado seria **vinculado à localidade errada** silenciosamente. Corrigir: alinhar o catálogo de localidades do select à fonte real (as mesmas usadas em `AV`/`PRODUTORES`, que incluem `Estrada do Riacho`) ou bloquear localidades inexistentes.
 
 ### 5. CTA primário (rodapé fixo)
 - **Propósito:** confirmar a ação escolhida.
@@ -68,14 +76,23 @@ Resolver uma coleta **registrada fora da rota** (sem produtor atribuído). A tel
 - **Criar:** picker oculto; CTA `Criar e vincular` (o cadastro em si não é detalhado nesta tela do protótipo).
 - **Descartar:** picker oculto; CTA `.btn-secondary` em vermelho `Descartar coleta`.
 - **Confirmado:** toast + redirect a `13-painel.html`.
+- ⚠ **Protótipo (bug a corrigir, ambas as abas da web):** no boot, `renderAv()` chama `atualizarBadge()`, que faz `document.getElementById('navBadge').textContent = …`. **Não existe** `id="navBadge"` — o badge da nav é `.ni-badge` (classe, sem id). `getElementById` devolve `null` e `null.textContent` **lança erro no load** de `pendencias.html` (afeta as abas Conflitos e Avulsas). Corrigir o seletor para `.ni-badge`.
+- ⚠ **Contadores a reconciliar:** as abas mostram `Conflitos · 3` / `Avulsas · 3`, mas o badge da sidebar (`.ni-badge`) é **fixo em `2`** no HTML. O badge deveria refletir o total pendente (6, como pretende `atualizarBadge()`) — dado a reconciliar.
 
-## Apresentação no painel web (admin · `web/pendencias.html`)
-No painel web as avulsas **acumuladas** não aparecem como cartão único, e sim como **tabela** (`.tbl.cards`, mesmo padrão de `web/historico.html`), uma linha por coleta:
-- **Colunas:** `Data` (data + hora) · `Coleta` (`.cell-id` com avatar `AV` + litros em `--milk-deep`) · `Motorista` (motorista + rota) · `Local aproximado` · `Status` (`.badge.warn` `Aguardando vínculo`).
-- **Ações condensadas no kebab:** botão `.iact` (⋮) abre `.rowmenu` (`.rm-item`, igual ao histórico) com `Vincular a produtor` (abre modal parametrizado pelo valor/origem), `Criar produtor e vincular` e `Descartar` (item `.danger`).
-- **Resolver uma linha** remove-a, recalcula o contador da aba (`Avulsas · N`) e o total "X L fora do total"; tabela vazia mostra estado `Tudo vinculado`.
+## Apresentação canônica (web · aba "Avulsas" de `web/pendencias.html`)
+A web é a referência. As avulsas **acumuladas** aparecem como **tabela** (`.tbl.cards`, mesmo padrão de `web/historico.html`), uma linha por coleta — não como cartão único. **Há 3 avulsas em aberto** (dados em `pendencias.js`, ver "Dados"):
+- **Colunas:** `Data` (data + hora) · `Coleta` (litros em `--milk-deep`) · `Motorista` (motorista + rota) · `Local aproximado` · coluna de ações (kebab). O badge do painel (`#avBadge`) mostra `N coletas · X L fora do total`.
+- **Ações condensadas no kebab:** botão `.iact` (⋮) abre `#rowMenu` (`.rm-item`) com `Vincular a produtor` (abre `#vinModal` com busca entre todos os produtores), `Criar produtor e vincular` (abre `#criarModal`) e `Descartar` (item `.danger`, remove direto com toast).
+- **Resolver uma linha** remove-a de `AV`, re-renderiza (`renderAv()`), recalcula o contador da aba (`Avulsas · N`) e o total "X L fora do total"; tabela vazia mostra `Nenhuma coleta avulsa aguardando. Tudo vinculado.`.
 - **Responsivo:** no mobile a tabela vira cartões (`.tbl.cards`).
-- O fluxo de decisão (vincular / criar-e-vincular / descartar) é o mesmo de **F10**; muda só a apresentação (tabela + kebab no web, opt-cards + CTA no mobile RN).
+- O fluxo de decisão (vincular / criar-e-vincular / descartar) é o mesmo de **F10**; muda só a apresentação (tabela + kebab na web, opt-cards + CTA no app RN).
+- ⚠ **Inconsistência a reconciliar (dados):** o app (`screens/27`) mostra **1** avulsa (`120 L`, Antônio · Rota Sul, perto da Comunidade Pé de Serra), enquanto a web tem **3** (ver "Dados"). Canônico = web (fila com várias).
+
+## Dados (canônico · `web/js/pendencias.js`)
+`AV` — três coletas avulsas em aberto, somando **265 L fora do total**:
+- `16 jun 10:42` · `120 L` · Antônio Silva · Rota Terça · Sul · Comunidade Pé de Serra.
+- `14 jun 07:18` · `85 L` · Carla Nunes · Rota Sexta · Leste · Sítio Boa Vista.
+- `12 jun 16:05` · `60 L` · Marcos Teles · Rota Segunda · Norte · **Estrada do Riacho** (localidade ausente do `<select id="criarLoc">` — ver componente 4).
 
 ## Multiplataforma (iOS / Android · React Native)
 - **Status bar:** desenhada por `js/chrome.js` a partir de `data-platform="ios"` (ou `?p=android`). Em RN: `StatusBar` + `SafeAreaView`.
