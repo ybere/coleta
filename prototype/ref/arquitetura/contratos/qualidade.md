@@ -10,7 +10,7 @@
 
 ## Modelo (decisões fechadas)
 
-- **Submissão = agregado próprio** (`submission_id`), **ligada à localidade** (`run_id` + `localidade_id` + tipo), feita **pelo motorista** durante a run.
+- **Submissão = agregado próprio** (`submission_id`), **ligada à localidade** (`run_id` + `locality_id` + tipo), feita **pelo motorista** durante a run.
 - **Desacoplada do ledger de Coleta:** a coleta finaliza independente da qualidade; qualidade pendente é **projeção própria**, não evento do ledger de litros.
 - A **config** (dona em Rotas, **congelada no snapshot** do run) define quais testes estão ativos por localidade e o **tipo de evidência** a capturar; o form é **100% data-driven** por essa config. Qualidade é **100% soft, sem nenhuma trava**: faltante (teste ou evidência) = pendência **registrada + sinalizada**, **nunca bloqueia** o save nem o finalizar — alinhado ao princípio offline-first "aceita-e-sinaliza" (como geo e temperatura).
 - **Análise de qualidade por produtor é fase futura** (fora do run, fora do app do motorista) — **não** entra neste contrato.
@@ -18,43 +18,43 @@
 ---
 
 ## Agregado
-- **Submissão de qualidade** — `aggregate_id = submission_id` (UUIDv7 do cliente). Identidade é o UUID; a tupla `(run_id, localidade_id)` é descritiva (o "endereço" da parada), sem índice único.
+- **Submissão de qualidade** — `aggregate_id = submission_id` (UUIDv7 do cliente). Identidade é o UUID; a tupla `(run_id, locality_id)` é descritiva (o "endereço" da parada), sem índice único.
 - A submissão referencia a **config congelada no snapshot do run** (ver `collection/start` em [`coleta.md`](./coleta.md)) — fonte de verdade para saber quais testes eram exigidos no momento.
-- **Submissão "atual" por `(run_id, localidade_id)` = o último da cadeia `substitui_id`.** Editar uma submissão já salva não muta a anterior: cria uma **nova submissão** que aponta `substitui_id` para a anterior (mesmo padrão de causalidade do ledger de Coleta). Imutável, mantém histórico, funciona offline (append).
+- **Submissão "atual" por `(run_id, locality_id)` = o último da cadeia `supersedes_id`.** Editar uma submissão já salva não muta a anterior: cria uma **nova submissão** que aponta `supersedes_id` para a anterior (mesmo padrão de causalidade do ledger de Coleta). Imutável, mantém histórico, funciona offline (append).
 
 ---
 
 ## Comandos (escrita)
 
-> Campos comuns: `id` (UUIDv7 do cliente = **identidade do write + chave de idempotência**, = `submission_id`), `type` (= `quality/submit`), `occurred_at` (cliente), `aggregate_id` (= `submission_id`). `origem`/`autor`/`company` **não** vão no payload — carimbados pelo servidor.
+> Campos comuns: `id` (UUIDv7 do cliente = **identidade do write + chave de idempotência**, = `submission_id`), `type` (= `quality/submit`), `occurred_at` (cliente), `aggregate_id` (= `submission_id`). `origin`/`author`/`company` **não** vão no payload — carimbados pelo servidor.
 
-### `quality/submit` · POST /v1/quality/submit · papel-de-ação: motorista · 📴 📤
-- **Payload:** `id` (= `submission_id`), `run_id`, `localidade_id`, `substitui_id?` (= `submission_id` da submissão anterior da mesma parada, quando re-submete/edita), `temperatura_c?` (decimal, 0–12, 1 casa), `alizarol?` (`estavel | coalhou`), `ph?` (decimal), `evidencias?[]` { `teste` (`temperatura | alizarol | ph`), `tipo` (`foto | video`), `media_id` }.
+### `quality/submit` · POST /v1/quality/submit · papel-de-ação: driver · 📴 📤
+- **Payload:** `id` (= `submission_id`), `run_id`, `locality_id`, `supersedes_id?` (= `submission_id` da submissão anterior da mesma parada, quando re-submete/edita), `temperature_c?` (decimal, 0–12, 1 casa), `alizarol?` (`stable | curdled`), `ph?` (decimal), `evidence?[]` { `test` (`temperature | alizarol | ph`), `type` (`photo | video`), `media_id` }.
 - Só os campos dos testes **ativos** na config (subset variável) — **um comando flexível**, não endpoint por teste.
-- **Efeito:** grava o controle de qualidade da parada (`run_id` + `localidade_id`). Quando `substitui_id` está presente, encadeia sobre a submissão anterior (a atual passa a ser esta — ver Agregado).
+- **Efeito:** grava o controle de qualidade da parada (`run_id` + `locality_id`). Quando `supersedes_id` está presente, encadeia sobre a submissão anterior (a atual passa a ser esta — ver Agregado).
 - **Validação temperatura (soft):** temperatura **acima do ideal** é **registrada + sinalizada** (nunca bloqueia, Q17).
-- **Validação evidência — ✅ resolvido (SOFT, sem trava local):** a config diz **o que capturar** (`evidencia: nao_pedir | foto | video`), mas evidência faltante **NÃO bloqueia** o save na tela 07. É **registrada + sinalizada como pendência** e o `quality/submit` é criado normalmente — mesmo princípio offline-first "aceita-e-sinaliza" (como geo e temperatura).
+- **Validação evidência — ✅ resolvido (SOFT, sem trava local):** a config diz **o que capturar** (`evidence: none | photo | video`), mas evidência faltante **NÃO bloqueia** o save na tela 07. É **registrada + sinalizada como pendência** e o `quality/submit` é criado normalmente — mesmo princípio offline-first "aceita-e-sinaliza" (como geo e temperatura).
 - **Idempotência:** o próprio `submission_id` (= `id` do write); reenvio = duplicado (no-op).
 
 ---
 
 ## Consultas / projeções (leitura)
 
-### `quality/route-config` · GET /v1/quality/route-config · 📴 (motorista) · papel-de-ação: motorista/admin
+### `quality/route-config` · GET /v1/quality/route-config · 📴 (motorista) · papel-de-ação: driver/admin
 - **Origem:** motorista **lê do snapshot do run** (sem rede); admin lê via `routes/editor` (ver [`rotas.md`](./rotas.md)). A config é **dona em Rotas** (`routes/configure-quality`); aqui é **leitura** para renderizar o form. Pode integrar o **pull unificado**.
-- **DTO:** por teste { `tipo` (`temperatura | alizarol | ph`), `ativo`, `evidencia` (`nao_pedir | foto | video`), `video_instrutivo?` { `media_id`, `titulo`, `duracao` } }.
+- **DTO:** por teste { `type` (`temperature | alizarol | ph`), `active`, `evidence` (`none | photo | video`), `instructional_video?` { `media_id`, `title`, `duration` } }.
 - **Telas:** 07-qualidade (render do form, motorista), 25-rota-editar (config, admin).
 
-### `quality/run-submissions` · GET /v1/quality/run-submissions · 📴 · papel-de-ação: motorista
+### `quality/run-submissions` · GET /v1/quality/run-submissions · 📴 · papel-de-ação: driver
 - Reentrada/edição de submissões e sinalização **informativa** de pendência de qualidade (nunca bloqueia nada).
-- **DTO — ✅ resolvido (formato firmado):** por localidade { `localidade_id`, `status` (`pendente | salva`), `valores_resumidos` { `temperatura_c?`, `alizarol?`, `ph?` }, `evidencias_count` }. O `status` é **informativo** (sinaliza pendência), não alimenta nenhuma trava.
-- **Telas:** alimenta o **atalho de qualidade na tela 05-localidade** (status `pendente`/`salva`) — sinalização informativa.
+- **DTO — ✅ resolvido (formato firmado):** por localidade { `locality_id`, `status` (`pending | saved`), `summary_values` { `temperature_c?`, `alizarol?`, `ph?` }, `evidence_count` }. O `status` é **informativo** (sinaliza pendência), não alimenta nenhuma trava.
+- **Telas:** alimenta o **atalho de qualidade na tela 05-localidade** (status `pending`/`saved`) — sinalização informativa.
 
 ---
 
 ## Mídia (📤)
 
-- Evidência **foto/vídeo** sobe pela **lane de mídia** separada (ver [`midia.md`](./midia.md)); cada anexo gera `media_id` referenciado em `evidencias[]`. O binário **não** trafega na outbox.
+- Evidência **foto/vídeo** sobe pela **lane de mídia** separada (ver [`midia.md`](./midia.md)); cada anexo gera `media_id` referenciado em `evidence[]`. O binário **não** trafega na outbox.
 - O **vídeo instrutivo** (da config) é mídia de **leitura** da biblioteca, **não** upload do motorista.
 
 ---
@@ -67,7 +67,7 @@
 
 ## Pendências / a grilar
 
-- ✅ **Evidência** = **SOFT, sem trava local** (revisão): a config diz **o que capturar** (`evidencia: nao_pedir | foto | video`), mas evidência faltante **NÃO bloqueia** o save da tela 07 — é registrada + sinalizada como pendência. Mesmo princípio offline-first "aceita-e-sinaliza" (como geo e temperatura).
-- ✅ **Reentrada/edição** = **encadeia por `substitui_id`**: nova submissão que substitui a anterior; o último da cadeia é a submissão atual da parada. Imutável, mantém histórico, funciona offline (append).
-- ✅ **Formato de `quality/run-submissions`** firmado: por localidade `{ localidade_id, status, valores_resumidos { temperatura_c?, alizarol?, ph? }, evidencias_count }` — `status` é informativo (não alimenta trava).
-- ✅ **Gate / quem calcula** = **resolvido por REMOÇÃO** (revisão): o gate de finalizar foi removido por completo (otimização prematura). Não há mais flag `bloquear_finalizar`, nem cálculo cliente-offline, nem revalidação no servidor no `collection/finalize`. **Qualidade é 100% soft e NUNCA bloqueia finalizar.**
+- ✅ **Evidência** = **SOFT, sem trava local** (revisão): a config diz **o que capturar** (`evidence: none | photo | video`), mas evidência faltante **NÃO bloqueia** o save da tela 07 — é registrada + sinalizada como pendência. Mesmo princípio offline-first "aceita-e-sinaliza" (como geo e temperatura).
+- ✅ **Reentrada/edição** = **encadeia por `supersedes_id`**: nova submissão que substitui a anterior; o último da cadeia é a submissão atual da parada. Imutável, mantém histórico, funciona offline (append).
+- ✅ **Formato de `quality/run-submissions`** firmado: por localidade `{ locality_id, status, summary_values { temperature_c?, alizarol?, ph? }, evidence_count }` — `status` é informativo (não alimenta trava).
+- ✅ **Gate / quem calcula** = **resolvido por REMOÇÃO** (revisão): o gate de finalizar foi removido por completo (otimização prematura). Não há mais flag `block_finalize`, nem cálculo cliente-offline, nem revalidação no servidor no `collection/finalize`. **Qualidade é 100% soft e NUNCA bloqueia finalizar.**

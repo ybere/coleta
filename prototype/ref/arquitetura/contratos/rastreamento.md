@@ -17,17 +17,17 @@
 
 ## "Comandos" (lane de telemetria, não outbox de negócio)
 
-> **Transporte:** lane própria fire-and-forget — `POST /v1/tracking/heartbeats` (online) com batch de pontos. **NÃO** passa pelo `POST /v1/sync/push` (não é outbox de negócio) nem usa o envelope de sync ou os resultados por comando (`aceito | duplicado | …`) descritos em [`00-indice.md`](./00-indice.md). É best-effort: o cliente despacha e segue. `company`/`autor` são carimbados pelo servidor a partir do token. O consentimento (`tracking/location-consent`) usa `POST /v1/tracking/location-consent` e **registra no servidor** a decisão para auditoria (a permissão do SO continua sendo estado do dispositivo).
+> **Transporte:** lane própria fire-and-forget — `POST /v1/tracking/heartbeats` (online) com batch de pontos. **NÃO** passa pelo `POST /v1/sync/push` (não é outbox de negócio) nem usa o envelope de sync ou os resultados por comando (`accepted | duplicate | …`) descritos em [`00-indice.md`](./00-indice.md). É best-effort: o cliente despacha e segue. `company`/`author` são carimbados pelo servidor a partir do token. O consentimento (`tracking/location-consent`) usa `POST /v1/tracking/location-consent` e **registra no servidor** a decisão para auditoria (a permissão do SO continua sendo estado do dispositivo).
 
-### tracking/heartbeats · POST /v1/tracking/heartbeats · papel-de-ação: motorista · lane best-effort fire-and-forget (fora da outbox, não usa `/v1/sync/push`) 📴
-- **Payload:** `{ pontos[] { run_id, geo { lat, lng (≈6 casas), accuracy_m, captured_at } } }` — mesmo formato de geo da Coleta (ver [`coleta.md`](./coleta.md)); `captured_at` é o `timestamp` do ponto. **Batch** de pontos.
+### tracking/heartbeats · POST /v1/tracking/heartbeats · papel-de-ação: driver · lane best-effort fire-and-forget (fora da outbox, não usa `/v1/sync/push`) 📴
+- **Payload:** `{ points[] { run_id, geo { lat, lng (≈6 casas), accuracy_m, captured_at } } }` — mesmo formato de geo da Coleta (ver [`coleta.md`](./coleta.md)); `captured_at` é o `timestamp` do ponto. **Batch** de pontos.
 - **Sem id de idempotência** — perda de pontos é tolerável; reenvio/duplicata não é tratado.
 - **Efeito:** anexa os pontos à trilha do run. **Não** retorna resultado por ponto.
 - **Sem ordenação causal:** os pontos são guardados como telemetria bruta; a ordem só importa na leitura (por `timestamp`).
 
-### tracking/location-consent · POST /v1/tracking/location-consent · papel-de-ação: motorista
+### tracking/location-consent · POST /v1/tracking/location-consent · papel-de-ação: driver
 - **Decidido: persistir no servidor.** A decisão de consentimento da [tela 02](../../telas/02-permissao.md) é **registrada no servidor para auditoria** (além do estado local em AsyncStorage). A **permissão do SO continua sendo estado do dispositivo** (F8); este endpoint **não** controla o SO — só audita a decisão do usuário.
-- **Payload:** `{ id, decisao: permitida | adiada, origem: app }`.
+- **Payload:** `{ id, decision: granted | deferred, origin: app }`.
 - **Efeito:** registra a decisão de consentimento no servidor para auditoria (server-side).
 
 ---
@@ -36,11 +36,11 @@
 
 > Projeções de telemetria, **ordenadas por `timestamp`** (exceção ao princípio de causalidade — ver [`00-indice.md`](./00-indice.md), convenção 5).
 
-> **Última posição (Painel):** não há endpoint standalone — a última posição por rota/motorista é entregue embutida em `dashboard/daily?incluir_posicao` (ver [`composicoes.md`](./composicoes.md)), que é a fonte do polling do Painel. Os campos `{ rota_id, motorista_id, ultima_posicao{lat,lng}, atualizado_em, min_desde_heartbeat }` viajam ali.
+> **Última posição (Painel):** não há endpoint standalone — a última posição por rota/motorista é entregue embutida em `dashboard/daily?incluir_posicao` (ver [`composicoes.md`](./composicoes.md)), que é a fonte do polling do Painel. Os campos `{ route_id, driver_id, last_position{lat,lng}, updated_at, minutes_since_heartbeat }` viajam ali.
 
 ### tracking/route-trail · GET /v1/tracking/route-trail · papel-de-ação: admin · 🌐 web-only
-- **Parâmetros:** `rota_id`, `data`.
-- **DTO:** `{ rota_planejada (geometria), trail[] { lat, lng, timestamp } (heartbeats ordenados por tempo), posicao_atual? { lat, lng }, pins[] { localidade_id, estado: done | current | todo } }`.
+- **Parâmetros:** `route_id`, `date`.
+- **DTO:** `{ planned_route (geometria), trail[] { lat, lng, timestamp } (heartbeats ordenados por tempo), current_position? { lat, lng }, pins[] { locality_id, state: done | current | todo } }`.
 - Alimenta o percurso/mapa da [tela 13](../../telas/13-painel.md) (só web).
 - A **linha do tempo de paradas** (`stops[]`) pertence à **Coleta** (`collection/run-detail`, ver [`coleta.md`](./coleta.md)) — aqui só se **referencia**, não se duplica.
 
@@ -54,7 +54,7 @@
 
 - ✅ **Cadência e limite do batch** de heartbeats — **dimensões fixadas** (cadência de captura em 1º plano + teto de pontos por batch + envio oportunista quando há sinal); os **números** serão **calibrados na implementação**.
 - ✅ **Janela de retenção** — **12 meses, configurável**; partição **mensal** por data (expurgo barato via *drop* de partição).
-- ✅ **Consentimento como telemetria de servidor** — **persistir no servidor**: `tracking/location-consent` registra a decisão (`permitida | adiada`) para auditoria. A permissão do SO continua sendo estado do dispositivo.
+- ✅ **Consentimento como telemetria de servidor** — **persistir no servidor**: `tracking/location-consent` registra a decisão (`granted | deferred`) para auditoria. A permissão do SO continua sendo estado do dispositivo.
 - ✅ **Tempo-real** — **MVP: polling** periódico do Painel (última posição best-effort via `dashboard/daily`); **tempo-real (WebSocket/SSE)** sobre a mesma lane fica como **fase futura**.
 - ✅ **Formato de geo/acurácia** — resolvido transversalmente na Coleta: `geo = { lat, lng (≈6 casas), accuracy_m, captured_at }` (ver [`coleta.md`](./coleta.md)).
 - ✅ **`last-position` consolidada (resolvido):** removido o endpoint standalone; a última posição é servida por `dashboard/daily?incluir_posicao` (fonte única do Painel; menos superfície). `tracking/route-trail` (mapa web por rota) permanece, pois tem shape e uso distintos.

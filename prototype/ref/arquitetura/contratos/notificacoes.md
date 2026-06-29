@@ -13,7 +13,7 @@ Itens **persistidos** com estado de leitura (lido/não-lido) **por destinatário
 ---
 
 ## Agregado
-- **Notificação** — `aggregate_id = notificacao_id` (UUIDv7, materializada pelo servidor por destinatário a partir do evento de origem). O estado mutável é apenas `lido` (e, futuramente, `entregue`).
+- **Notificação** — `aggregate_id = notification_id` (UUIDv7, materializada pelo servidor por destinatário a partir do evento de origem). O estado mutável é apenas `read` (e, futuramente, `delivered`).
 - A **identidade do destinatário** vem do token; não há item "global" — o fan-out já produziu um item por destinatário.
 
 ---
@@ -23,9 +23,9 @@ Itens **persistidos** com estado de leitura (lido/não-lido) **por destinatário
 > Campos comuns: `id` (UUIDv7 do cliente = **identidade do write + chave de idempotência**), `type`, `occurred_at` (cliente). `destinatário`/`company` **não** vão no payload — carimbados pelo servidor a partir do token.
 
 ### `notifications/mark-read` · POST /v1/notifications/mark-read · papel-de-ação: destinatário (ambos papéis) · online/📴
-- **Payload:** `id`, `notificacao_id`.
+- **Payload:** `id`, `notification_id`.
 - **Efeito:** marca a notificação do destinatário como **lida**. Disparado **automaticamente** ao **tocar/abrir** o item (ao navegar para o destino/deep-link); não há ação manual de "marcar como lido" por item. O `mark-all-read` permanece como ação **explícita**.
-- **Idempotência:** o próprio `id` (= `id` do write); reaplicar sobre item já lido = no-op (`duplicado`). Marcar uma `notificacao_id` de outro destinatário = `rejeitado`.
+- **Idempotência:** o próprio `id` (= `id` do write); reaplicar sobre item já lido = no-op (`duplicate`). Marcar uma `notification_id` de outro destinatário = `rejected`.
 
 ### `notifications/mark-all-read` · POST /v1/notifications/mark-all-read · papel-de-ação: destinatário (ambos papéis) · online/📴
 - **Payload:** `id`.
@@ -40,26 +40,26 @@ Itens **persistidos** com estado de leitura (lido/não-lido) **por destinatário
 
 ### `notifications/feed` · GET /v1/notifications/feed · destinatário · 🔁
 - **Telas:** 17-avisos (lista principal); o **badge** deriva daqui.
-- **Parâmetros:** `cursor?`, `limit?` (cursor keyset — envelope `{ items[], next_cursor }`, convenção 6); **agrupamento por dia** derivado de `criado_em` (calculado na consulta/cliente).
+- **Parâmetros:** `cursor?`, `limit?` (cursor keyset — envelope `{ items[], next_cursor }`, convenção 6); **agrupamento por dia** derivado de `created_at` (calculado na consulta/cliente).
 - **DTO (por item):**
   ```
   {
-    notificacao_id,
-    categoria: conflito | avulsa | convite_aceito | rota_reaberta | coleta_enviada,
-    titulo,
-    descricao,
-    criado_em,                 // timestamp absoluto — tempo relativo é calculado no cliente
-    lido: bool,
-    destino { tela, params },  // deep-link p/ a tela de resolução
-    origem { evento_id }       // referência ao item de origem (outro domínio)
+    notification_id,
+    category: conflict | loose_entry | invite_accepted | route_reopened | collection_submitted,
+    title,
+    description,
+    created_at,                // timestamp absoluto — tempo relativo é calculado no cliente
+    read: bool,
+    target { screen, params }, // deep-link p/ a tela de resolução
+    origin { event_id }        // referência ao item de origem (outro domínio)
   }
   ```
-- **Deep-link por categoria** (`destino.tela`): `conflito → 26`, `avulsa → 27`, `convite_aceito → 18`, `rota_reaberta → 11`, `coleta_enviada → 11`.
+- **Deep-link por categoria** (`target.screen`): `conflict → 26`, `loose_entry → 27`, `invite_accepted → 18`, `route_reopened → 11`, `collection_submitted → 11`.
 
 ### `notifications/unread-count` · GET /v1/notifications/unread-count · destinatário · 🔁
 - **Componentes:** badge em 03-inicio, 14-conta e na **sidebar web** (pendências).
 - **DTO:** `{ total }`.
-- **Derivação:** pode ser obtido como `count(lido = false)` sobre o mesmo conjunto do feed. Documentado como **agrupável** ao `feed` (mesmo endpoint/projeção leve) — o badge não exige uma chamada pesada separada.
+- **Derivação:** pode ser obtido como `count(read = false)` sobre o mesmo conjunto do feed. Documentado como **agrupável** ao `feed` (mesmo endpoint/projeção leve) — o badge não exige uma chamada pesada separada.
 
 ---
 
@@ -73,11 +73,11 @@ Cada evento de origem materializa **um item por destinatário** segundo o mapa a
 
 | Evento de origem | Categoria | Destinatários |
 | --- | --- | --- |
-| Conflito detectado | `conflito` | **admins** da company |
-| Avulsa pendente | `avulsa` | **admins** da company |
-| Convite aceito | `convite_aceito` | **admins** da company |
-| Rota reaberta | `rota_reaberta` | **motorista** da rota |
-| Coleta enviada | `coleta_enviada` | **admins** da company |
+| Conflito detectado | `conflict` | **admins** da company |
+| Avulsa pendente | `loose_entry` | **admins** da company |
+| Convite aceito | `invite_accepted` | **admins** da company |
+| Rota reaberta | `route_reopened` | **motorista** da rota |
+| Coleta enviada | `collection_submitted` | **admins** da company |
 
 ---
 
@@ -88,7 +88,7 @@ A tela real (17-avisos) precisa de **estado vazio** ("nenhum aviso") e de tratam
 ---
 
 ## Pendências / a grilar
-- **Retenção do feed** ✅ resolvido: **sem janela de expurgo fixa por ora**. A tabela é **particionada por data (mensal)** pelo `criado_em`, o que **habilita delete/expurgo depois** (drop de partição) sem decidir o prazo agora. (paginação já resolvida — cursor keyset, convenção 6).
+- **Retenção do feed** ✅ resolvido: **sem janela de expurgo fixa por ora**. A tabela é **particionada por data (mensal)** pelo `created_at`, o que **habilita delete/expurgo depois** (drop de partição) sem decidir o prazo agora. (paginação já resolvida — cursor keyset, convenção 6).
 - **Marcar-lido automático ao abrir × explícito** ✅ resolvido: **automático ao abrir/navegar** — tocar o item dispara `notifications/mark-read` automaticamente ao navegar para o destino; `mark-all-read` permanece como ação explícita.
 - **Filtros por categoria** no feed ✅ resolvido: **sem filtro agora** — feed único agrupado por dia, categoria visível só por ícone; filtro por categoria fica como futuro.
 - **Fan-out** ✅ resolvido: mapa fechado por categoria definido em "Fan-out por categoria (mapa fechado)" na seção "Nota — origem dos itens".

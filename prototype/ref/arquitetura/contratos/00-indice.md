@@ -29,11 +29,11 @@ A arquitetura é **REST por caso de uso**: comandos e consultas são endpoints p
 
 Ver detalhes em [`../dominios.md`](../dominios.md) ("Regras transversais" + princípio 7).
 
-1. **Identidade + idempotência:** todo write carrega **um `id` UUIDv7 do cliente** = id do evento/entidade criado **e** chave de idempotência. **Não** existe `command_id` à parte. Ids são **opacos** ao usuário e ficam **fora do path** — o que vai no path é o `<domain>/<action>`; os ids viajam no **corpo** (comandos) ou na **query string** (consultas). Exceção documentada: `GET /v1/media/{media_id}` (fetch de binário). **Endereçamento (decidido):** usa-se o **próprio UUIDv7 interno** como parâmetro de identificação na API (query/body) e na URL da Central web quando o deep-link exigir — **sem slug nem id público à parte** (Central é interna/autenticada; o vazamento de timestamp do UUIDv7 é risco aceito). Ver princípio 7 em [`../dominios.md`](../dominios.md). **Deep-links** (Central e push) seguem o **mesmo endereçamento** — `?route_id=<uuid>`, `?producer_id=<uuid>` etc., e o destino de notificação é resolvido por um **resolvedor único `destino → rota`** (não por número de tela). *(O protótipo ainda usa slug `?rota=<slug>` e número de tela nas notificações — migrar para UUIDv7 na implementação.)*
-2. **Tenant e autor vêm do token:** `company`, papéis (`roles[]`), `autor` e `origem` **nunca** vão no payload — o servidor os carimba a partir do access token. Autorização = papel-de-ação ∈ `roles[]`.
-3. **Origem = papel-de-ação do comando** (motorista vs admin/laticínio), carimbada pelo servidor.
-4. **Resultado offline-aware:** comandos de campo são *aceitos por padrão*; validações que bloqueariam viram **soft** (`aceito-com-sinalização`). **Hard reject** só p/ malformado, autoridade revogada, ou invariante impossível de sinalizar. Resultado por comando: `aceito | aceito-com-sinalização | duplicado | rejeitado(motivo)` — rejeitados ficam visíveis.
-5. **Projeção por causalidade explícita** (`substitui_id`), nunca relógio (exceto telemetria de Rastreamento).
+1. **Identidade + idempotência:** todo write carrega **um `id` UUIDv7 do cliente** = id do evento/entidade criado **e** chave de idempotência. **Não** existe `command_id` à parte. Ids são **opacos** ao usuário e ficam **fora do path** — o que vai no path é o `<domain>/<action>`; os ids viajam no **corpo** (comandos) ou na **query string** (consultas). Exceção documentada: `GET /v1/media/{media_id}` (fetch de binário). **Endereçamento (decidido):** usa-se o **próprio UUIDv7 interno** como parâmetro de identificação na API (query/body) e na URL da Central web quando o deep-link exigir — **sem slug nem id público à parte** (Central é interna/autenticada; o vazamento de timestamp do UUIDv7 é risco aceito). Ver princípio 7 em [`../dominios.md`](../dominios.md). **Deep-links** (Central e push) seguem o **mesmo endereçamento** — `?route_id=<uuid>`, `?producer_id=<uuid>` etc., e o destino de notificação é resolvido por um **resolvedor único `target → route`** (não por número de tela). *(O protótipo ainda usa slug `?rota=<slug>` e número de tela nas notificações — migrar para UUIDv7 na implementação.)*
+2. **Tenant e autor vêm do token:** `company`, papéis (`roles[]`), `author` e `origin` **nunca** vão no payload — o servidor os carimba a partir do access token. Autorização = papel-de-ação ∈ `roles[]`.
+3. **Origin = papel-de-ação do comando** (driver vs admin/dairy), carimbada pelo servidor.
+4. **Resultado offline-aware:** comandos de campo são *aceitos por padrão*; validações que bloqueariam viram **soft** (`accepted-with-flag`). **Hard reject** só p/ malformado, autoridade revogada, ou invariante impossível de sinalizar. Resultado por comando: `accepted | accepted-with-flag | duplicate | rejected(reason)` — rejeitados ficam visíveis.
+5. **Projeção por causalidade explícita** (`supersedes_id`), nunca relógio (exceto telemetria de Rastreamento).
 6. **Paginação — cursor keyset, sem `total`.** Consultas de lista **potencialmente grandes** (produtores, localidades, membros, feed, histórico) usam **cursor opaco baseado em chave** (keyset) e envelope uniforme **`{ items[], next_cursor }`** (params `cursor?`, `limit?`). **Não há contagem total de resultados** no envelope (evita `COUNT` caro e é estável sob inserções concorrentes — alinhado ao cursor do `/v1/sync/pull`). `next_cursor` ausente/nulo = fim. **Exceções (recorte naturalmente limitado):** o **Painel do dia** (`dashboard/daily`) e as **filas agrupadas por dia** (`collection/conflicts`, `collection/loose-entries`) **não paginam** por padrão (o recorte do dia/pendente cabe numa página) — caem no cursor só se um recorte crescer muito. **Contadores de UI** com significado de produto (badge "X ativos", `pending-counts`, `unread-count`, somas de litros, tamanho do roster) **não** são metadado de paginação: são **campos/consultas próprios** e permanecem.
 
 ### Legenda de marcadores
@@ -49,7 +49,7 @@ Ver detalhes em [`../dominios.md`](../dominios.md) ("Regras transversais" + prin
 ```
 ## Comandos (escrita)
 ### `domain/action` · POST /v1/domain/action · papel-de-ação · [📴|🌐]
-- Payload: { … }   (sem company/origem/autor — token)
+- Payload: { … }   (sem company/origin/author — token)
 - Efeito / Idempotência / Validação (soft|hard)
 
 ## Consultas (leitura)
@@ -71,7 +71,7 @@ Ver detalhes em [`../dominios.md`](../dominios.md) ("Regras transversais" + prin
 | **Rotas** | [`rotas.md`](./rotas.md) | modelos, `compose-localities` (versiona) vs `describe`/`configure-quality` (não versiona), `roster` — `/v1/routes/*` |
 | **Catálogo** | [`catalogo.md`](./catalogo.md) | produtores/localidades, composição versionada (incl. `set-producer-active`) — `/v1/catalog/*` |
 | **Qualidade** | [`qualidade.md`](./qualidade.md) | submissão por localidade, config dirige o form (100% soft, sem trava) — `/v1/quality/*` |
-| **Rastreamento** | [`rastreamento.md`](./rastreamento.md) | heartbeat (lane best-effort), percurso; **última posição via `dashboard/daily?incluir_posicao`** (sem endpoint standalone) |
+| **Rastreamento** | [`rastreamento.md`](./rastreamento.md) | heartbeat (lane best-effort), percurso; **última posição via `dashboard/daily?include_position`** (sem endpoint standalone) |
 | **Autenticação** | [`autenticacao.md`](./autenticacao.md) | OTP→sessão→access token, sessões, perfil |
 | **Acesso & Convites** | [`acesso-convites.md`](./acesso-convites.md) | memberships, papéis, convites, gestão de equipe |
 | **Notificações** | [`notificacoes.md`](./notificacoes.md) | feed por destinatário, estado de leitura, contadores |
