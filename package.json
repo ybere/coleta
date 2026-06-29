@@ -2,14 +2,22 @@
   "name": "coleta",
   "private": true,
   "packageManager": "pnpm@10.24.0",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "turbo run build",
     "lint": "turbo run lint",
     "test": "turbo run test",
-    "typecheck": "turbo run typecheck"
+    "typecheck": "turbo run typecheck",
+    "format": "biome format --write .",
+    "check": "biome check ."
   },
   "devDependencies": {
-    "turbo": "^2.3.0"
+    "@biomejs/biome": "^2.0.0",
+    "@coleta/config": "workspace:*",
+    "turbo": "^2.3.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
   }
 }
