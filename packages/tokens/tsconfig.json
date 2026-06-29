@@ -1,0 +1,5 @@
+{
+  "extends": "@coleta/config/tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "allowJs": true },
+  "include": ["src", "test"]
+}
