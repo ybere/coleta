@@ -42,6 +42,18 @@ importers:
         specifier: ^3.0.0
         version: 3.2.6
 
+  packages/core:
+    devDependencies:
+      '@coleta/config':
+        specifier: workspace:*
+        version: link:../config
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.6
+
 packages:
 
   '@biomejs/biome@2.5.1':
