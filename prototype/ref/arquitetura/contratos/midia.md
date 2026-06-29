@@ -1,6 +1,6 @@
 # Contrato — Domínio Mídia (transversal: fotos / áudios / vídeos)
 
-> Domínio **transversal**: mídia não pertence a uma tela; é referenciada por vários domínios (Qualidade, Rotas, Perfil) via `media_id`. A **Biblioteca** (tela 28) é o subconjunto **curado e reutilizável** desse acervo (hoje, na prática, vídeos instrutivos). Ver fundamentos em [`../dominios.md`](../dominios.md); convenções de transporte e marcadores em [`00-indice.md`](./00-indice.md). A lane física aparece também em [`sync.md`](./sync.md).
+> Domínio **transversal**: mídia não pertence a uma tela; é referenciada por vários domínios (Qualidade, Rotas, Perfil) via `media_id`. A **Biblioteca** (tela 28) é o subconjunto **curado e reutilizável** desse acervo — **ativos de mídia (vídeo/foto/áudio)** curados. Ver fundamentos em [`../dominios.md`](../dominios.md); convenções de transporte e marcadores em [`00-indice.md`](./00-indice.md). A lane física aparece também em [`sync.md`](./sync.md).
 >
 > Convenções (decididas — ver `00-indice.md` e princípio 7 em `dominios.md`): `company` e papéis vêm do **token** (nunca do payload); o cliente gera `media_id` (**UUIDv7**) na captura; ids são **opacos** ao usuário (evitar expô-los em URLs — preferir contexto/slug).
 
@@ -22,28 +22,30 @@
 - **`POST /v1/media/uploads`** — inicia/registra um upload.
   - Payload: `{ media_id, tipo: foto|audio|video, nome?, formato?, tamanho? }`.
   - Retorna: `{ url_pre_assinada, expira_em }`.
-- **`PUT {url_pre_assinada}`** — sobe os bytes (resumível / chunked) **direto ao storage**.
+- **`PUT {url_pre_assinada}`** — sobe os bytes (**resumível / chunked**) **direto ao storage**.
 - **`GET /v1/media/{media_id}`** — serve/baixa o binário (ou retorna URL temporária). Única exceção de id no path da arquitetura — é binário.
+
+> **Upload resumível + re-emitir ao expirar (decisão fechada ✅):** o upload é em **chunks resumível**; a `url_pre_assinada` tem **expiração** (`expira_em`, ~1h). Se a URL **expirar antes de concluir**, o cliente faz **novo `POST /v1/media/uploads`** (mesmo `media_id`) e **retoma do último chunk confirmado** — não recomeça do zero.
 
 ---
 
 ## Comandos (escrita) — gestão da Biblioteca (admin)
 
-> Campos comuns: `id` (UUIDv7 do cliente = identidade do write + idempotência), `type` (= `<domain>/<action>`, ex.: `media/upload-video`), `occurred_at`, `aggregate_id`. `company`/`autor`/`origem` **não** vão no payload — carimbados pelo servidor. Estes comandos são **online** (Central web → cada um tem seu endpoint REST `POST /v1/media/<action>`); o binário trafega pela **lane de mídia**.
+> Campos comuns: `id` (UUIDv7 do cliente = identidade do write + idempotência), `type` (= `<domain>/<action>`, ex.: `media/upload-asset`), `occurred_at`, `aggregate_id`. `company`/`autor`/`origem` **não** vão no payload — carimbados pelo servidor. Estes comandos são **online** (Central web → cada um tem seu endpoint REST `POST /v1/media/<action>`); o binário trafega pela **lane de mídia**.
 
-### `media/upload-video` · POST /v1/media/upload-video · papel-de-ação: admin · 🌐 · 📤
-- **Payload:** `{ media_id, nome (obrigatório), arquivo via lane }`.
+### `media/upload-asset` · POST /v1/media/upload-asset · papel-de-ação: admin · 🌐 · 📤
+- **Payload:** `{ media_id, tipo: video|foto|audio, nome (obrigatório), arquivo via lane }`.
 - **Metadados derivados** (pelo servidor/storage, não enviados): `formato`, `tamanho`, `duracao`, `enviado_em`.
-- **Efeito:** adiciona o vídeo ao acervo curado; fica **disponível para todas as rotas**. Estado evolui `pendente → enviando → disponivel` (ou `falha`) conforme a lane.
+- **Efeito:** adiciona o ativo de mídia (vídeo/foto/áudio) ao acervo curado; fica **disponível para todas as rotas**. Estado evolui `pendente → enviando → disponivel` (ou `falha`) conforme a lane.
 
 ### `media/rename` · POST /v1/media/rename · papel-de-ação: admin · 🌐
 - **Payload:** `{ id, media_id, nome }`.
 - **Efeito:** atualiza o rótulo na biblioteca. **Idempotente por valor** (reenviar o mesmo `nome` = no-op).
 
-### `media/remove` · POST /v1/media/remove · papel-de-ação: admin · 🌐 · ⚠
+### `media/remove` · POST /v1/media/remove · papel-de-ação: admin · 🌐
 - **Payload:** `{ id, media_id }`.
 - **Efeito:** remove o item do acervo curado.
-- ⚠ **Em aberto:** se houver **rotas usando** o vídeo, comportamento a definir — **bloquear** (rejeitar com a lista de rotas) **vs. cascata** (desvincular nas rotas). Relacionar com `media/used-by-routes` (a checagem usa a mesma projeção).
+- ✅ **Resolvido — bloquear com lista:** se houver **rotas usando** o ativo, o comando **rejeita** e devolve a lista de rotas (`{ rejeitado: true, rotas[] }`). O admin **desvincula nas rotas** antes de remover. A checagem usa a mesma projeção de `media/used-by-routes`.
 
 ---
 
@@ -51,7 +53,7 @@
 
 ### `media/library` · GET /v1/media/library · papel-de-ação: admin · 🔁
 - **Telas:** 28 (biblioteca); e **pickers de vídeo** em 25 (rota-editar) e 07.
-- **Parâmetros:** `tipo` (hoje `video`), `busca` (por nome).
+- **Parâmetros:** `tipo` (`video | foto | audio`), `busca` (por nome).
 - **DTO (item):** `{ media_id, nome, duracao, formato, tamanho, enviado_em, miniatura?, tags[], rotas_que_usam_count }`.
 - **Agregado:** `{ total }`.
 
@@ -59,7 +61,7 @@
 - **Origem na UI:** kebab "Ver rotas que usam".
 - **Parâmetros:** `media_id`.
 - **DTO:** `{ rotas[]{ rota_id, nome, teste? } }` — ⚠ campos exatos **não detalhados** na tela.
-- **Opção de agrupamento (documentada):** em vez de endpoint separado, pode ser **campo expandido** — `rotas_que_usam_count` já vem **eager** na lista (acima) e a **lista completa** é resolvida **lazy** (sob demanda, ao abrir o detalhe/kebab). Decisão eager-vs-lazy fica nas Pendências.
+- ✅ **Resolvido — contador eager + lista lazy:** `rotas_que_usam_count` vem **eager** na lista de `media/library` (acima) e a **lista completa** é resolvida **lazy** por este endpoint, sob demanda, ao abrir o kebab/detalhe. Mantêm-se **os dois**.
 
 ---
 
@@ -81,8 +83,8 @@
 
 ## Pendências / a grilar ⚠
 
-- **Remover vídeo em uso:** `bloquear` (rejeitar com lista de rotas) **vs. cascata** (desvincular). Decidir junto com `media/remove` / `media/used-by-routes`.
-- **`rotas_que_usam` eager vs. lazy:** contador eager na lista + lista completa lazy, **ou** endpoint dedicado `media/used-by-routes`.
-- **Tipos além de vídeo na biblioteca:** áudio/foto **curados** entram no acervo reutilizável, ou a biblioteca é só vídeo?
-- **URL pré-assinada:** política de **retomada** (resumir chunk interrompido) e **expiração** (`expira_em` → re-`POST /v1/media/uploads` quando vencer?).
-- **Limites:** tamanho máximo, formatos aceitos por `tipo`, e tratamento de `falha` (re-tentativa automática vs. manual).
+- **Remover vídeo em uso:** ✅ resolvido — **bloquear com lista**. `media/remove` rejeita se houver rotas usando, devolvendo `{ rejeitado, rotas[] }`; o admin desvincula nas rotas antes de remover (ver `media/remove` / `media/used-by-routes`).
+- **`rotas_que_usam` eager vs. lazy:** ✅ resolvido — **mantêm-se os dois**: contador `rotas_que_usam_count` **eager** em `media/library` + lista completa **lazy** via `media/used-by-routes`.
+- **Tipos além de vídeo na biblioteca:** ✅ resolvido — a biblioteca aceita **vídeo, foto e áudio curados** (`media/upload-asset` com `tipo: video|foto|audio`).
+- **URL pré-assinada:** ✅ resolvido — upload **resumível** (retoma do último chunk confirmado) + **re-emitir ao expirar** (`expira_em` ~1h → novo `POST /v1/media/uploads`).
+- **Limites:** ✅ resolvido — **defaults sugeridos (calibrar na implementação):** vídeo ≤ ~200MB (mp4/quicktime), foto ≤ ~10MB (jpeg/png), áudio ≤ ~25MB (m4a/mp3); `falha` → **re-tentativa automática com backoff** + **retry manual visível**.

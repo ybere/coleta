@@ -21,22 +21,24 @@
 ### `access/create-invite` · POST /v1/access/create-invite · admin · 🌐
 - **Payload:** `id`, `telefone` { `ddi`, `numero` }, `nome?`, `papeis[]` (≥1: `admin` | `motorista`).
 - **Efeito:** cria **Convite** *pendente* na `company` do token e dispara **Mensageria** (link + código por SMS/WhatsApp). O **canal não é escolhido pelo admin** — é decisão da Mensageria.
-- **Validação ⚠:** telefone já é membership **ativo** na empresa, ou já tem **convite pendente** → rejeitar duplicado **ou** redirecionar para reenvio (ver `access/resend-invite`). Decisão fina em Pendências.
+- **Validação (decisão fechada — hard reject guiado):** sem duplicata silenciosa.
+  - telefone já é **membership ativo** na empresa → `rejeitado` "já é membro".
+  - telefone com **convite pendente** → `rejeitado` "já convidado"; a UI oferece **reenviar** (`access/resend-invite`).
 
 ### `access/resend-invite` · POST /v1/access/resend-invite · admin · 🌐
 - **Payload:** `id`, `convite_id`.
 - **Efeito:** re-dispara a Mensageria do convite; o convite **continua pendente**.
 - **Validação:** só quando `status = pendente` (hard reject caso contrário).
 
-### `access/revoke-invite` · POST /v1/access/revoke-invite · admin · 🌐 ⚠
+### `access/revoke-invite` · POST /v1/access/revoke-invite · admin · 🌐
 - **Payload:** `id`, `convite_id`.
 - **Efeito:** Convite → `revogado`.
-- **⚠** Existência da ação na UI a confirmar (ver Pendências).
+- **Decisão (UI):** **sem ação de revogar na UI** por ora — convite pendente **apenas expira** (via TTL/estado `expirado`). O comando **permanece como API/futuro**, documentado mas **não exposto na UI** agora.
 
-### `access/accept-invite` · POST /v1/access/accept-invite · usuário · 🌐 ⚠
+### `access/accept-invite` · POST /v1/access/accept-invite · usuário · 🌐
 - **Payload:** `id`, `convite_id`.
 - **Efeito:** cria **Membership** com os `papeis[]` do convite; Convite → `aceito`.
-- **⚠ Duas leituras do aceite** (a reconciliar):
+- **Decisão (ambos os caminhos, idempotentes — convergem para o mesmo resultado):**
   - **Automático** — no `auth/confirm-otp` do **1º login** do telefone convidado (sem tela), o convite pendente daquele telefone é aceito implicitamente.
   - **Explícito** — pela tela 16 (deep-link de convite), usuário confirma.
 
@@ -44,12 +46,13 @@
 - **Payload:** `id`, `membership_id`, `papeis[]` (**conjunto completo desejado**, não delta).
 - **Efeito:** substitui o set de papéis da membership. **Idempotente**.
 - **Decisão de agrupamento:** **um** comando "definir papéis" (set completo) em vez de add/remove — a UI confirma o conjunto inteiro num único "Salvar".
+- **Validação (decisão fechada — hard reject no servidor):** remover o **último papel admin** da empresa → `rejeitado` (hard). Admin **não** pode remover o próprio último papel admin de forma a deixar a empresa sem admin. A UI desabilita a ação com o motivo. Invariante: **empresa nunca sem admin**.
 
 ### `access/set-membership-status` · POST /v1/access/set-membership-status · admin · 🌐
 - **Payload:** `id`, `membership_id`, `ativo: bool`.
 - **Efeito:** **soft delete/restore**. `ativo=false` corta o acesso à empresa **preservando histórico**; `true` restaura. **Idempotente**.
 - **NOTA:** a UI mostra "Desativar" (destrutivo, com confirmação) e "Reativar" como ações distintas, mas é **o mesmo comando parametrizado**.
-- **Validação ⚠:** admin **não** pode desativar a própria membership **nem** remover o seu próprio **último papel de admin** — a empresa nunca pode ficar sem admin (ver Pendências).
+- **Validação (decisão fechada — hard reject no servidor):** desativar o **último admin** da empresa → `rejeitado` (hard). Admin **não** pode desativar a própria membership de forma a deixar a empresa sem admin. A UI desabilita a ação com o motivo. Invariante: **empresa nunca sem admin**.
 
 ---
 
@@ -63,15 +66,16 @@
 - **Telas:** 03-inicio, 14-conta.
 
 ### `access/members` · GET /v1/access/members · admin · 🔁
-- **Parâmetros:** `busca` (nome | telefone), `papel?`, `status?` (`ativo` | `inativo` | `convite_pendente`), paginação.
+- **Parâmetros:** `busca` (nome | telefone), `papel?`, `status?` (`ativo` | `inativo` | `convite_pendente`), `cursor?`, `limit?` (cursor keyset — envelope `{ items[], next_cursor }`, convenção 6).
 - **DTO item** (discriminado por `tipo`): { `tipo`: `'membership'` | `'convite'`, `membership_id?`, `convite_id?`, `user_id?` (null se convite), `nome`, `telefone`, `papeis[]`, `status` }.
-- **Agregado:** `total_ativos` (separado do total da página — a web conta **só ativos**).
+- **Agregado:** `total_ativos` (**contador de UI à parte**, não metadado de paginação — a web conta **só ativos**; o envelope de lista **não** traz total de resultados).
+- **Ordenação (decisão fechada):** **convites pendentes no topo** (mais recentes primeiro) → **memberships ativas por nome A–Z** → **inativas por nome A–Z**.
 - **Telas:** 18-usuarios (lista + contador + badges). Convites entram na **mesma lista** dos membros, distinguidos pelo discriminador `tipo`.
 
 ### `access/member` · GET /v1/access/member · admin · 🌐
-- **DTO:** { `membership_id`, `user_id?`, `nome`, `telefone`, `papeis[]`, `status`, `convite_pendente?` { `convite_id`, `enviado_em`, `expira_em` } }.
+- **DTO** (`MembroDetalhe ⊃ MembroResumo`): { `membership_id`, `user_id?`, `nome`, `telefone`, `papeis[]`, `status`, `convite_pendente?` { `convite_id`, `enviado_em`, `expira_em` } }.
 - **Telas:** 20-usuario-detalhe.
-- **Nota:** pode ser `MembroResumo ⊂ MembroDetalhe`, reutilizando `access/members` (ver Pendências).
+- **Decisão (fechada):** **endpoint próprio dedicado** retornando o detalhe rico (`MembroDetalhe ⊃ MembroResumo`), incluindo o bloco `convite_pendente`. A lista (`access/members`) traz **só o resumo** (`MembroResumo`).
 
 ### `access/invite-by-token` · GET /v1/access/invite-by-token · token de convite (deep-link) · 🌐
 - **Parâmetros:** token do convite (vem no deep-link).
@@ -89,9 +93,9 @@
 
 ## Pendências / a grilar
 
-- **Duplicado de convite/telefone:** em `access/create-invite`, rejeitar duplicado vs. redirecionar para `access/resend-invite`.
-- **Aceite automático vs explícito:** `access/accept-invite` implícito no `auth/confirm-otp` do 1º login vs. confirmação explícita na tela 16 — escolher (ou suportar ambos).
-- **Revogar convite:** confirmar se existe ação na UI (`access/revoke-invite`).
-- **Proteção "não remover o próprio admin":** invariante "empresa nunca sem admin" em `access/set-roles` e `access/set-membership-status` — onde validar (soft × hard).
-- **Paginação de `access/members`:** cursor vs. offset; ordenação padrão.
-- **Detalhe separado vs. reuso:** endpoint `access/member` próprio × `MembroResumo ⊂ MembroDetalhe` reaproveitando `access/members`.
+- ✅ **Duplicado de convite/telefone:** resolvido — `access/create-invite` faz **hard reject guiado** (membership ativo → "já é membro"; convite pendente → "já convidado" + reenviar). Sem duplicata silenciosa.
+- ✅ **Aceite automático vs explícito:** resolvido — `access/accept-invite` suporta **ambos** os caminhos, idempotentes (automático no `auth/confirm-otp` do 1º login + explícito na tela 16), convergindo para o mesmo resultado.
+- ✅ **Revogar convite:** resolvido — **sem ação de revogar na UI** por ora (convite pendente apenas expira); `access/revoke-invite` permanece como API/futuro.
+- ✅ **Proteção "não remover o próprio admin":** resolvido — invariante "empresa nunca sem admin" por **hard reject no servidor** em `access/set-roles` e `access/set-membership-status`; UI desabilita a ação com o motivo.
+- ✅ **Ordenação padrão de `access/members`:** resolvido — convites pendentes no topo (mais recentes primeiro) → ativas por nome A–Z → inativas por nome A–Z.
+- ✅ **Detalhe separado vs. reuso:** resolvido — **endpoint `access/member` próprio dedicado** (`MembroDetalhe ⊃ MembroResumo`); a lista traz só o resumo.

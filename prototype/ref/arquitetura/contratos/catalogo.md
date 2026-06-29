@@ -8,7 +8,7 @@
 
 ## Modelo — versionamento de composição (#26)
 
-Produtor pertence a **1 localidade**; localidade tem **1..N** produtores. A **versão da localidade** guarda os **IDs dos membros** (sua composição). Comandos são **separados por efeito**: **COMPOR** (add/remover membro) gera **NOVA VERSÃO** da localidade; **DESCREVER** (nome/telefone/coordenadas/endereço) **NÃO versiona** (só auditoria). **Decisão fechada:** o flag `ativo` do produtor **TAMBÉM versiona** — des/ativar entra/sai da composição efetiva → nova versão. Mover produtor = remover de A (nova versão A) + adicionar em B (nova versão B). A **UI nunca expõe "versão"** — só o efeito ("entra automaticamente nas rotas da localidade"; toast "vinculado / removido / salvo"). **F12:** só produtores **ATIVOS** entram automaticamente nas rotas da localidade.
+Produtor pertence a **EXATAMENTE 1 localidade**; localidade tem **1..N** produtores. A **versão da localidade** guarda os **IDs dos membros** (sua composição). A composição é versionada **apenas** por: `catalog/create-producer` (cria o produtor + compõe a localidade-destino → nova versão), `catalog/move-producer` (A→B, versiona A e B) e `catalog/set-producer-active` (entra/sai da composição efetiva → nova versão). **Não existe comando de composição avulso:** como todo produtor sempre tem 1 localidade, **não existe "só adicionar" (=move) nem "só remover" (=órfão)** — produtor órfão é **impossível por construção**. **DESCREVER** (nome/telefone/coordenadas/endereço) **NÃO versiona** (só auditoria). **Decisão fechada:** o flag `ativo` do produtor **TAMBÉM versiona** — des/ativar entra/sai da composição efetiva → nova versão. Mover produtor = remover de A (nova versão A) + adicionar em B (nova versão B). A **UI nunca expõe "versão"** — só o efeito ("entra automaticamente nas rotas da localidade"; toast "vinculado / removido / salvo"). **F12:** só produtores **ATIVOS** entram automaticamente nas rotas da localidade.
 
 ---
 
@@ -45,10 +45,10 @@ Produtor pertence a **1 localidade**; localidade tem **1..N** produtores. A **ve
 - **Efeito:** atualiza atributos descritivos. **Só auditoria** — não toca a composição. **Coordenadas nunca são exibidas** (UI só mostra o estado "Localização definida no mapa").
 - **Validação:** se `nome` enviado, não pode ser vazio.
 
-### `catalog/compose-locality` · POST /v1/catalog/compose-locality · papel-de-ação: admin · 🌐 — **VERSIONA**
-- **Payload:** `{ id, localidade_id, produtor_id, operacao: adicionar | remover }`.
-- **Efeito:** vincula/desvincula membro → **nova versão** da localidade.
-- **Validação / ⚠:** como produtor pertence a **1 localidade** (Q4), `adicionar` a B equivale a **mover** (remover de A) — **preferir reusar `catalog/move-producer`**. `remover` **não pode deixar o produtor órfão** (regra a grilar — ver Pendências).
+### `catalog/set-locality-active` · POST /v1/catalog/set-locality-active · papel-de-ação: admin · 🌐 — **VERSIONA?** não (estado da localidade)
+- **Payload:** `{ id, localidade_id, ativo: bool }`.
+- **Efeito:** **soft delete/restore** da localidade (espelha o `ativo` do produtor). `ativo=false` arquiva; `ativo=true` restaura.
+- **Validação (hard reject):** arquivar (`ativo=false`) é **bloqueado** se a localidade ainda tem **produtores ativos** OU é **referenciada por rotas** (precisa estar vazia/sem uso para arquivar) → `rejeitado(motivo)`.
 
 ---
 
@@ -57,9 +57,10 @@ Produtor pertence a **1 localidade**; localidade tem **1..N** produtores. A **ve
 > Projeções de leitura admin (online). Várias servem múltiplos componentes/telas (marcado).
 
 ### `catalog/producers` · GET /v1/catalog/producers · papel-de-ação: admin · 🔁
-- **Parâmetros:** `busca` (casa **nome OU localidade** no mesmo parâmetro), `localidade_id?`, `ativo?`, `nao_vinculado?` (para picker).
+- **Parâmetros:** `busca` (casa **nome OU localidade** no mesmo parâmetro), `localidade_id?`, `ativo?`, `nao_vinculado?` (para picker), `cursor?`, `limit?` (cursor keyset — envelope `{ items[], next_cursor }`, convenção 6).
 - **DTO item:** `{ produtor_id, nome, localidade { id, nome }, ativo }`.
-- **Agregado:** `total_ativos`.
+- **Agregado:** `total_ativos` (**contador de UI à parte**, não metadado de paginação).
+- **Nota (decisão fechada):** a **tela 21** expõe **busca (nome|localidade) + filtro por localidade + filtro ativo/inativo** — exatamente os params `busca`, `localidade_id` e `ativo` já declarados.
 - **Telas:** 21 (lista + contador); 23 (picker de vínculo); 27 (picker de avulsa).
 
 ### `catalog/producer` · GET /v1/catalog/producer · papel-de-ação: admin
@@ -67,9 +68,8 @@ Produtor pertence a **1 localidade**; localidade tem **1..N** produtores. A **ve
 - **Telas:** 22 (edição).
 
 ### `catalog/localities` · GET /v1/catalog/localities · papel-de-ação: admin · 🔁
-- **Parâmetros:** `incluir_contagem?`.
+- **Parâmetros:** `incluir_contagem?`, `cursor?`, `limit?` (cursor keyset — envelope `{ items[], next_cursor }`, convenção 6).
 - **DTO item:** `{ localidade_id, nome, qtd_produtores? (quando incluir_contagem) }`.
-- **Agregado:** `total`.
 - **Telas:** 22 (select enxuto, sem contagem); 23 (com contagem).
 
 ### `catalog/locality` · GET /v1/catalog/locality · papel-de-ação: admin
@@ -81,7 +81,7 @@ Produtor pertence a **1 localidade**; localidade tem **1..N** produtores. A **ve
 ## Validações canônicas
 - **`nome` obrigatório** — produtor e localidade.
 - **`localidade_id` obrigatório** no `catalog/create-producer` — sem produtor órfão.
-- **Soft delete** — sem exclusão; **desativar** (`catalog/set-producer-active`) é a alternativa.
+- **Soft delete** — sem exclusão; **desativar** é a alternativa. Produtor: `catalog/set-producer-active`. Localidade: `catalog/set-locality-active` (arquivar só se vazia/sem uso — bloqueado com produtores ativos ou rotas que a referenciam).
 - "Rotas que usam uma localidade" **não existe** nestas telas — não inventar.
 
 ---
@@ -96,12 +96,12 @@ Produtor pertence a **1 localidade**; localidade tem **1..N** produtores. A **ve
 | `catalog/set-producer-active` | ✅ | Toggle entra/sai da composição efetiva |
 | `catalog/create-locality` | gênese (v1) | Cria localidade (composição vazia) |
 | `catalog/describe-locality` | ❌ | Atualiza nome/endereço/coordenadas (só auditoria) |
-| `catalog/compose-locality` | ✅ | Adiciona/remove membro da localidade |
+| `catalog/set-locality-active` | ❌ | Soft delete/restore da localidade (bloqueado se tem produtores ativos ou rotas) |
 
 ---
 
 ## Pendências / a grilar
-- **Desvincular sem deixar órfão:** `catalog/compose-locality` com `operacao: remover` — como tratar o produtor que ficaria sem localidade? (bloquear? exigir destino → vira `catalog/move-producer`?).
-- **`catalog/compose-locality` vs `catalog/move-producer`:** dado que produtor pertence a 1 localidade (Q4), `adicionar` é semanticamente um *move*. Manter os dois comandos ou colapsar `catalog/compose-locality`/`adicionar` em `catalog/move-producer`?
-- **Soft delete de localidade:** existe UI para desativar/arquivar localidade? (hoje só produtor tem `ativo`).
-- **Filtros da lista:** confirmar superfície de `localidade_id` e `ativo` em `listarProdutores` (UI da tela 21 expõe ambos?).
+- **Desvincular sem deixar órfão:** ✅ resolvido — `catalog/compose-locality` foi removido. Como produtor pertence a EXATAMENTE 1 localidade, órfão é impossível por construção; não há comando de "só remover".
+- **`catalog/compose-locality` vs `catalog/move-producer`:** ✅ resolvido — `catalog/compose-locality` removido (redundante). `adicionar` a outra localidade já é o `catalog/move-producer`.
+- **Soft delete de localidade:** ✅ resolvido — adicionado `catalog/set-locality-active` (arquiva/restaura; arquivar bloqueado se há produtores ativos ou rotas que a referenciam).
+- **Filtros da lista:** ✅ resolvido — tela 21 expõe busca (nome|localidade) + filtro por localidade (`localidade_id`) + filtro ativo/inativo (`ativo`).

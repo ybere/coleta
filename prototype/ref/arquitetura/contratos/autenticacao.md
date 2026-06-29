@@ -18,30 +18,37 @@ Login por **OTP por telefone, sem senha** → emite uma **sessão longa deslizan
 
 ### `auth/request-otp` · POST /v1/auth/request-otp · público (pré-token) · online
 - **Payload:** `id`, `telefone` { `ddi`, `numero` }, `canal_preferido?` (`sms` | `whatsapp`).
-- **Efeito:** dispara o código OTP via **Mensageria** (ver [`mensageria.md`](./mensageria.md)). **Reenvio = mesmo comando** (não há verbo separado); o **rate-limit / anti-abuso é do servidor** ⚠.
-- **Comprimento do código:** app usa **4 dígitos**, web usa **6 dígitos** ⚠ (a reconciliar — ver Pendências).
+- **Efeito:** dispara o código OTP via **Mensageria** (ver [`mensageria.md`](./mensageria.md)). **Reenvio = mesmo comando** (não há verbo separado).
+- **Rate-limit / anti-abuso (decidido — baseline):** cooldown **60s** entre reenvios; máx **5 envios/telefone/hora**; código expira em **10 min**; máx **5 tentativas** de verificação por código (depois invalida → exige novo); limites **por telefone E por IP**. Estouro → `rejeitado(motivo)`.
+- **Comprimento do código:** **6 dígitos** no app e na web (decidido — unificado; ~1M combinações, padrão de mercado).
 
 ### `auth/confirm-otp` · POST /v1/auth/confirm-otp · público (pré-token) · online
 - **Payload:** `id`, `telefone` { `ddi`, `numero` }, `codigo`.
 - **Efeito:** valida o código → emite uma **sessão longa** (entidade `sessions`). Se o telefone tiver **convite pendente**, dispara a conversão **convite → membership** (ver [`acesso-convites.md`](./acesso-convites.md)).
+- **Retorno:** `{ session, companies[] }` — a sessão e as empresas do usuário. **Nunca emite access token aqui** (decidido — fluxo uniforme); o cliente sempre chama `auth/issue-access-token` em seguida, mesmo com **uma só** empresa (`companies[]` pode ter 0, 1 ou N).
 - **Validação (hard):** código inválido/expirado → `rejeitado` (este é um fluxo síncrono online, não soft).
 
 ### `auth/issue-access-token` · POST /v1/auth/issue-access-token · papel-de-ação: sessão · online
 - **Payload:** `id`, `empresa_id`.
 - **Efeito:** usa a **sessão** corrente (sem novo OTP) → retorna um **access token curto** escopado à empresa, com seus `roles[]`. Usado ao **escolher empresa** (tela 14) e **após aceitar convite**. Trocar de empresa = novo `auth/issue-access-token`, mesma sessão.
-- **Atalho:** se o usuário tem **uma única membership**, a emissão pode ser **implícita no `auth/confirm-otp`** ⚠ (a decidir — ver Pendências).
+- **Sempre explícito (decidido):** mesmo com **uma única membership**, o cliente chama este endpoint após o `auth/confirm-otp` — sem emissão implícita. Fluxo uniforme, um caminho só.
 
 ### `auth/end-session` · POST /v1/auth/end-session · papel-de-ação: sessão · online
-- **Payload:** `id`, `session_id?`.
-- **Efeito:** encerra a sessão (entidade `sessions`) → revoga os access tokens dela. ⚠ não distingue hoje **"este dispositivo"** de **"todas as sessões"** (granularidade em aberto — ver Pendências).
+- **Payload:** `id`, `session_id?` (default = **sessão atual**), `escopo?` (`atual` | `todas`, default `atual`).
+- **Efeito (decidido — granularidade flexível):** `atual` encerra a sessão alvo (a corrente por default, ou a do `session_id` — permite revogar um **dispositivo específico** da lista `auth/sessions`); `todas` encerra **todas** as sessões do usuário (logout global / pânico). Encerrar revoga os access tokens da(s) sessão(ões) afetada(s).
 
 ### `auth/update-profile` · POST /v1/auth/update-profile · papel-de-ação: usuário · online (enfileirável)
 - **Payload:** `id`, `nome`, `idioma` (`pt-BR` | `es`), `foto_media_id?` 📤 (ver [`midia.md`](./midia.md)).
 - **Efeito:** atualiza o perfil do usuário (telas 14/15). **Não altera o telefone** — telefone é credencial (ver abaixo).
 
-### `auth/request-phone-change` · POST /v1/auth/request-phone-change · ⚠ (inferido) · papel-de-ação: usuário · online
-- **Modelo:** o telefone **é a credencial** de login; trocá-lo exige um **sub-fluxo OTP do novo número** (`auth/request-otp` + `auth/confirm-otp` apontando o novo telefone) **antes** de efetivar a troca.
-- **Status:** documentado como **pendência a grilar** — payload e passos finais ainda não fechados (ver Pendências).
+### `auth/request-phone-change` · POST /v1/auth/request-phone-change · papel-de-ação: usuário (sessão ativa) · online
+- **Payload:** `id`, `novo_telefone` { `ddi`, `numero` }.
+- **Efeito:** envia um **OTP ao NOVO número** (via Mensageria — ver [`mensageria.md`](./mensageria.md)), **reusando a infra e o rate-limit de OTP** (cooldown 60s, máx 5/hora, expira 10 min, máx 5 tentativas — ver `auth/request-otp`). Exige **sessão ativa** (é o usuário logado trocando a própria credencial).
+
+### `auth/confirm-phone-change` · POST /v1/auth/confirm-phone-change · papel-de-ação: usuário (sessão ativa) · online
+- **Payload:** `id`, `novo_telefone` { `ddi`, `numero` }, `codigo`.
+- **Efeito:** valida o código → **troca o `telefone` do User**. O telefone é só credencial; **identidade é o UUID do User**, então **sessões e memberships permanecem**.
+- **Validação (hard):** código inválido/expirado → `rejeitado`; **novo número já pertencente a outro User → `rejeitado`** (telefone é único global por User). ⚠ se o novo número tinha convite pendente, definir tratamento (a grilar).
 
 ---
 
@@ -70,9 +77,9 @@ No máximo, no futuro, viram **telemetria opcional** (sujeita a consentimento �
 
 ## Pendências / a grilar
 
-- **Comprimento do OTP:** app (4 dígitos) × web (6 dígitos) ⚠ — reconciliar para um único comprimento.
-- **Emissão implícita de access token** quando o usuário tem **uma só membership** (no `auth/confirm-otp`) × sempre exigir `auth/issue-access-token`.
-- **Sub-fluxo de troca de telefone** (`auth/request-phone-change`): payload e passos de efetivação.
-- **Granularidade de `auth/end-session`:** "este dispositivo" × "todas as sessões".
-- **Rate-limit / anti-abuso de OTP:** política de reenvio, janelas e bloqueio no servidor.
-- **Perfil/usuário como domínio próprio:** `auth/update-profile`, `auth/profile`, `auth/request-phone-change` poderiam virar um domínio `users`/`profile`; mantidos sob `auth` (Auth & Identidade) por ora — decidir.
+- ✅ **Comprimento do OTP (resolvido):** **6 dígitos** no app e na web.
+- ✅ **Emissão de access token (resolvido):** **sempre explícita** via `auth/issue-access-token`, mesmo com uma só membership (`auth/confirm-otp` retorna `{ session, companies[] }`).
+- ✅ **Sub-fluxo de troca de telefone (resolvido):** dois passos dedicados — `auth/request-phone-change` (OTP ao novo número) + `auth/confirm-phone-change` (código → troca). Novo número não pode pertencer a outro User.
+- ✅ **Granularidade de `auth/end-session` (resolvido):** `session_id?` (default atual) + `escopo: atual | todas` — cobre este dispositivo, dispositivo específico e logout global.
+- ✅ **Rate-limit / anti-abuso de OTP (resolvido):** cooldown 60s; máx 5 envios/telefone/hora; expira 10 min; máx 5 tentativas/código; escopo telefone + IP.
+- ✅ **Perfil sob `auth` (resolvido):** perfil/identidade permanecem em `auth` (Auth & Identidade); não se cria domínio `users`/`profile`.

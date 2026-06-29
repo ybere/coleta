@@ -24,7 +24,7 @@ Itens **persistidos** com estado de leitura (lido/não-lido) **por destinatário
 
 ### `notifications/mark-read` · POST /v1/notifications/mark-read · papel-de-ação: destinatário (ambos papéis) · online/📴
 - **Payload:** `id`, `notificacao_id`.
-- **Efeito:** marca a notificação do destinatário como **lida**. Disparado ao **tocar/abrir** o item no feed.
+- **Efeito:** marca a notificação do destinatário como **lida**. Disparado **automaticamente** ao **tocar/abrir** o item (ao navegar para o destino/deep-link); não há ação manual de "marcar como lido" por item. O `mark-all-read` permanece como ação **explícita**.
 - **Idempotência:** o próprio `id` (= `id` do write); reaplicar sobre item já lido = no-op (`duplicado`). Marcar uma `notificacao_id` de outro destinatário = `rejeitado`.
 
 ### `notifications/mark-all-read` · POST /v1/notifications/mark-all-read · papel-de-ação: destinatário (ambos papéis) · online/📴
@@ -40,7 +40,7 @@ Itens **persistidos** com estado de leitura (lido/não-lido) **por destinatário
 
 ### `notifications/feed` · GET /v1/notifications/feed · destinatário · 🔁
 - **Telas:** 17-avisos (lista principal); o **badge** deriva daqui.
-- **Parâmetros:** paginação ⚠ (cursor/limite — ver Pendências); **agrupamento por dia** derivado de `criado_em` (calculado na consulta/cliente).
+- **Parâmetros:** `cursor?`, `limit?` (cursor keyset — envelope `{ items[], next_cursor }`, convenção 6); **agrupamento por dia** derivado de `criado_em` (calculado na consulta/cliente).
 - **DTO (por item):**
   ```
   {
@@ -67,6 +67,18 @@ Itens **persistidos** com estado de leitura (lido/não-lido) **por destinatário
 
 As notificações são **geradas por eventos de outros domínios**; as **telas de origem** (26-conflitos, 27-avulsa, 18-usuarios, 11-historico) é onde a **resolução** acontece. Este domínio **só materializa** itens por destinatário com estado de leitura — não detém estado de negócio. **Push nativo** (APNs/FCM, via Mensageria) leva ao **mesmo destino** por deep-link; **não** substitui a lista do feed.
 
+### Fan-out por categoria (mapa fechado)
+
+Cada evento de origem materializa **um item por destinatário** segundo o mapa abaixo (papéis/usuários na company):
+
+| Evento de origem | Categoria | Destinatários |
+| --- | --- | --- |
+| Conflito detectado | `conflito` | **admins** da company |
+| Avulsa pendente | `avulsa` | **admins** da company |
+| Convite aceito | `convite_aceito` | **admins** da company |
+| Rota reaberta | `rota_reaberta` | **motorista** da rota |
+| Coleta enviada | `coleta_enviada` | **admins** da company |
+
 ---
 
 ## Estado vazio / erro
@@ -76,8 +88,8 @@ A tela real (17-avisos) precisa de **estado vazio** ("nenhum aviso") e de tratam
 ---
 
 ## Pendências / a grilar
-- **Paginação/limite do feed** ⚠: formato do cursor, tamanho de página, janela de retenção (itens antigos somem do feed?).
-- **Marcar-lido automático ao abrir** vs **explícito**: tocar o item já dispara `notifications/mark-read`, ou só ao navegar para o destino? Comportamento por categoria?
-- **Filtros por categoria** no feed (conflito/avulsa/etc.) — incluir como parâmetro?
-- **Fan-out:** quando exatamente **cada evento de origem** gera notificação e **para quais destinatários** (papéis/usuários na company). Mapear por categoria: conflito, avulsa pendente, convite aceito, rota reaberta, coleta enviada.
-- **Entrega/push:** modelagem do `entregue` por canal quando a Mensageria assumir push (sem retrabalho no estado de leitura).
+- **Retenção do feed** ✅ resolvido: **sem janela de expurgo fixa por ora**. A tabela é **particionada por data (mensal)** pelo `criado_em`, o que **habilita delete/expurgo depois** (drop de partição) sem decidir o prazo agora. (paginação já resolvida — cursor keyset, convenção 6).
+- **Marcar-lido automático ao abrir × explícito** ✅ resolvido: **automático ao abrir/navegar** — tocar o item dispara `notifications/mark-read` automaticamente ao navegar para o destino; `mark-all-read` permanece como ação explícita.
+- **Filtros por categoria** no feed ✅ resolvido: **sem filtro agora** — feed único agrupado por dia, categoria visível só por ícone; filtro por categoria fica como futuro.
+- **Fan-out** ✅ resolvido: mapa fechado por categoria definido em "Fan-out por categoria (mapa fechado)" na seção "Nota — origem dos itens".
+- **Entrega/push:** ⚠ ver [`mensageria.md`](./mensageria.md) (modelagem de entrega/push).

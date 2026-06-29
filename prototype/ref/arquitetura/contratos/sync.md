@@ -11,7 +11,7 @@
 > **REST × lote:** o lote `POST /v1/sync/push` carrega comandos cujo corpo é **idêntico** ao do endpoint REST por ação equivalente (`POST /v1/<domain>/<action>`); sync é só **batching offline** sobre o **mesmo** contrato de comando. O **admin online** usa os endpoints REST por ação diretamente; o **motorista offline** usa o lote.
 
 - A **outbox** = log **append-only ordenado** de comandos tipados (ex.: `collection/record-liters`, `collection/finalize`). Cada comando carrega: `id` (UUIDv7 do cliente = **identidade + idempotência**), `type` (= `<domain>/<action>`, ex.: `"collection/record-liters"`), `payload`, `occurred_at` (relógio do cliente), `aggregate_id` (**ordem causal por agregado**). Ator/empresa **não** viajam no payload — resolvidos no servidor pelo token.
-- Push envia o **lote em ordem**; o servidor **dedup pelo `id`** e responde **resultado por comando**: `aceito` | `aceito-com-sinalização` | `duplicado` | `rejeitado(motivo)`. Com isso o app **poda a outbox com precisão** (remove só o que foi confirmado). **Rejeitados ficam visíveis** (não somem).
+- Push envia o **lote em ordem**; o servidor **dedup pelo `id`** e responde **resultado por comando**: `aceito` | `aceito-com-sinalização` | `duplicado` | `rejeitado(motivo)`. **Decisão — aborta o lote no primeiro rejeitado:** ao **primeiro comando rejeitado**, o servidor **aborta o restante do lote** — os comandos seguintes **não são processados** (sem política de corte por agregado). O app **poda a outbox com precisão** (remove só o que foi confirmado), mantém o **rejeitado visível com motivo** e os **não-processados na outbox** para reenvio após correção. **Rejeitados ficam visíveis** (não somem).
 
 **DTO de request**
 
@@ -85,23 +85,23 @@ Bundle agrupado por tipo de recurso:
 ```
 
 - `tipo` é o rótulo amigável agrupando comandos por categoria (ex.: `"coletas de leite"`, `"controle de qualidade"`, `"trajeto da rota"`).
-- ⚠ O **protótipo não modela erro por item** — em produção incluir `item_status=erro` + **retry visível** por item.
+- **Decisão — erro/retry por item:** o `OutboxStatusDTO` modela `item_status=erro` e a tela 12 oferece **retry visível por item**; **rejeitados ficam visíveis com motivo**.
 
-**`MediaLaneStatusDTO`** ⚠
+**`MediaLaneStatusDTO`**
 
 ```
 { uploads[]{ media_id, progresso, estado: pendente|enviando|disponivel|falha } }
 ```
 
-- ⚠ **Lacuna no protótipo:** a lane de mídia não tem status dedicado na UI. **Recomendado expor** (o usuário precisa ver fotos/áudios/vídeos pendentes).
+- **Decisão — expor:** o `MediaLaneStatusDTO` é exibido na tela 12 (uploads `pendente|enviando|disponivel|falha`), para o usuário ver fotos/áudios/vídeos pendentes.
 
 **`LastSyncDTO`**
 
 ```
-{ last_sync_at }
+{ last_sync_at, last_pull_at, last_pull_cursor }
 ```
 
-- ⚠ Hoje só há `last_sync_at` **agregado** (não distingue push de pull). Incluir `last_pull_cursor` / `last_pull_at` para dar **visibilidade de leitura** (o que já foi puxado), separada do push.
+- **Decisão — expor cursor de pull:** além de `last_sync_at` (escrita/push), o DTO carrega `last_pull_at` e `last_pull_cursor` para dar **visibilidade de leitura/pull** (o que já foi puxado), separada do push.
 
 ---
 
@@ -118,8 +118,8 @@ Bundle agrupado por tipo de recurso:
 
 ## Pendências / a grilar ⚠
 
-- **Erro/retry por item na UI:** o protótipo não modela `item_status=erro`; falta retry visível por item da outbox.
-- **Status dedicado da lane de mídia:** expor `MediaLaneStatusDTO` na tela 12 (uploads pendentes/falhos).
-- **Exposição do cursor de pull:** separar `last_pull_at`/`last_pull_cursor` de `last_sync_at` para visibilidade de leitura.
-- **Tamanho de lote / paginação do pull:** limite do lote de push e paginação do delta do pull (cursor parcial) ainda indefinidos.
-- **Conflito de ordenação no lote:** comportamento quando um comando é **rejeitado no meio do lote** — os subsequentes do mesmo `aggregate_id` ainda fazem sentido? Política de corte/continuação por agregado a definir.
+- **Erro/retry por item na UI:** ✅ resolvido — o `OutboxStatusDTO` modela `item_status=erro` e a tela 12 oferece retry visível por item; rejeitados ficam visíveis com motivo.
+- **Status dedicado da lane de mídia:** ✅ resolvido — expor `MediaLaneStatusDTO` na tela 12 (uploads pendente/enviando/disponivel/falha).
+- **Exposição do cursor de pull:** ✅ resolvido — o `LastSyncDTO` separa `last_pull_at`/`last_pull_cursor` de `last_sync_at` para visibilidade de leitura/pull.
+- **Tamanho de lote / paginação do pull:** ✅ resolvido — dimensões definidas (teto de itens por lote no push; delta do pull paginado por cursor parcial via `proximo_cursor`); **números a calibrar** na implementação.
+- **Conflito de ordenação no lote:** ✅ resolvido — **aborta o lote no primeiro rejeitado** (os subsequentes não são processados); sem política de corte por agregado. Não-processados ficam na outbox para reenvio após correção.

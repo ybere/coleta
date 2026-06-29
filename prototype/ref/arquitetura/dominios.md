@@ -186,20 +186,20 @@ Os contratos de todos os domínios foram extraídos das **31 telas** e escritos 
 
 > **Decisão de superfície (pós-primeira-passada):** a API é **RESTful** — cada caso de uso é um endpoint `/v1/<domain>/<action>` (comandos `POST`, consultas `GET`), nomes em **inglês kebab-case**. Substituiu o desenho inicial de `POST /commands` único. O offline do motorista mantém `POST /v1/sync/push` (lote) + `GET /v1/sync/pull?cursor=` carregando os **mesmos** comandos REST (sync = batching, não command-bus à parte). Mapa de domínios: coleta→collection, rotas→routes, catalogo→catalog, qualidade→quality, rastreamento→tracking, autenticacao→auth, acesso→access, notificacoes→notifications, midia→media, mensageria→messaging, painel→dashboard. Cobertos: **Coleta, Rotas, Catálogo, Qualidade, Rastreamento, Autenticação, Acesso/Convites, Notificações, Mídia, Mensageria**, mais **Composições de leitura** (Painel, Detalhe da rota, Histórico, contadores) e **Sync (transporte)**. Super admin/Plataforma seguem adiados.
 
-### Agenda da próxima sessão de grill (⚠ pendências por domínio)
-Cada contrato traz sua seção "Pendências / a grilar". Resumo do que ficou em aberto:
-- **Auth:** comprimento OTP 4 vs 6; token implícito quando 1 membership; sub-fluxo de troca de telefone; granularidade de encerrar sessão; rate-limit de OTP; **perfil/usuário como domínio próprio** (`users`/`profile`) × manter sob `auth`.
-- **Acesso/Convites:** duplicado de convite/telefone; aceite automático (no OTP) vs explícito; revogar convite tem UI?; proteção "não remover o próprio admin"; paginação de membros.
-- **Catálogo:** desvincular sem deixar produtor órfão; `comporLocalidade` vs `moverProdutor`; soft delete de localidade tem UI?; filtros da lista.
-- **Rotas:** UI de `bloquear_finalizar` e de `motorista_substituto_id`; slug × id opaco em URLs; conjunto-alvo × add/remove.
-- **Qualidade:** evidência obrigatória é hard local?; reentrada/edição de submissão; quem calcula a pendência do gate.
-- **Coleta:** bulk "atribuir 0 a todos" (N eventos vs lote — preferência: N eventos); formato de `geo`/`snapshot`.
-- **Rastreamento:** cadência/retenção do batch; consentimento como telemetria de servidor; tempo-real futuro.
-- **Notificações:** paginação do feed; marcar-lido automático × explícito; fan-out (quais destinatários por evento).
-- **Mídia:** remover vídeo em uso (bloquear × cascata); `rotas_que_usam` eager × lazy; expiração da URL pré-assinada.
-- **Mensageria:** templates; retry/backoff e fallback de canal; webhook de status do provider.
-- **Sync/Composições:** erro/retry por item na UI; status da lane de mídia; cursor de pull; tempo-real × polling do painel; total da run (todos × exibidos).
-- **Geral:** paginação/filtros das consultas de admin (online).
+### Sessão de grill — decisões (✅ todas resolvidas)
+A 2ª sessão de grill fechou todas as pendências dos contratos. Cada contrato traz o detalhe na sua seção "Pendências / a grilar" (marcadas ✅). Resumo por domínio:
+- **Transversais:** paginação = **cursor keyset, sem `total`** no envelope (convenção 6); endereçamento = **UUIDv7 interno** em query/body e URL (sem slug/handle público).
+- **Auth:** OTP **6 dígitos**; access token **sempre explícito** (`confirm-otp` retorna `{ session, companies[] }`); troca de telefone em **dois passos** (`request-phone-change` + `confirm-phone-change`); `end-session` com `session_id?` + `escopo: atual|todas`; rate-limit OTP **baseline** (60s/5h/10min/5 tentativas, telefone+IP); perfil **fica sob `auth`**.
+- **Acesso/Convites:** convite duplicado = **hard reject guiado**; aceite = **automático (OTP) + explícito (tela 16)**; revogar convite = **sem UI** (só expira); **empresa nunca sem admin** = hard reject; lista ordena **pendentes→ativos A–Z→inativos**; detalhe = **endpoint próprio** (`access/member`).
+- **Catálogo:** `compose-locality` **removido** (redundante; órfão impossível); **adicionado** `set-locality-active` (arquivar só se vazia/sem uso); lista 21 = **busca + localidade + ativo**.
+- **Rotas:** tela 25 **expõe** `bloquear_finalizar` e `motorista_substituto_id`; `compose-localities` = **conjunto-alvo** (backend diffa); status de execução **fora** de `routes/list`.
+- **Qualidade:** evidência obrigatória = **hard local** (bloqueia save na tela 07); reentrada = **encadeia `substitui_id`**; gate = **cliente offline + servidor revalida**; DTO de `run-submissions` fixado.
+- **Coleta:** bulk-zero = **N eventos** `record-liters(0)`; snapshot = **nomes denormalizados**; `geo = { lat, lng, accuracy_m, captured_at }` (soft); filtros admin = **intervalo de data**.
+- **Rastreamento:** cadência/batch = **dimensões** (números na impl.); retenção = **12 meses configurável** (partição mensal); consentimento = **persistido no servidor**; painel = **polling MVP** (WS/SSE futuro).
+- **Notificações:** retenção = **partição mensal, delete depois**; marcar-lido = **automático ao abrir**; **sem filtro por categoria** agora; fan-out = **mapa fechado** por categoria.
+- **Mídia:** remover em uso = **bloquear com lista**; rotas-que-usam = **contador eager + lista lazy**; biblioteca = **vídeo+foto+áudio** (`upload-asset`); upload = **resumível + re-emitir ao expirar**; limites = defaults calibráveis.
+- **Mensageria:** retry = **backoff, mesmo canal** (sem fallback); **webhook autenticado** de status; `entregue` = **best-effort por canal**; templates = **enxuto** (OTP+convite); rate-limit = destinatário+company+canal.
+- **Sync/Composições:** **erro+retry por item**; **status da lane de mídia** exposto; **cursor de pull** exposto; lote rejeitado = **aborta o lote**; painel ordena **status→nome sem paginação**; total da run = **todos do roster**; `driver-history`/`pending-counts` **canônicos no domínio** (composições referenciam).
 
 ### Contratos detalhados do super admin
 Adiados por decisão (console à parte).

@@ -29,6 +29,7 @@ A **única** consulta da home da Central. Serve **simultaneamente**, do **mesmo 
 Tudo derivado do **MESMO recorte** garante coerência (o widget "Leite" bate com a soma da tabela). **Cruza domínios:** Coleta (litros, produtores, status de run, entrega) + Rastreamento (última posição) + Reconciliação (contadores de pendências).
 
 - **Parâmetros:** `data` (default = hoje), `rota?`, `motorista?`, `status?`, `incluir_posicao?: bool` (🌐 **web** — quando `true`, anexa `ultima_posicao` em cada item p/ o popup de mapa).
+- **Ordenação / paginação da tabela "Rotas hoje":** ordena por **status** (`andamento` primeiro; depois `finalizada`/`reaberta`) e, dentro de cada grupo, por **nome** (`rota_nome`). **Sem paginação** — o dia cabe sempre numa página (volume diário baixo). Se um dia crescer a ponto de não caber, migra para **cursor keyset** (convenção 6 do índice).
 - **DTO — item por rota** (referencia *Painel — Rotas hoje* de [`coleta.md`](./coleta.md) + *última posição* de [`rastreamento.md`](./rastreamento.md)):
   ```
   {
@@ -56,6 +57,7 @@ Tudo derivado do **MESMO recorte** garante coerência (o widget "Leite" bate com
     contagem_por_status{ total, andamento, finalizada, reaberta }
   }
   ```
+  - **Denominador estável (total da run):** `progresso.total` (DTO do item) e `resumo_produtores` contam **TODOS os produtores do roster** do snapshot — denominador fixo, não muda com filtro. Os filtros de exibição (`rota?`/`motorista?`) afetam **apenas a lista exibida**, nunca o denominador: o "X de Y" continua sempre sobre o roster real.
 - **Web-only / fora da query-mãe:**
   - o **popup de mapa multi-motorista** depende de `incluir_posicao` (🌐) — última posição é best-effort de Rastreamento;
   - o **percurso por rota** (`tracking/route-trail`) é **carregado sob demanda** ao abrir o detalhe de um motorista no mapa — **NÃO** faz parte desta query-mãe (granularidade e custo diferentes).
@@ -93,29 +95,8 @@ BFF que **compõe numa carga** o que a tela de detalhe da rota precisa para abri
 **Hero de agregados + lista diária numa única leitura.** Cruza **apenas Coleta**, mas é **leitura composta de uma tela** — por isso aparece aqui.
 
 - **Parâmetros:** `motorista?` (default = autor do token), `periodo?` (default = semana corrente).
-- **DTO:**
-  ```
-  {
-    resumo_semana {
-      total_litros,
-      rotas_count,
-      produtores_count,
-      sparkline: [ ... ]          // série diária p/ o mini-gráfico do hero
-    },
-    dias: [
-      {
-        rota_id, data, rota_nome,
-        produtores_count,
-        obs?,
-        total_litros,
-        status: "enviado" | "reaberta" | "conflito",
-        is_hoje: bool,
-        entrega_status?            // "entregue" | "pendente" | "nenhum"
-      }
-    ]
-  }
-  ```
-- **NOTA (onde isto mora):** logicamente esta projeção pertence a [`coleta.md`](./coleta.md) (*"Histórico do motorista"*); está listada aqui por ser **leitura composta de uma tela** (hero + lista de uma vez). **Evitar duplicar** — referenciar a projeção-fonte; ver ⚠ na seção final sobre onde fixá-la em definitivo.
+- **DTO canônico em [`coleta.md`](./coleta.md)** (*"Histórico do motorista"*) — **aqui só se referencia** (não duplicar DTO).
+- **Por que aparece aqui:** é **leitura composta de uma tela** (hero de agregados + lista diária numa única leitura). Cruza **apenas Coleta**, mas o motivo de figurar entre as composições é o **fan-in / leitura-de-tela** — a projeção em si vive no domínio.
 
 ---
 
@@ -124,10 +105,8 @@ BFF que **compõe numa carga** o que a tela de detalhe da rota precisa para abri
 **UMA query de contadores servindo 4 lugares.** No protótipo esses números estavam **hard-coded** e divergiam; centralizar evita números diferentes na mesma sessão.
 
 - **Parâmetros:** (nenhum além do contexto de token; opcional `data?` se o painel quiser pendências do dia).
-- **DTO:**
-  ```
-  { conflitos, avulsas, total }      // total = conflitos + avulsas
-  ```
+- **DTO canônico em [`coleta.md`](./coleta.md)** (*"Contar pendências"*) — **aqui só se referencia** (não duplicar DTO).
+- **Por que aparece aqui:** é **fan-in** — **UMA query de contadores servindo 4 lugares** (no protótipo esses números estavam **hard-coded** e divergiam; centralizar evita números diferentes na mesma sessão).
 - **Consumidores:**
   - abas de Reconciliação (telas **26** conflitos / **27** avulsas);
   - badge da sidebar (`.ni-badge`);
@@ -139,7 +118,7 @@ BFF que **compõe numa carga** o que a tela de detalhe da rota precisa para abri
 
 ## Pendências / a grilar ⚠
 
-- **Tempo-real vs polling do painel:** `dashboard/daily` é **pull periódico** (polling) ou recebe **push** quando há heartbeat/comando novo? Última posição é best-effort — definir cadência e se o popup de mapa abre um canal próprio.
-- **Ordenação / paginação do painel:** ordenar "Rotas hoje" por status? por atraso? por nome? Há paginação ou o dia cabe sempre numa página?
-- **Total da run:** o `progresso.total` e `resumo_produtores` contam **todos os produtores do roster** ou **só os exibidos/filtrados**? (impacta o widget quando há filtro `rota?`/`motorista?`).
-- **Onde fixar `collection/driver-history` e `collection/pending-counts`:** ficam nos contratos de **domínio** ([`coleta.md`](./coleta.md)) e aqui só se **referencia**, ou permanecem **aqui** como composições de tela? (ambas cruzam só Coleta, mas são leitura-de-tela). Decidir para não duplicar DTO.
+- **Tempo-real vs polling do painel:** ✅ resolvido — **polling no MVP** (`dashboard/daily` em pull periódico; última posição best-effort), tempo-real (WebSocket/SSE) como **fase futura**. Decisão tomada em Rastreamento; ver [`rastreamento.md`](./rastreamento.md).
+- **Ordenação / paginação do painel:** ✅ resolvido — ordena por **status** (`andamento` primeiro; depois `finalizada`/`reaberta`) e por **nome** dentro de cada grupo; **sem paginação** (o dia cabe numa página — volume diário baixo); se um dia crescer muito, cai no **cursor keyset** (convenção 6). Especificado na consulta `dashboard/daily`.
+- **Total da run:** ✅ resolvido — `progresso.total` e `resumo_produtores` contam **TODOS os produtores do roster** do snapshot (denominador estável); filtros `rota?`/`motorista?` afetam **só a lista exibida**, não o denominador ("X de Y" sempre sobre o roster real). Especificado no DTO de `dashboard/daily`.
+- **Onde fixar `collection/driver-history` e `collection/pending-counts`:** ✅ resolvido — **canônico no domínio** ([`coleta.md`](./coleta.md)); `composicoes.md` apenas **referencia** (sem duplicar DTO), mantendo aqui só o POR QUE (leitura-de-tela / fan-in).

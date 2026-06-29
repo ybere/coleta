@@ -2,7 +2,7 @@
 
 > Casos de uso (comandos de escrita) e consultas (leitura) do **modelo de rota**: o desenho estável (localidades, motorista, dia da semana, qualidade) do qual a Coleta tira um **snapshot congelado** ao iniciar. Comandos: `POST /v1/routes/<action>` (online) ou no lote do `POST /v1/sync/push` (offline); consultas: `GET /v1/routes/<action>` (online) ou pull unificado (motorista). Ver fundamentos em [`../dominios.md`](../dominios.md) e convenções em [`00-indice.md`](./00-indice.md).
 >
-> Convenções (decididas — ver "Regras transversais" e princípio 7 em `dominios.md`): `company` e papéis vêm do **token** (nunca do payload); **origem/autor carimbados** pelo servidor pelo papel-de-ação do comando; **identidade + idempotência por um único UUIDv7 do cliente** (o `id` da entidade/evento do write — sem `command_id` à parte); ids são **opacos** ao usuário (evitar em URLs — preferir contexto/slug).
+> Convenções (decididas — ver "Regras transversais" e princípio 7 em `dominios.md`): `company` e papéis vêm do **token** (nunca do payload); **origem/autor carimbados** pelo servidor pelo papel-de-ação do comando; **identidade + idempotência por um único UUIDv7 do cliente** (o `id` da entidade/evento do write — sem `command_id` à parte); ids são **opacos** ao usuário e ficam **fora do path** (vão em query/body; `rota_id` por query, ex.: `GET /v1/routes/model?route_id=…`) — endereçamento por **UUIDv7 interno**, sem slug (convenção 1 do índice).
 
 ---
 
@@ -34,7 +34,7 @@
 ### `routes/configure-quality` · POST /v1/routes/configure-quality · papel-de-ação: admin · **NÃO VERSIONA**
 - **Payload:** `id` (= `evento_id`), `rota_id`, `testes[]` { `tipo`, `ligado`, `evidencia`, `media_id?` 📤 }, `bloquear_finalizar`: `bool`.
 - **Efeito:** atualiza a config de qualidade do modelo **sem** versionar (só auditoria). É a fonte que dirige o formulário de qualidade por localidade (ver [`qualidade.md`](./qualidade.md)).
-- ⚠ Não há controle de UI documentado para `bloquear_finalizar` **nem** para `motorista_substituto_id` na **tela 25** — ambos existem na arquitetura, falta UI.
+- ✅ **UI na tela 25 (resolvido):** a tela **expõe ambos** os controles — um **toggle "bloquear finalização sem qualidade"** (`bloquear_finalizar`, deste comando) e um **campo "motorista substituto"** (`motorista_substituto_id`, em `routes/describe`).
 
 > **Nota de agrupamento (tela 25):** a tela tem um único botão **"Salvar rota"**, mas o front **diffa** o estado do editor e dispara só `routes/describe` / `routes/compose-localities` / `routes/configure-quality` conforme o **efeito** de cada mudança — preservando a auditoria correta (versiona × não versiona). Não existe um comando "salvar tudo".
 >
@@ -55,6 +55,7 @@
 ### `routes/editor` · GET /v1/routes/editor · papel-de-ação: admin · (tela 25)
 - **DTO:** `{ nome, dia_semana, opcoes_dia[], motorista_id, motoristas_disponiveis[] { id, nome }, motorista_substituto_id?, localidades[] { id, nome, qtd_produtores, selecionada: bool }, qualidade { testes[] { tipo, ligado, evidencia, video? { media_id, titulo, duracao } }, bloquear_finalizar } }`.
 - **Efeito:** traz **tudo numa chamada** — popula o editor sem chamadas auxiliares.
+- **Nota:** `bloquear_finalizar` e `motorista_substituto_id` deste DTO alimentam, respectivamente, o **toggle "bloquear finalização sem qualidade"** e o **campo "motorista substituto"** da tela 25.
 
 ### `routes/model` · GET /v1/routes/model · papel-de-ação: admin · (tela 29 — cartão "Localidades / Exame")
 - **DTO:** `{ localidades[], motorista, qualidade { ativo, qtd_testes, testes[] } }`.
@@ -81,7 +82,7 @@
 
 ## Pendências / a grilar
 
-- ⚠ **UI de `bloquear_finalizar`** e de **`motorista_substituto_id`**: existem na arquitetura (payloads/DTOs), mas não há controle documentado na tela 25.
-- ⚠ **Slug × id opaco em URLs:** ids são opacos (princípio 1) — definir slug/contexto para rotas em URLs em vez de expor `rota_id`.
-- ⚠ **`routes/compose-localities` conjunto-alvo × operações add/remove:** o payload é conjunto-alvo (backend diffa); avaliar se algum fluxo precisa de operações add/remove explícitas.
-- ⚠ **Status de execução não pertence a `routes/list`** — confirmar que o Painel/Coleta (tela 13) é a única fonte e que a lista nunca duplica esse estado.
+- ✅ **UI de `bloquear_finalizar` e de `motorista_substituto_id` (resolvido):** a **tela 25 expõe ambos** os controles — um **toggle "bloquear finalização sem qualidade"** (`bloquear_finalizar`, em `routes/configure-quality`) e um **campo "motorista substituto"** (`motorista_substituto_id`, em `routes/describe`). Os dois são alimentados pelo DTO de `routes/editor`.
+- ✅ **Endereçamento (resolvido):** usa-se o **`rota_id` (UUIDv7) interno** como parâmetro — na API em query/body (ex.: `GET /v1/routes/model?route_id=…`) e na URL da Central quando o deep-link exigir. **Sem slug nem handle público** (ferramenta interna autenticada; o vazamento de timestamp do UUIDv7 é risco aceito). Ver convenção 1 do índice.
+- ✅ **`routes/compose-localities` conjunto-alvo × operações add/remove (resolvido):** o payload é o **conjunto-alvo** de `localidades_ids[]` e o **backend diffa** contra a composição vigente para gerar o changelog `add`/`rem` — **sem** operações add/remove explícitas. Casa com o botão único **"Salvar rota"** da tela 25.
+- ✅ **Status de execução fora de `routes/list` (resolvido):** confirmado. `routes/list` traz só o **modelo estável** (localidades, motorista, dia, qualidade); o **status de execução** (andamento/finalizada/reaberta) vive **só no Painel** (`dashboard/daily`, ver [`composicoes.md`](./composicoes.md)) — **fonte única**, a lista **nunca** duplica esse estado.
