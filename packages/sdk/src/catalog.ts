@@ -67,11 +67,13 @@ export function createCatalogClient(http: Http) {
     // queries — pass params as-is; server validates; booleans stringify correctly in the URL
     producers: (query: ProducerListParams = {}): Promise<ProducersResult> =>
       http.get('/v1/catalog/producers', query as Record<string, unknown>, producersResult),
-    producer: (query: { producer_id: string }): Promise<ProducerDetail> =>
+    // async so a synchronous Zod `.parse()` throw on an invalid uuid becomes a rejected Promise,
+    // consistent with the command methods above.
+    producer: async (query: { producer_id: string }): Promise<ProducerDetail> =>
       http.get('/v1/catalog/producer', producerQuery.parse(query), producerDetail),
     localities: (query: LocalityListParams = {}): Promise<LocalitiesResult> =>
       http.get('/v1/catalog/localities', query as Record<string, unknown>, localitiesResult),
-    locality: (query: { locality_id: string }): Promise<LocalityDetail> =>
+    locality: async (query: { locality_id: string }): Promise<LocalityDetail> =>
       http.get('/v1/catalog/locality', localityQuery.parse(query), localityDetail),
   }
 }
