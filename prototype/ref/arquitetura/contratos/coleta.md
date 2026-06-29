@@ -39,12 +39,8 @@
 - **Efeito:** registro provisório **não atribuído**; **não conta no total** até vínculo (C6). Vai para a fila de revisão.
 
 ### collection/link-loose · POST /v1/collection/link-loose · papel-de-ação: admin
-- **Payload:** `avulsa_id`, `produtor_id`.
-- **Efeito:** emite evento origem=admin atribuindo os litros ao produtor no run/data da captura → passa a contar. Avulsa mantém vínculo p/ auditoria.
-
-### collection/create-and-link-loose · POST /v1/collection/create-and-link-loose · papel-de-ação: admin
-- **Payload:** `avulsa_id`, `novo_produtor` { nome, `localidade_id`, telefone?, ativo }.
-- **Efeito:** cria produtor (via Catálogo) e vincula como acima. (Localidade obrigatória — produtor pertence a 1 localidade.)
+- **Payload:** `avulsa_id` + **exclusivamente um dos dois**: `produtor_id` (vincular a produtor existente) **XOR** `novo_produtor` { nome, `localidade_id`, telefone?, ativo } (cria o produtor via Catálogo e vincula). Informar ambos ou nenhum → rejeitado/malformado. (Localidade obrigatória — produtor pertence a 1 localidade.)
+- **Efeito:** emite evento origem=admin atribuindo os litros ao produtor no run/data da captura → passa a contar. Avulsa mantém vínculo p/ auditoria. Se vier `novo_produtor`, o backend cria o produtor (via comando do Catálogo, ex.: `catalog/create-producer`) **antes** de vincular, numa só transação atômica.
 
 ### collection/discard-loose · POST /v1/collection/discard-loose · papel-de-ação: admin
 - **Payload:** `avulsa_id`, `motivo?`. **Efeito:** marca descartada (soft); nunca conta.
@@ -104,5 +100,6 @@ Avulsas não atribuídas (litros > 0), pendentes de vínculo; **não contam** no
 - ✅ resolvido — Formato do `snapshot` (identidade de exibição denormalizada, congelada — ver `collection/start`) e do `geo` (`{ lat, lng, accuracy_m, captured_at }`; "fora do esperado" = distância > raio configurável default ~500m **OU** `accuracy_m` acima do limiar; sempre soft, nunca bloqueia, Q17).
 - ✅ resolvido — **Bulk "atribuir 0 a todos"** (tela 05): expande para **N eventos** `collection/record-liters(0)`, um por produtor (sem comando em lote). Ledger uniforme.
 - ✅ resolvido — Filtros das consultas de admin (online): `collection/conflicts` e `collection/loose-entries` por intervalo de data (`de?`, `ate?`); `collection/driver-history` por `periodo`. (Paginação já resolvida — cursor keyset, convenção 6; `collection/conflicts` e `collection/loose-entries` são agrupadas por dia e limitadas pelo conjunto pendente.)
+- ✅ **Resolução de avulsa (resolvido):** `collection/link-loose` unifica *vincular a produtor existente* (`produtor_id`) e *criar-e-vincular* (`novo_produtor`) — mutuamente exclusivos; o backend cria o produtor via Catálogo e vincula atomicamente. `collection/discard-loose` permanece separado (resolução negativa, semântica distinta).
 </content>
 </invoke>

@@ -28,7 +28,7 @@ A **única** consulta da home da Central. Serve **simultaneamente**, do **mesmo 
 
 Tudo derivado do **MESMO recorte** garante coerência (o widget "Leite" bate com a soma da tabela). **Cruza domínios:** Coleta (litros, produtores, status de run, entrega) + Rastreamento (última posição) + Reconciliação (contadores de pendências).
 
-- **Parâmetros:** `data` (default = hoje), `rota?`, `motorista?`, `status?`, `incluir_posicao?: bool` (🌐 **web** — quando `true`, anexa `ultima_posicao` em cada item p/ o popup de mapa).
+- **Parâmetros:** `data` (default = hoje), `rota?`, `motorista?`, `status?`, `incluir_posicao?: bool` (🌐 **web** — quando `true`, anexa `ultima_posicao` em cada item p/ o popup de mapa). **Fonte única da última posição do Painel** (o endpoint standalone `tracking/last-position` foi removido); o **polling** do Painel reusa esta consulta com `incluir_posicao=true`. O bloco `ultima_posicao` carrega `{ lat, lng, atualizado_em, min_desde_heartbeat }` (vindo de Rastreamento).
 - **Ordenação / paginação da tabela "Rotas hoje":** ordena por **status** (`andamento` primeiro; depois `finalizada`/`reaberta`) e, dentro de cada grupo, por **nome** (`rota_nome`). **Sem paginação** — o dia cabe sempre numa página (volume diário baixo). Se um dia crescer a ponto de não caber, migra para **cursor keyset** (convenção 6 do índice).
 - **DTO — item por rota** (referencia *Painel — Rotas hoje* de [`coleta.md`](./coleta.md) + *última posição* de [`rastreamento.md`](./rastreamento.md)):
   ```
@@ -45,7 +45,7 @@ Tudo derivado do **MESMO recorte** garante coerência (o widget "Leite" bate com
       horario_ultima_parada           // quando tipo = ultima_parada
     },
     entrega { status: "entregue" | "pendente" | "nenhum" },
-    ultima_posicao? { lat, lng }      // só quando incluir_posicao = true (🌐)
+    ultima_posicao? { lat, lng, atualizado_em, min_desde_heartbeat }  // só quando incluir_posicao = true (🌐) — vindo de Rastreamento
   }
   ```
 - **DTO — agregados** (do mesmo recorte; o widget é só uma redução da lista):
@@ -112,7 +112,7 @@ BFF que **compõe numa carga** o que a tela de detalhe da rota precisa para abri
   - badge da sidebar (`.ni-badge`);
   - widget **"Pendências"** do painel — exposto também dentro de `dashboard/daily`.pendencias (mesma fonte; ver acima);
   - feed de **Notificações** ([`notificacoes.md`](./notificacoes.md)) referencia este mesmo contador (não recalcula).
-- **Pós-escrita:** após `collection/resolve-conflict` / `collection/link-loose` / `collection/create-and-link-loose` / `collection/discard-loose`, **reconsultar** (os 4 lugares atualizam juntos).
+- **Pós-escrita:** após `collection/resolve-conflict` / `collection/link-loose` / `collection/discard-loose`, **reconsultar** (os contadores atualizam juntos).
 
 ---
 

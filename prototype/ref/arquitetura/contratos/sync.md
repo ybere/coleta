@@ -32,7 +32,7 @@
 ## Pull — unificado por cursor (`GET /v1/sync/pull?cursor=`) 🔁 📴
 
 - **Um** endpoint; escopo derivado do **token** (empresa + papel). Internamente **composto por provedores de delta por domínio** (transporte só agrega) → o app faz **1 chamada** que serve vários componentes/telas de uma vez (🔁).
-- **Cursor opaco:** vazio = **snapshot** do conjunto de trabalho ("antes do dia"); preenchido = **delta** desde então. Retorna **bundle agrupado por tipo de recurso** + `proximo_cursor`.
+- **Cursor opaco:** vazio = **snapshot** do conjunto de trabalho ("antes do dia"); preenchido = **delta** desde então. Retorna **bundle agrupado por tipo de recurso** + `next_cursor`.
 
 ### Escopo do pull do motorista (conjunto de trabalho offline)
 
@@ -54,7 +54,7 @@ Bundle agrupado por tipo de recurso:
 
 ```
 { bundle { rotas[], roster[], produtores[], qualidade_config[], notificacoes[], historico[], midia_refs[] },
-  proximo_cursor }
+  next_cursor }
 ```
 
 ---
@@ -121,5 +121,5 @@ Bundle agrupado por tipo de recurso:
 - **Erro/retry por item na UI:** ✅ resolvido — o `OutboxStatusDTO` modela `item_status=erro` e a tela 12 oferece retry visível por item; rejeitados ficam visíveis com motivo.
 - **Status dedicado da lane de mídia:** ✅ resolvido — expor `MediaLaneStatusDTO` na tela 12 (uploads pendente/enviando/disponivel/falha).
 - **Exposição do cursor de pull:** ✅ resolvido — o `LastSyncDTO` separa `last_pull_at`/`last_pull_cursor` de `last_sync_at` para visibilidade de leitura/pull.
-- **Tamanho de lote / paginação do pull:** ✅ resolvido — dimensões definidas (teto de itens por lote no push; delta do pull paginado por cursor parcial via `proximo_cursor`); **números a calibrar** na implementação.
+- **Tamanho de lote / paginação do pull:** ✅ resolvido — dimensões definidas (teto de itens por lote no push; delta do pull paginado por cursor parcial via `next_cursor`); **números a calibrar** na implementação.
 - **Conflito de ordenação no lote:** ✅ resolvido — **aborta o lote no primeiro rejeitado** (os subsequentes não são processados); sem política de corte por agregado. Não-processados ficam na outbox para reenvio após correção.

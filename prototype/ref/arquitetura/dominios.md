@@ -17,7 +17,8 @@
 7. **Identidade: UUIDv7, gerável no cliente, opaca ao usuário.**
    - **Gerador único em todos os sistemas: UUIDv7** (app, web, servidor). Ordenável por tempo → boa localidade de índice B-tree no Postgres, mantendo a geração no cliente (offline-first). O **id do cliente é a PK real** e serve de **identidade + chave de idempotência** do write (ver "Push — outbox"); não há `command_id` separado.
    - **Ids são opacos ao usuário final** — nunca exibidos como dado de negócio. (Nota: UUIDv7 embute timestamp; mais uma razão para não expô-lo.)
-   - **Evitar expor ids ao cliente, inclusive em URLs**, quando houver alternativa (ex.: navegação por contexto/slug em vez de `/rota/<uuid>`). Na superfície REST (`/v1/<domain>/<action>`) o **path carrega só o `domain/action`**, nunca o id — ids viajam no corpo (comandos) ou na query (consultas). Exceção documentada: `GET /v1/media/{media_id}` (fetch de binário). A regra é "preferir não expor", não "proibir".
+   - **Ids ficam fora do path.** Na superfície REST (`/v1/<domain>/<action>`) o **path carrega só o `domain/action`**, nunca o id — ids viajam no corpo (comandos) ou na query (consultas). Exceção documentada: `GET /v1/media/{media_id}` (fetch de binário).
+   - **Endereçamento (decidido): UUIDv7 interno**, sem slug nem id público à parte — na API (query/body) e na URL da Central web quando o deep-link exigir. A Central é interna/autenticada; o vazamento de timestamp do UUIDv7 é **risco aceito** (não se monta máquina de slug/handle por estética). *(Atualiza a posição inicial de "preferir não expor em URLs": para esta ferramenta interna, expor o UUIDv7 é aceitável.)*
 
 ---
 
@@ -73,7 +74,7 @@ O coração. Inclui a apuração do admin (decisão da entrevista: Coleta + Reco
 Form genérico dirigido pela config da rota; o sistema funciona sem ele.
 - **Casos de uso:** renderizar o formulário a partir da config **congelada no snapshot do run**; **submeter resultado por localidade** (anexa mídia via `media_id`).
 - **Decisão (grill) — escopo/agregado:** submissão = **agregado próprio** (`submission_id`), **ligada à localidade** (`run_id` + `localidade_id` + tipo: coleta/teste), feita **pelo motorista durante a run**. Desacoplada do ledger de Coleta (a coleta finaliza independente da qualidade; qualidade pendente é projeção própria). **A análise de qualidade por produtor é fase futura** — fora do run e fora do app do motorista; **não entra no contrato agora**.
-- **Decisão (grill) — config & gate:** a config (dona em Rotas, congelada no run) define **quais tipos são exigidos por localidade**. Faltante = **pendência sinalizada**, **não bloqueia** finalizar por padrão (consistente com hard-finalize + aceita-quase-sempre). Flag opcional **`bloquear_finalizar`** (default `false`): quando ligada, exige as submissões obrigatórias para finalizar — aplicável **mesmo offline** porque a config viaja no snapshot.
+- **Decisão (grill) — config 100% soft, sem trava:** a config (dona em Rotas, congelada no run) define **quais testes/que evidência capturar por localidade** — e nada mais. Faltante (submissão ou evidência) = **pendência sinalizada**, que **NUNCA bloqueia** — nem o save da submissão, nem o finalizar. **Removidos** (revisão de grill, otimização prematura): a trava hard-local de evidência **e** o flag `bloquear_finalizar`/seu gate. Qualidade é puramente "aceita-e-sinaliza", como geo/temperatura.
 - **Depende de:** Rotas (config do exame), Mídia (evidência/vídeo).
 - **Decisões:** módulo opcional, ligável por rota; forma futura é form genérico — reservar só a costura (Q7).
 
@@ -92,7 +93,7 @@ Onde o motorista passou.
 ### 9. Mensageria / Entrega
 Envio abstrato de mensagens. **Consumido por:** Auth (OTP), Acesso (convite), Notificações (push futuro).
 - **Casos de uso:** entregar mensagem a um destino (telefone) por um canal (SMS/WhatsApp hoje; push depois); retry; troca de provedor isolada.
-- **Decisão (grill) — infra interna, request-to-deliver tipado + status:** **sem endpoints de UI**. Outros domínios pedem entrega via **comando interno** = destinatário + canal (SMS/WhatsApp/push) + template + dados, **idempotente pela chave do solicitante** (ex.: `convite_id`, `otp_id`). Mensageria escolhe o provider, tenta/retenta e **registra status** (enfileirado/enviado/entregue/falhou), consultável para auditoria/reenvio. Não é domínio de negócio voltado ao app.
+- **Decisão (grill) — infra interna, request-to-deliver tipado + status:** **sem endpoints de UI**. Outros domínios pedem entrega via **comando interno** = destinatário + **classe de canal** (`telefone | push`) + template + dados, **idempotente pela chave do solicitante** (ex.: `convite_id`, `otp_id`). Para a classe `telefone`, o **canal é padrão do servidor — WhatsApp prioritário com fallback automático para SMS** (não escolhido pelo chamador nem pelo usuário). Mensageria escolhe o provider, tenta/retenta (backoff) e **registra status** (enfileirado/enviado/entregue/falhou) via **webhook autenticado**, consultável para auditoria/reenvio. Não é domínio de negócio voltado ao app.
 - **Decisão:** componente abstraído desde já para virar push sem retrabalho (F13).
 
 ### 10. Notificações
@@ -192,13 +193,13 @@ A 2ª sessão de grill fechou todas as pendências dos contratos. Cada contrato 
 - **Auth:** OTP **6 dígitos**; access token **sempre explícito** (`confirm-otp` retorna `{ session, companies[] }`); troca de telefone em **dois passos** (`request-phone-change` + `confirm-phone-change`); `end-session` com `session_id?` + `escopo: atual|todas`; rate-limit OTP **baseline** (60s/5h/10min/5 tentativas, telefone+IP); perfil **fica sob `auth`**.
 - **Acesso/Convites:** convite duplicado = **hard reject guiado**; aceite = **automático (OTP) + explícito (tela 16)**; revogar convite = **sem UI** (só expira); **empresa nunca sem admin** = hard reject; lista ordena **pendentes→ativos A–Z→inativos**; detalhe = **endpoint próprio** (`access/member`).
 - **Catálogo:** `compose-locality` **removido** (redundante; órfão impossível); **adicionado** `set-locality-active` (arquivar só se vazia/sem uso); lista 21 = **busca + localidade + ativo**.
-- **Rotas:** tela 25 **expõe** `bloquear_finalizar` e `motorista_substituto_id`; `compose-localities` = **conjunto-alvo** (backend diffa); status de execução **fora** de `routes/list`.
-- **Qualidade:** evidência obrigatória = **hard local** (bloqueia save na tela 07); reentrada = **encadeia `substitui_id`**; gate = **cliente offline + servidor revalida**; DTO de `run-submissions` fixado.
+- **Rotas:** tela 25 expõe **`motorista_substituto_id`** (toggle `bloquear_finalizar` **removido**); `compose-localities` = **conjunto-alvo** (backend diffa); status de execução **fora** de `routes/list`.
+- **Qualidade:** **100% soft, sem trava** — evidência soft (config só diz o que capturar); `bloquear_finalizar`/gate e a trava hard-local **removidos** (otimização prematura); reentrada = **encadeia `substitui_id`**.
 - **Coleta:** bulk-zero = **N eventos** `record-liters(0)`; snapshot = **nomes denormalizados**; `geo = { lat, lng, accuracy_m, captured_at }` (soft); filtros admin = **intervalo de data**.
 - **Rastreamento:** cadência/batch = **dimensões** (números na impl.); retenção = **12 meses configurável** (partição mensal); consentimento = **persistido no servidor**; painel = **polling MVP** (WS/SSE futuro).
 - **Notificações:** retenção = **partição mensal, delete depois**; marcar-lido = **automático ao abrir**; **sem filtro por categoria** agora; fan-out = **mapa fechado** por categoria.
 - **Mídia:** remover em uso = **bloquear com lista**; rotas-que-usam = **contador eager + lista lazy**; biblioteca = **vídeo+foto+áudio** (`upload-asset`); upload = **resumível + re-emitir ao expirar**; limites = defaults calibráveis.
-- **Mensageria:** retry = **backoff, mesmo canal** (sem fallback); **webhook autenticado** de status; `entregue` = **best-effort por canal**; templates = **enxuto** (OTP+convite); rate-limit = destinatário+company+canal.
+- **Mensageria:** canal = **padrão do servidor: WhatsApp prioritário → SMS fallback** (não configurável); **webhook autenticado** de status; `entregue` = **best-effort por canal**; templates = **enxuto** (OTP+convite); rate-limit = destinatário+company+canal.
 - **Sync/Composições:** **erro+retry por item**; **status da lane de mídia** exposto; **cursor de pull** exposto; lote rejeitado = **aborta o lote**; painel ordena **status→nome sem paginação**; total da run = **todos do roster**; `driver-history`/`pending-counts` **canônicos no domínio** (composições referenciam).
 
 ### Contratos detalhados do super admin

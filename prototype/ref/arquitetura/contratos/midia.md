@@ -2,7 +2,7 @@
 
 > Domínio **transversal**: mídia não pertence a uma tela; é referenciada por vários domínios (Qualidade, Rotas, Perfil) via `media_id`. A **Biblioteca** (tela 28) é o subconjunto **curado e reutilizável** desse acervo — **ativos de mídia (vídeo/foto/áudio)** curados. Ver fundamentos em [`../dominios.md`](../dominios.md); convenções de transporte e marcadores em [`00-indice.md`](./00-indice.md). A lane física aparece também em [`sync.md`](./sync.md).
 >
-> Convenções (decididas — ver `00-indice.md` e princípio 7 em `dominios.md`): `company` e papéis vêm do **token** (nunca do payload); o cliente gera `media_id` (**UUIDv7**) na captura; ids são **opacos** ao usuário (evitar expô-los em URLs — preferir contexto/slug).
+> Convenções (decididas — ver `00-indice.md` e princípio 7 em `dominios.md`): `company` e papéis vêm do **token** (nunca do payload); o cliente gera `media_id` (**UUIDv7**) na captura; ids são **opacos** ao usuário e ficam **fora do path** (vão em query/body) — endereçamento por **UUIDv7 interno**, sem slug (convenção 1 do índice). Exceção: `GET /v1/media/{media_id}` (fetch de binário).
 
 ---
 
@@ -53,9 +53,8 @@
 
 ### `media/library` · GET /v1/media/library · papel-de-ação: admin · 🔁
 - **Telas:** 28 (biblioteca); e **pickers de vídeo** em 25 (rota-editar) e 07.
-- **Parâmetros:** `tipo` (`video | foto | audio`), `busca` (por nome).
-- **DTO (item):** `{ media_id, nome, duracao, formato, tamanho, enviado_em, miniatura?, tags[], rotas_que_usam_count }`.
-- **Agregado:** `{ total }`.
+- **Parâmetros:** `tipo` (`video | foto | audio`), `busca` (por nome), `cursor?`, `limit?`.
+- **DTO:** envelope **`{ items[], next_cursor }`** (cursor keyset — **convenção 6**). Item: `{ media_id, nome, duracao, formato, tamanho, enviado_em, miniatura?, tags[], rotas_que_usam_count }`. `next_cursor` ausente/nulo = fim. **Sem `total`** (segue a convenção 6 — não há contagem total no envelope).
 
 ### `media/used-by-routes` · GET /v1/media/used-by-routes · papel-de-ação: admin · ⚠
 - **Origem na UI:** kebab "Ver rotas que usam".
@@ -88,3 +87,4 @@
 - **Tipos além de vídeo na biblioteca:** ✅ resolvido — a biblioteca aceita **vídeo, foto e áudio curados** (`media/upload-asset` com `tipo: video|foto|audio`).
 - **URL pré-assinada:** ✅ resolvido — upload **resumível** (retoma do último chunk confirmado) + **re-emitir ao expirar** (`expira_em` ~1h → novo `POST /v1/media/uploads`).
 - **Limites:** ✅ resolvido — **defaults sugeridos (calibrar na implementação):** vídeo ≤ ~200MB (mp4/quicktime), foto ≤ ~10MB (jpeg/png), áudio ≤ ~25MB (m4a/mp3); `falha` → **re-tentativa automática com backoff** + **retry manual visível**.
+- **Paginação de `media/library`:** ✅ resolvido — **cursor keyset** (envelope `{ items[], next_cursor }`, params `cursor?`/`limit?`, filtros `tipo`/`busca`). **`total` removido** (convenção 6 — sem contagem total no envelope).

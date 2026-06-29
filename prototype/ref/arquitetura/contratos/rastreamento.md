@@ -36,12 +36,7 @@
 
 > Projeções de telemetria, **ordenadas por `timestamp`** (exceção ao princípio de causalidade — ver [`00-indice.md`](./00-indice.md), convenção 5).
 
-### tracking/last-position · GET /v1/tracking/last-position · papel-de-ação: admin · 🔁
-- **Parâmetros:** `data`, `rota_id?`.
-- **DTO** (por rota/motorista): `{ rota_id, motorista_id, ultima_posicao { lat, lng }, atualizado_em, min_desde_heartbeat }`.
-- `ultima_posicao` = ponto de `max(timestamp)`; `min_desde_heartbeat` = quão "fresca" está a posição.
-- Geralmente consumida **dentro da composição** `dashboard/daily` (ver [`composicoes.md`](./composicoes.md)) via flag `incluir_posicao` — compõe o Painel ([tela 13](../../telas/13-painel.md)) numa só chamada.
-- **Atualização ao vivo (decidido):** no **MVP**, o Painel faz **polling** periódico (última posição best-effort via `dashboard/daily`); **tempo-real (WebSocket/SSE)** sobre a mesma lane fica como **fase futura**.
+> **Última posição (Painel):** não há endpoint standalone — a última posição por rota/motorista é entregue embutida em `dashboard/daily?incluir_posicao` (ver [`composicoes.md`](./composicoes.md)), que é a fonte do polling do Painel. Os campos `{ rota_id, motorista_id, ultima_posicao{lat,lng}, atualizado_em, min_desde_heartbeat }` viajam ali.
 
 ### tracking/route-trail · GET /v1/tracking/route-trail · papel-de-ação: admin · 🌐 web-only
 - **Parâmetros:** `rota_id`, `data`.
@@ -62,3 +57,4 @@
 - ✅ **Consentimento como telemetria de servidor** — **persistir no servidor**: `tracking/location-consent` registra a decisão (`permitida | adiada`) para auditoria. A permissão do SO continua sendo estado do dispositivo.
 - ✅ **Tempo-real** — **MVP: polling** periódico do Painel (última posição best-effort via `dashboard/daily`); **tempo-real (WebSocket/SSE)** sobre a mesma lane fica como **fase futura**.
 - ✅ **Formato de geo/acurácia** — resolvido transversalmente na Coleta: `geo = { lat, lng (≈6 casas), accuracy_m, captured_at }` (ver [`coleta.md`](./coleta.md)).
+- ✅ **`last-position` consolidada (resolvido):** removido o endpoint standalone; a última posição é servida por `dashboard/daily?incluir_posicao` (fonte única do Painel; menos superfície). `tracking/route-trail` (mapa web por rota) permanece, pois tem shape e uso distintos.

@@ -17,8 +17,8 @@ Login por **OTP por telefone, sem senha** → emite uma **sessão longa deslizan
 > Campos comuns conforme convenção: `id` (UUIDv7 do cliente). Os comandos `auth/request-otp`/`auth/confirm-otp` são **pré-token** (público); os demais exigem sessão ou access token válido.
 
 ### `auth/request-otp` · POST /v1/auth/request-otp · público (pré-token) · online
-- **Payload:** `id`, `telefone` { `ddi`, `numero` }, `canal_preferido?` (`sms` | `whatsapp`).
-- **Efeito:** dispara o código OTP via **Mensageria** (ver [`mensageria.md`](./mensageria.md)). **Reenvio = mesmo comando** (não há verbo separado).
+- **Payload:** `id`, `telefone` { `ddi`, `numero` }.
+- **Efeito:** dispara o código OTP via **Mensageria**, que entrega pelo **canal padrão do servidor (WhatsApp prioritário, com fallback automático para SMS — ver [`mensageria.md`](./mensageria.md))**; o usuário **não escolhe o canal**. **Reenvio = mesmo comando** (não há verbo separado).
 - **Rate-limit / anti-abuso (decidido — baseline):** cooldown **60s** entre reenvios; máx **5 envios/telefone/hora**; código expira em **10 min**; máx **5 tentativas** de verificação por código (depois invalida → exige novo); limites **por telefone E por IP**. Estouro → `rejeitado(motivo)`.
 - **Comprimento do código:** **6 dígitos** no app e na web (decidido — unificado; ~1M combinações, padrão de mercado).
 
@@ -68,10 +68,8 @@ Login por **OTP por telefone, sem senha** → emite uma **sessão longa deslizan
 
 Estes **não são endpoints** — são estado/preferência do dispositivo, sem write de servidor:
 
-- **Permissão de localização** (tela 02): estado local em AsyncStorage `coleta.localizacao` = `permitida` | `adiada` (F8 persiste "adiada"). É permissão de SO + flag local, não comando.
-- **Seletor "Ver o app como"** (tela 14): preferência de UI em `coleta.papel`. Não emite token nem altera `roles[]`; só muda a visão local.
-
-No máximo, no futuro, viram **telemetria opcional** (sujeita a consentimento — ver [`rastreamento.md`](./rastreamento.md)).
+- **Permissão de localização** (tela 02): a **permissão do SO + flag local** em AsyncStorage `coleta.localizacao` = `permitida` | `adiada` (F8 persiste "adiada") são **estado do dispositivo, não comando** — controlam o comportamento do app offline. **Porém** a **decisão de consentimento** é **adicionalmente registrada no servidor para auditoria** via `tracking/location-consent` (decisão de grill — ver [`rastreamento.md`](./rastreamento.md)). Ou seja: o que dirige o app é local; o registro de auditoria é server-side.
+- **Seletor "Ver o app como"** (tela 14): preferência de UI em `coleta.papel`. Não emite token nem altera `roles[]`; só muda a visão local. **(Este sim é puramente local.)**
 
 ---
 

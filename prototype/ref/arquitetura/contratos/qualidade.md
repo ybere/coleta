@@ -12,7 +12,7 @@
 
 - **Submissão = agregado próprio** (`submission_id`), **ligada à localidade** (`run_id` + `localidade_id` + tipo), feita **pelo motorista** durante a run.
 - **Desacoplada do ledger de Coleta:** a coleta finaliza independente da qualidade; qualidade pendente é **projeção própria**, não evento do ledger de litros.
-- A **config** (dona em Rotas, **congelada no snapshot** do run) define quais tipos são exigidos por localidade; o form é **100% data-driven** por essa config. Faltante = pendência **sinalizada**, **não bloqueia** finalizar por padrão; flag opcional `bloquear_finalizar` (default `false`) — quando ligada, exige as submissões obrigatórias p/ finalizar, aplicável **mesmo offline** (a config viaja no snapshot).
+- A **config** (dona em Rotas, **congelada no snapshot** do run) define quais testes estão ativos por localidade e o **tipo de evidência** a capturar; o form é **100% data-driven** por essa config. Qualidade é **100% soft, sem nenhuma trava**: faltante (teste ou evidência) = pendência **registrada + sinalizada**, **nunca bloqueia** o save nem o finalizar — alinhado ao princípio offline-first "aceita-e-sinaliza" (como geo e temperatura).
 - **Análise de qualidade por produtor é fase futura** (fora do run, fora do app do motorista) — **não** entra neste contrato.
 
 ---
@@ -33,7 +33,7 @@
 - Só os campos dos testes **ativos** na config (subset variável) — **um comando flexível**, não endpoint por teste.
 - **Efeito:** grava o controle de qualidade da parada (`run_id` + `localidade_id`). Quando `substitui_id` está presente, encadeia sobre a submissão anterior (a atual passa a ser esta — ver Agregado).
 - **Validação temperatura (soft):** temperatura **acima do ideal** é **registrada + sinalizada** (nunca bloqueia, Q17).
-- **Validação evidência — ✅ resolvido (hard local):** quando a config marca a evidência como **obrigatória**, a **tela 07 BLOQUEIA o save da submissão até anexar** (validação de formulário no **cliente**, não é rede). É bloqueio **local de UI**, **não** um hard reject de servidor: a outbox e o offline-first do transporte seguem normais; o comando `quality/submit` só é **criado** quando a evidência obrigatória está presente.
+- **Validação evidência — ✅ resolvido (SOFT, sem trava local):** a config diz **o que capturar** (`evidencia: nao_pedir | foto | video`), mas evidência faltante **NÃO bloqueia** o save na tela 07. É **registrada + sinalizada como pendência** e o `quality/submit` é criado normalmente — mesmo princípio offline-first "aceita-e-sinaliza" (como geo e temperatura).
 - **Idempotência:** o próprio `submission_id` (= `id` do write); reenvio = duplicado (no-op).
 
 ---
@@ -42,13 +42,13 @@
 
 ### `quality/route-config` · GET /v1/quality/route-config · 📴 (motorista) · papel-de-ação: motorista/admin
 - **Origem:** motorista **lê do snapshot do run** (sem rede); admin lê via `routes/editor` (ver [`rotas.md`](./rotas.md)). A config é **dona em Rotas** (`routes/configure-quality`); aqui é **leitura** para renderizar o form. Pode integrar o **pull unificado**.
-- **DTO:** por teste { `tipo` (`temperatura | alizarol | ph`), `ativo`, `evidencia` (`nenhuma | foto | video`), `video_instrutivo?` { `media_id`, `titulo`, `duracao` } }, `bloquear_finalizar`.
+- **DTO:** por teste { `tipo` (`temperatura | alizarol | ph`), `ativo`, `evidencia` (`nao_pedir | foto | video`), `video_instrutivo?` { `media_id`, `titulo`, `duracao` } }.
 - **Telas:** 07-qualidade (render do form, motorista), 25-rota-editar (config, admin).
 
 ### `quality/run-submissions` · GET /v1/quality/run-submissions · 📴 · papel-de-ação: motorista
-- Reentrada/edição de submissões e cálculo da pendência de qualidade.
-- **DTO — ✅ resolvido (formato firmado):** por localidade { `localidade_id`, `status` (`pendente | salva`), `valores_resumidos` { `temperatura_c?`, `alizarol?`, `ph?` }, `evidencias_count`, `obrigatorias_faltantes[]` }. O campo `obrigatorias_faltantes[]` é o que alimenta o **cálculo do gate no cliente**.
-- **Telas:** alimenta o **atalho de qualidade na tela 05-localidade** (status `pendente`/`salva`) e o cálculo de pendência p/ `bloquear_finalizar`.
+- Reentrada/edição de submissões e sinalização **informativa** de pendência de qualidade (nunca bloqueia nada).
+- **DTO — ✅ resolvido (formato firmado):** por localidade { `localidade_id`, `status` (`pendente | salva`), `valores_resumidos` { `temperatura_c?`, `alizarol?`, `ph?` }, `evidencias_count` }. O `status` é **informativo** (sinaliza pendência), não alimenta nenhuma trava.
+- **Telas:** alimenta o **atalho de qualidade na tela 05-localidade** (status `pendente`/`salva`) — sinalização informativa.
 
 ---
 
@@ -67,7 +67,7 @@
 
 ## Pendências / a grilar
 
-- ✅ **Evidência obrigatória** = **hard local**: a tela 07 bloqueia o save da submissão até anexar a evidência obrigatória (validação de formulário no cliente, não hard reject de servidor; outbox/offline-first seguem normais).
+- ✅ **Evidência** = **SOFT, sem trava local** (revisão): a config diz **o que capturar** (`evidencia: nao_pedir | foto | video`), mas evidência faltante **NÃO bloqueia** o save da tela 07 — é registrada + sinalizada como pendência. Mesmo princípio offline-first "aceita-e-sinaliza" (como geo e temperatura).
 - ✅ **Reentrada/edição** = **encadeia por `substitui_id`**: nova submissão que substitui a anterior; o último da cadeia é a submissão atual da parada. Imutável, mantém histórico, funciona offline (append).
-- ✅ **Formato de `quality/run-submissions`** firmado: por localidade `{ localidade_id, status, valores_resumidos { temperatura_c?, alizarol?, ph? }, evidencias_count, obrigatorias_faltantes[] }`.
-- ✅ **Gate `bloquear_finalizar`** = **cliente offline + servidor revalida**: o cliente calcula a pendência offline (config congelada no snapshot × submissões locais) p/ bloquear o finalize mesmo sem sinal; o servidor revalida no `collection/finalize` (fonte de verdade) — faltando submissão obrigatória com a flag ligada → finalize rejeitado/sinalizado.
+- ✅ **Formato de `quality/run-submissions`** firmado: por localidade `{ localidade_id, status, valores_resumidos { temperatura_c?, alizarol?, ph? }, evidencias_count }` — `status` é informativo (não alimenta trava).
+- ✅ **Gate / quem calcula** = **resolvido por REMOÇÃO** (revisão): o gate de finalizar foi removido por completo (otimização prematura). Não há mais flag `bloquear_finalizar`, nem cálculo cliente-offline, nem revalidação no servidor no `collection/finalize`. **Qualidade é 100% soft e NUNCA bloqueia finalizar.**
