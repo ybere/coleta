@@ -26,6 +26,7 @@ export const devAuth = fp(async (app) => {
   app.decorateRequest('roles')
   app.addHook('onRequest', async (req) => {
     req.company_id = companyId
-    req.roles = roles
+    // Copy so a handler mutating req.roles cannot leak into the shared array across requests.
+    req.roles = [...roles]
   })
 })
