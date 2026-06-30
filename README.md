@@ -25,6 +25,9 @@ packages/
 
 See [CONTEXT.md](./CONTEXT.md) for the surface glossary (App, Admin Web, API) and
 `docs/adr/` for the architecture decisions (monorepo shape, Fastify-over-NestJS, Zod single source).
+[DESIGN.md](./DESIGN.md) is the machine-readable visual-identity spec (the
+[`design.md`](https://github.com/google-labs-code/design.md) format) — the prose source of truth
+that mirrors the `@coleta/tokens` values; lint it with `pnpm design:lint`.
 
 ## Prerequisites
 
@@ -61,6 +64,7 @@ The web and mobile apps read the API base URL from `VITE_API_URL` / `EXPO_PUBLIC
 | `pnpm typecheck`   | Type-check the whole workspace                          |
 | `pnpm lint`        | Biome lint across the workspace                         |
 | `pnpm check`       | `biome check .` (lint + format check)                   |
+| `pnpm design:lint` | Lint [`DESIGN.md`](./DESIGN.md) with `@google/design.md` |
 
 Per package/app: `pnpm --filter <name> <test|typecheck|lint|dev>`.
 

@@ -11,11 +11,13 @@
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
     "format": "biome format --write .",
-    "check": "biome check ."
+    "check": "biome check .",
+    "design:lint": "design.md lint DESIGN.md"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.0.0",
     "@coleta/config": "workspace:*",
+    "@google/design.md": "^0.3.0",
     "turbo": "^2.3.0",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0"
