@@ -1,4 +1,3 @@
-import { QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -26,15 +25,12 @@ describe('App shell', () => {
   })
 
   it('provides a QueryClient so useQueryClient does not throw', () => {
-    function Probe() {
-      const client = useQueryClient()
-      return <span>{client ? 'has-client' : 'no-client'}</span>
-    }
-    render(
-      <QueryClientProvider client={queryClient}>
-        <Probe />
-      </QueryClientProvider>,
-    )
-    expect(screen.getByText('has-client')).toBeInTheDocument()
+    // Render App itself (no extra QueryClientProvider wrapper) to verify
+    // that App's own <QueryClientProvider> is present and functional.
+    // ProducersList (the default route) calls useQuery internally;
+    // removing <QueryClientProvider> from App.tsx would throw an invariant
+    // error during render, failing this test.
+    render(<App />)
+    expect(screen.getByRole('navigation')).toBeInTheDocument()
   })
 })

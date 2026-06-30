@@ -1,6 +1,7 @@
 import type { ProducersResult } from '@coleta/contracts'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '../../../test/render'
 
@@ -67,5 +68,35 @@ describe('ProducersList', () => {
     producersMock.mockResolvedValue({ items: [], next_cursor: null, active_total: 0 })
     renderWithProviders(<ProducersList />)
     expect(await screen.findByText('Nenhum produtor encontrado')).toBeInTheDocument()
+  })
+})
+
+describe('ProducersList navigation', () => {
+  it('clicking "Novo produtor" navigates to /producers/new', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(
+      <Routes>
+        <Route path="/producers" element={<ProducersList />} />
+        <Route path="/producers/new" element={<div>form-new</div>} />
+      </Routes>,
+      { initialEntries: ['/producers'] },
+    )
+    await screen.findByText('Sítio Boa Vista')
+    await user.click(screen.getByRole('button', { name: 'Novo produtor' }))
+    expect(screen.getByText('form-new')).toBeInTheDocument()
+  })
+
+  it('clicking a producer row navigates to /producers/:id', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(
+      <Routes>
+        <Route path="/producers" element={<ProducersList />} />
+        <Route path="/producers/:id" element={<div>form-edit</div>} />
+      </Routes>,
+      { initialEntries: ['/producers'] },
+    )
+    await screen.findByText('Sítio Boa Vista')
+    await user.click(screen.getByText('Sítio Boa Vista'))
+    expect(screen.getByText('form-edit')).toBeInTheDocument()
   })
 })

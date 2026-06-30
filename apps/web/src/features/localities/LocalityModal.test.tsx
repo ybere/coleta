@@ -52,18 +52,31 @@ describe('LocalityModal (edit)', () => {
     expect(await screen.findByText('Sítio Boa Vista')).toBeInTheDocument()
   })
 
-  it('issues a describe-locality command on Save', async () => {
+  it('issues a describe-locality command on Save when name changed', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    renderWithProviders(<LocalityModal localityId={LOCALITY_ID} onClose={onClose} />)
+    await screen.findByText('Localização definida')
+    const nameInput = screen.getByLabelText('Nome')
+    await user.clear(nameInput)
+    await user.type(nameInput, 'Vale Verde Atualizado')
+    await user.click(screen.getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => {
+      expect(describeLocality).toHaveBeenCalledWith(
+        expect.objectContaining({ id: LOCALITY_ID, name: 'Vale Verde Atualizado' }),
+      )
+    })
+    expect(createLocality).not.toHaveBeenCalled()
+  })
+
+  it('skips describe-locality and just closes when nothing changed (no-op)', async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
     renderWithProviders(<LocalityModal localityId={LOCALITY_ID} onClose={onClose} />)
     await screen.findByText('Localização definida')
     await user.click(screen.getByRole('button', { name: 'Salvar' }))
-    await waitFor(() => {
-      expect(describeLocality).toHaveBeenCalledWith(
-        expect.objectContaining({ id: LOCALITY_ID, name: 'Vale Verde' }),
-      )
-    })
-    expect(createLocality).not.toHaveBeenCalled()
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(describeLocality).not.toHaveBeenCalled()
   })
 })
 

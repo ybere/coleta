@@ -36,18 +36,39 @@ export function LocalityModal({ localityId, onClose, onSaved }: LocalityModalPro
     setError(null)
     setSaving(true)
     const trimmedAddress = address.trim()
-    const result =
-      isEditing && localityId
-        ? await sdk.catalog.describeLocality({
-            id: localityId,
-            name,
-            ...(trimmedAddress ? { address: trimmedAddress } : {}),
-          })
-        : await sdk.catalog.createLocality({
-            id: uuidv7(),
-            name,
-            ...(trimmedAddress ? { address: trimmedAddress } : {}),
-          })
+
+    if (isEditing && localityId) {
+      // Short-circuit when neither name nor address actually changed (no-op describe).
+      const nameChanged = name !== (detail?.name ?? '')
+      const addressChanged = trimmedAddress !== (detail?.address ?? '')
+      if (!nameChanged && !addressChanged) {
+        setSaving(false)
+        onClose()
+        return
+      }
+
+      const result = await sdk.catalog.describeLocality({
+        id: localityId,
+        name,
+        ...(trimmedAddress ? { address: trimmedAddress } : {}),
+      })
+      setSaving(false)
+      if (result.status === 'accepted' || result.status === 'duplicate') {
+        await queryClient.invalidateQueries({ queryKey: ['localities'] })
+        await queryClient.invalidateQueries({ queryKey: ['locality', localityId] })
+        onSaved?.()
+        onClose()
+        return
+      }
+      setError(result.status === 'rejected' ? result.reason : 'Não foi possível salvar')
+      return
+    }
+
+    const result = await sdk.catalog.createLocality({
+      id: uuidv7(),
+      name,
+      ...(trimmedAddress ? { address: trimmedAddress } : {}),
+    })
     setSaving(false)
     if (result.status === 'accepted' || result.status === 'duplicate') {
       await queryClient.invalidateQueries({ queryKey: ['localities'] })
