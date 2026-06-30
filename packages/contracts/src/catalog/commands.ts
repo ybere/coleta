@@ -7,7 +7,8 @@ const phone = z.string().optional()
 const lat = z.number().min(-90).max(90).optional()
 const lng = z.number().min(-180).max(180).optional()
 
-// create-producer — VERSIONS the destination locality. `id` is the new producer id.
+// create-producer — versions the destination locality ONLY when it changes the active composition
+// (i.e. the producer is created active). Creating an inactive producer emits no version. `id` is the new producer id.
 export const createProducer = z.object({
   id: uuidV7,
   name,
@@ -23,14 +24,16 @@ export const describeProducer = z.object({
   phone,
 })
 
-// move-producer — VERSIONS A (origin, derived by server) and B (to_locality_id). `id` is the event id.
+// move-producer — versions A (origin, derived by server) and B (to_locality_id) ONLY when the moved
+// producer is active (an inactive move changes no active set → no version). `id` is the event id.
 export const moveProducer = z.object({
   id: uuidV7,
   producer_id: uuidV7,
   to_locality_id: uuidV7,
 })
 
-// set-producer-active — VERSIONS the locality (enters/leaves effective composition). `id` is the event id.
+// set-producer-active — versions the locality ONLY when the active set actually changes (enters/leaves the
+// effective composition); setting the same value is a no-op. `id` is the event id.
 export const setProducerActive = z.object({
   id: uuidV7,
   producer_id: uuidV7,

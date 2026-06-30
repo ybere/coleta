@@ -1,18 +1,14 @@
 import type {
   LocalitiesQuery,
+  LocalitiesResult,
   LocalityDetail,
-  localitiesResult,
   ProducerDetail,
   ProducersQuery,
   ProducersResult,
 } from '@coleta/contracts'
 import { and, asc, count, eq, gt, ilike, or, type SQL } from 'drizzle-orm'
-import type { z } from 'zod'
 import type { Db } from './repository'
 import { localities, producers } from './schema'
-
-/** `@coleta/contracts` exports the schema but not its inferred type; derive it here for the read side. */
-type LocalitiesResult = z.infer<typeof localitiesResult>
 
 /** Keyset page size when the caller omits `limit`. The schema already caps `limit` at 200. */
 const DEFAULT_LIMIT = 20

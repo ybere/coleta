@@ -111,4 +111,22 @@ describe('runProducerPlan', () => {
     expect(outcome.rejected).toMatchObject({ status: 'rejected', reason: 'locality inactive' })
     expect(outcome.results).toHaveLength(2)
   })
+
+  it('treats a duplicate result as success and does not abort the plan', async () => {
+    const describeProducer = vi.fn().mockResolvedValue({ status: 'duplicate', id: PRODUCER_ID })
+    const setProducerActive = vi.fn().mockResolvedValue({ status: 'accepted', id: PRODUCER_ID })
+
+    const catalog = {
+      describeProducer,
+      setProducerActive,
+    } as unknown as Parameters<typeof runProducerPlan>[0]
+
+    const plan = planProducerCommands(base, { ...base, name: 'Novo Nome', active: false })
+
+    const outcome = await runProducerPlan(catalog, plan)
+
+    expect(describeProducer).toHaveBeenCalledTimes(1)
+    expect(setProducerActive).toHaveBeenCalledTimes(1)
+    expect(outcome.ok).toBe(true)
+  })
 })

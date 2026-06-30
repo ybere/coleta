@@ -100,8 +100,10 @@ function dispatch(catalog: CatalogClient, intent: CommandIntent): Promise<Comman
 }
 
 /**
- * Execute the plan SERIALLY through the SDK, stopping at the first result whose
- * status is not `accepted` so the caller can surface its `reason`.
+ * Execute the plan SERIALLY through the SDK, stopping at the first result that is neither `accepted`
+ * nor `duplicate` so the caller can surface its `reason`. `duplicate` is idempotent success (the command
+ * already took effect on an earlier attempt), so it must not abort the rest of the plan — matching how
+ * the localities Save treats `duplicate`.
  */
 export async function runProducerPlan(
   catalog: CatalogClient,
@@ -111,7 +113,7 @@ export async function runProducerPlan(
   for (const intent of plan) {
     const result = await dispatch(catalog, intent)
     results.push(result)
-    if (result.status !== 'accepted') {
+    if (result.status !== 'accepted' && result.status !== 'duplicate') {
       return { ok: false, results, rejected: result }
     }
   }
