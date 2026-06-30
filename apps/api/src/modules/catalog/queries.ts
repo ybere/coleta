@@ -127,7 +127,12 @@ export function catalogQueries(db: Db) {
             producersCount: count(producers.id),
           })
           .from(localities)
-          .leftJoin(producers, eq(producers.localityId, localities.id))
+          // Tenant-scope the joined producers too: the "all queries tenant-scoped" invariant must hold
+          // in SQL, not only via the domain-level guard that keeps localityId within one company.
+          .leftJoin(
+            producers,
+            and(eq(producers.localityId, localities.id), eq(producers.companyId, companyId)),
+          )
           .where(and(...where))
           .groupBy(localities.id)
           .orderBy(asc(localities.id))
