@@ -62,4 +62,5 @@ export type ProducersResult = z.infer<typeof producersResult>
 export type ProducerDetail = z.infer<typeof producerDetail>
 export type LocalitiesQuery = z.infer<typeof localitiesQuery>
 export type LocalityListItem = z.infer<typeof localityListItem>
+export type LocalitiesResult = z.infer<typeof localitiesResult>
 export type LocalityDetail = z.infer<typeof localityDetail>
