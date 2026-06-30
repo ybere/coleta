@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "name": "coleta-mobile",
+    "slug": "coleta-mobile",
+    "scheme": "coleta",
+    "version": "0.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": false,
+    "plugins": ["expo-router"],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

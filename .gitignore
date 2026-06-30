@@ -11,3 +11,4 @@ coverage/
 web-build/
 *.tsbuildinfo
 .superpowers/
+.pnpm-store-mobile/

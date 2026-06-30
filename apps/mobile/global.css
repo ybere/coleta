@@ -1,0 +1,8 @@
+/* NativeWind v4 input file. The @tailwind directives are processed by the Tailwind
+   compiler via Metro/withNativeWind; biome does not understand them. */
+/* biome-ignore lint/suspicious/noUnknownAtRules: tailwind directive */
+@tailwind base;
+/* biome-ignore lint/suspicious/noUnknownAtRules: tailwind directive */
+@tailwind components;
+/* biome-ignore lint/suspicious/noUnknownAtRules: tailwind directive */
+@tailwind utilities;
