@@ -56,4 +56,18 @@ describe('catalog schema', () => {
       }),
     ).rejects.toBeTruthy()
   })
+
+  it('rejects a duplicate (locality_id, version_no) — append-only invariant', async () => {
+    // L1 already has version_no 1 (V1, from the round-trip test). A second row with the same
+    // (locality_id, version_no) must violate the unique constraint, not silently duplicate.
+    await expect(
+      db.insert(localityVersions).values({
+        id: '018f3e2a-7c3a-7b4e-89ab-1c2d3e4f5a05',
+        localityId: L1,
+        versionNo: 1,
+        memberIds: [],
+        reason: 'set-active',
+      }),
+    ).rejects.toThrow(/unique|duplicate/i)
+  })
 })

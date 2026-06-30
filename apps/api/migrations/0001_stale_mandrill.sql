@@ -1,0 +1,1 @@
+ALTER TABLE "locality_versions" ADD CONSTRAINT "locality_versions_locality_id_version_no_uq" UNIQUE("locality_id","version_no");

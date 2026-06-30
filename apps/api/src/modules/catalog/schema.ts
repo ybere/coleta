@@ -8,6 +8,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uuid,
 } from 'drizzle-orm/pg-core'
 
@@ -65,7 +66,12 @@ export const localityVersions = pgTable(
     reason: localityVersionReasonEnum('reason').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('locality_versions_locality_id_idx').on(t.localityId)],
+  (t) => [
+    index('locality_versions_locality_id_idx').on(t.localityId),
+    // Append-only invariant: one row per (locality, version_no). Converts a concurrent
+    // max(version_no)+1 race into a safe failed transaction instead of silent duplication.
+    unique('locality_versions_locality_id_version_no_uq').on(t.localityId, t.versionNo),
+  ],
 )
 
 /**

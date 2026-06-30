@@ -8,6 +8,13 @@
       "when": 1782777895028,
       "tag": "0000_huge_shape",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1782782733972,
+      "tag": "0001_stale_mandrill",
+      "breakpoints": true
     }
   ]
 }
