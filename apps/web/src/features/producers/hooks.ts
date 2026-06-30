@@ -1,0 +1,17 @@
+import type { ProducersResult } from '@coleta/contracts'
+import { useQuery } from '@tanstack/react-query'
+import { sdk } from '../../lib/sdk'
+
+export type ProducerFilters = {
+  search?: string
+  active?: boolean
+  locality_id?: string
+}
+
+/** List producers for the catalog admin screen. The query key stays stable per filter set. */
+export function useProducers(filters: ProducerFilters = {}) {
+  return useQuery<ProducersResult>({
+    queryKey: ['producers', filters],
+    queryFn: () => sdk.catalog.producers(filters),
+  })
+}

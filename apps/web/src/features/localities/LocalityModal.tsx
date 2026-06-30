@@ -1,0 +1,137 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { type FormEvent, useEffect, useState } from 'react'
+import { uuidv7 } from '../../lib/ids'
+import { sdk } from '../../lib/sdk'
+import { useLocality } from './hooks'
+
+type LocalityModalProps = {
+  localityId: string | null
+  onClose: () => void
+  onSaved?: () => void
+}
+
+export function LocalityModal({ localityId, onClose, onSaved }: LocalityModalProps) {
+  const isEditing = localityId !== null
+  const queryClient = useQueryClient()
+  const { data: detail } = useLocality(localityId)
+
+  const [name, setName] = useState('')
+  const [address, setAddress] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    if (detail) {
+      setName(detail.name)
+      setAddress(detail.address ?? '')
+    }
+  }, [detail])
+
+  // The UI NEVER exposes raw coordinates — only whether a location is set.
+  const hasCoordinates = detail?.lat !== undefined && detail?.lng !== undefined
+  const linkedProducers = detail?.linked_producers ?? []
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    setError(null)
+    setSaving(true)
+    const trimmedAddress = address.trim()
+    const result =
+      isEditing && localityId
+        ? await sdk.catalog.describeLocality({
+            id: localityId,
+            name,
+            ...(trimmedAddress ? { address: trimmedAddress } : {}),
+          })
+        : await sdk.catalog.createLocality({
+            id: uuidv7(),
+            name,
+            ...(trimmedAddress ? { address: trimmedAddress } : {}),
+          })
+    setSaving(false)
+    if (result.status === 'accepted' || result.status === 'duplicate') {
+      await queryClient.invalidateQueries({ queryKey: ['localities'] })
+      onSaved?.()
+      onClose()
+      return
+    }
+    setError(result.status === 'rejected' ? result.reason : 'Não foi possível salvar')
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={isEditing ? 'Editar localidade' : 'Nova localidade'}
+      className="fixed inset-0 flex items-center justify-center bg-foreground/40 p-4"
+    >
+      <form
+        onSubmit={handleSubmit}
+        className="flex w-full max-w-md flex-col gap-4 rounded-lg bg-surface p-5"
+      >
+        <h2 className="font-semibold text-xl">
+          {isEditing ? 'Editar localidade' : 'Nova localidade'}
+        </h2>
+
+        <label className="flex flex-col gap-1">
+          <span className="text-muted text-sm">Nome</span>
+          <input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            className="rounded-sm border border-border px-3 py-2"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1">
+          <span className="text-muted text-sm">Endereço</span>
+          <input
+            value={address}
+            onChange={(event) => setAddress(event.target.value)}
+            className="rounded-sm border border-border px-3 py-2"
+          />
+        </label>
+
+        {hasCoordinates ? <p className="text-primary text-sm">Localização definida</p> : null}
+
+        {linkedProducers.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            <span className="text-muted text-sm">Produtores vinculados</span>
+            <ul className="flex flex-wrap gap-2">
+              {linkedProducers.map((producer) => (
+                <li
+                  key={producer.producer_id}
+                  className="rounded-pill bg-primary-wash px-3 py-1 text-primary-ink text-sm"
+                >
+                  {producer.name}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {error ? (
+          <p role="alert" className="text-danger text-sm">
+            {error}
+          </p>
+        ) : null}
+
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-sm border border-border px-4 py-2"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="rounded-sm bg-primary px-4 py-2 font-medium text-surface disabled:opacity-60"
+          >
+            Salvar
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}
