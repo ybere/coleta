@@ -45,6 +45,25 @@ export const localityListItem = z.object({
 })
 export const localitiesResult = paginated(localityListItem)
 
+// --- client-input query schemas ---
+// The *Query schemas above parse SERVER-side URL strings (booleanParam expects 'true'|'false'). Clients
+// (the SDK) hold native booleans, so they validate input with these mirror schemas before serializing —
+// the http layer turns booleans into the correct 'true'/'false' URL representation.
+const clientLimit = z.number().int().positive().max(200).optional()
+export const producersClientQuery = z.object({
+  search: z.string().optional(),
+  locality_id: uuidV7.optional(),
+  active: z.boolean().optional(),
+  unlinked: z.boolean().optional(),
+  cursor: z.string().optional(),
+  limit: clientLimit,
+})
+export const localitiesClientQuery = z.object({
+  include_count: z.boolean().optional(),
+  cursor: z.string().optional(),
+  limit: clientLimit,
+})
+
 // --- catalog/locality (detail) ---
 export const localityQuery = z.object({ locality_id: uuidV7 })
 export const localityDetail = z.object({
@@ -63,4 +82,6 @@ export type ProducerDetail = z.infer<typeof producerDetail>
 export type LocalitiesQuery = z.infer<typeof localitiesQuery>
 export type LocalityListItem = z.infer<typeof localityListItem>
 export type LocalitiesResult = z.infer<typeof localitiesResult>
+export type ProducersClientQuery = z.infer<typeof producersClientQuery>
+export type LocalitiesClientQuery = z.infer<typeof localitiesClientQuery>
 export type LocalityDetail = z.infer<typeof localityDetail>

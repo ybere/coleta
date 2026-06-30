@@ -65,4 +65,12 @@ describe('sdk catalog', () => {
     ).rejects.toBeTruthy()
     expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it('validates list-query input before sending (invalid locality_id rejected locally)', async () => {
+    const fetchMock = mockFetch(200, { items: [], next_cursor: null, active_total: 0 })
+    vi.stubGlobal('fetch', fetchMock)
+    const sdk = createSdk({ baseUrl: 'http://api' })
+    await expect(sdk.catalog.producers({ locality_id: 'not-a-uuid' } as never)).rejects.toBeTruthy()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 })

@@ -8,16 +8,21 @@ import {
   type DescribeProducer,
   describeLocality,
   describeProducer,
+  type LocalitiesClientQuery,
+  type LocalitiesResult,
   type LocalityDetail,
+  localitiesClientQuery,
   localitiesResult,
   localityDetail,
   localityQuery,
   type MoveProducer,
   moveProducer,
   type ProducerDetail,
+  type ProducersClientQuery,
   type ProducersResult,
   producerDetail,
   producerQuery,
+  producersClientQuery,
   producersResult,
   type SetLocalityActive,
   type SetProducerActive,
@@ -25,26 +30,6 @@ import {
   setProducerActive,
 } from '@coleta/contracts'
 import type { Http } from './http'
-
-// LocalitiesResult is not exported from @coleta/contracts — derive it locally
-type LocalitiesResult = (typeof localitiesResult)['_output']
-
-// Client-side list query types: accept native booleans instead of server-side 'true'|'false' strings.
-// The toQueryString helper converts them via String(v), yielding the correct URL representation.
-type ProducerListParams = {
-  search?: string
-  locality_id?: string
-  active?: boolean
-  unlinked?: boolean
-  cursor?: string
-  limit?: number
-}
-
-type LocalityListParams = {
-  include_count?: boolean
-  cursor?: string
-  limit?: number
-}
 
 export function createCatalogClient(http: Http) {
   return {
@@ -64,15 +49,14 @@ export function createCatalogClient(http: Http) {
       http.post('/v1/catalog/describe-locality', describeLocality.parse(input), commandResult),
     setLocalityActive: async (input: SetLocalityActive) =>
       http.post('/v1/catalog/set-locality-active', setLocalityActive.parse(input), commandResult),
-    // queries — pass params as-is; server validates; booleans stringify correctly in the URL
-    producers: (query: ProducerListParams = {}): Promise<ProducersResult> =>
-      http.get('/v1/catalog/producers', query as Record<string, unknown>, producersResult),
-    // async so a synchronous Zod `.parse()` throw on an invalid uuid becomes a rejected Promise,
-    // consistent with the command methods above.
+    // queries — async + validate input with the client-input schema (native booleans) BEFORE sending,
+    // so a bad uuid/limit is a rejected Promise locally; the http layer stringifies booleans for the URL.
+    producers: async (query: ProducersClientQuery = {}): Promise<ProducersResult> =>
+      http.get('/v1/catalog/producers', producersClientQuery.parse(query), producersResult),
     producer: async (query: { producer_id: string }): Promise<ProducerDetail> =>
       http.get('/v1/catalog/producer', producerQuery.parse(query), producerDetail),
-    localities: (query: LocalityListParams = {}): Promise<LocalitiesResult> =>
-      http.get('/v1/catalog/localities', query as Record<string, unknown>, localitiesResult),
+    localities: async (query: LocalitiesClientQuery = {}): Promise<LocalitiesResult> =>
+      http.get('/v1/catalog/localities', localitiesClientQuery.parse(query), localitiesResult),
     locality: async (query: { locality_id: string }): Promise<LocalityDetail> =>
       http.get('/v1/catalog/locality', localityQuery.parse(query), localityDetail),
   }
