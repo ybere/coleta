@@ -8,7 +8,9 @@
     "start": "tsx src/server.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "biome check ."
+    "lint": "biome check .",
+    "db:generate": "drizzle-kit generate",
+    "migrate": "tsx src/db/migrate.ts"
   },
   "dependencies": {
     "@coleta/contracts": "workspace:*",
@@ -22,7 +24,9 @@
   },
   "devDependencies": {
     "@coleta/config": "workspace:*",
+    "@testcontainers/postgresql": "^10.0.0",
     "@types/node": "^22.0.0",
+    "drizzle-kit": "^0.28.0",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0"
