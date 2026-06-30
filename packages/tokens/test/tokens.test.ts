@@ -16,9 +16,39 @@ describe('tokens', () => {
   })
 })
 
+// tokens.ts uses camelCase color keys; the Tailwind preset uses kebab-case so utilities read
+// `text-primary-press` (not `text-primaryPress`). Digits are left attached (surface2 -> surface2).
+const toPresetColorKey = (key: string): string => key.replace(/([A-Z])/g, '-$1').toLowerCase()
+
 describe('tailwind preset', () => {
-  it('mirrors token colors into theme.extend.colors', () => {
-    const preset = require('../tailwind-preset.cjs')
-    expect(preset.theme.extend.colors.primary).toBe(tokens.color.primary)
+  const preset = require('../tailwind-preset.cjs')
+
+  it('is a valid CJS preset shaped as theme.extend.{colors,spacing,fontSize,borderRadius}', () => {
+    const extend = preset.theme.extend
+    expect(extend.colors).toBeTypeOf('object')
+    expect(extend.spacing).toBeTypeOf('object')
+    expect(extend.fontSize).toBeTypeOf('object')
+    expect(extend.borderRadius).toBeTypeOf('object')
+  })
+
+  // Guard the FULL bridge, not just `primary`: every token value must appear in the preset under
+  // its mapped key, so a silent edit to either side fails the suite instead of drifting unnoticed.
+  it('mirrors every token color into theme.extend.colors (camelCase -> kebab-case)', () => {
+    for (const [key, value] of Object.entries(tokens.color)) {
+      expect(preset.theme.extend.colors[toPresetColorKey(key)]).toBe(value)
+    }
+  })
+
+  it('mirrors spacing, fontSize and radius scales 1:1', () => {
+    for (const [key, value] of Object.entries(tokens.spacing)) {
+      expect(preset.theme.extend.spacing[key]).toBe(value)
+    }
+    for (const [key, value] of Object.entries(tokens.fontSize)) {
+      expect(preset.theme.extend.fontSize[key]).toBe(value)
+    }
+    // tokens.radius maps onto Tailwind's borderRadius slot.
+    for (const [key, value] of Object.entries(tokens.radius)) {
+      expect(preset.theme.extend.borderRadius[key]).toBe(value)
+    }
   })
 })

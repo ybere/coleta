@@ -32,6 +32,8 @@ module.exports = {
         danger: '#d03739',
         'danger-wash': '#ffe5e1',
       },
+      // NOTE: these px values intentionally SHADOW Tailwind's rem-based defaults (1..7), so `p-4`
+      // resolves to a fixed 16px rather than 1rem. This keeps touch targets stable for the prototype.
       spacing: {
         1: '4px',
         2: '8px',
@@ -42,6 +44,8 @@ module.exports = {
         7: '28px',
         tap: '56px',
       },
+      // NOTE: `md` is NOT a Tailwind default size (Tailwind omits it to avoid clashing with `base`);
+      // it is added here on purpose for the prototype's list-subtitle scale (`text-md`).
       fontSize: {
         xs: '11.5px',
         sm: '12.5px',
