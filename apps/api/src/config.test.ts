@@ -62,7 +62,11 @@ describe('loadConfig', () => {
 
   it('reports an absent numeric variable as missing, not as a bad number', () => {
     const { POSTGRES_PORT: _omitted, ...withoutPort } = env
-    expect(() => loadConfig(withoutPort)).toThrow(/POSTGRES_PORT: Required/)
+    const run = () => loadConfig(withoutPort)
+    // Asserts the intent, not the validator's exact wording: it names the variable, and never blames NaN
+    // (which is what a naive coercion of `undefined` would report).
+    expect(run).toThrow(/POSTGRES_PORT/)
+    expect(run).not.toThrow(/nan/i)
   })
 })
 

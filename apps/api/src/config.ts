@@ -11,12 +11,12 @@ import { z } from 'zod'
 
 // Rejects "" as absent: an empty variable in a .env is a mistake, not a value.
 const required = z.string().min(1)
-// Presence is checked before coercion, so an absent port reports "Required" rather than "received nan".
-const requiredPort = required.pipe(z.coerce.number().int().positive())
+// Presence is checked before coercion, so an absent port is reported as missing rather than as a bad number.
+const requiredPort = required.transform(Number).pipe(z.number().int().positive())
 
 const envSchema = z
   .object({
-    PORT: requiredPort.default('3000'),
+    PORT: requiredPort.default(3000),
     NODE_ENV: required.default('development'),
     POSTGRES_HOST: required,
     POSTGRES_PORT: requiredPort,

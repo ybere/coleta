@@ -15,16 +15,11 @@
     "design:lint": "design.md lint DESIGN.md"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.0.0",
+    "@biomejs/biome": "^2.5.3",
     "@coleta/config": "workspace:*",
     "@google/design.md": "^0.3.0",
-    "turbo": "^2.3.0",
-    "typescript": "^5.7.0",
+    "turbo": "^2.10.4",
+    "typescript": "^7.0.0",
     "vitest": "^3.0.0"
-  },
-  "pnpm": {
-    "overrides": {
-      "vite": "^5.4.0"
-    }
   }
 }

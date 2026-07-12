@@ -23,12 +23,7 @@ export function renderWithProviders(ui: ReactElement, options: RenderOptions = {
   return render(
     <SdkProvider sdk={sdk as Sdk}>
       <QueryClientProvider client={client}>
-        <MemoryRouter
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-          initialEntries={initialEntries}
-        >
-          {ui}
-        </MemoryRouter>
+        <MemoryRouter initialEntries={initialEntries}>{ui}</MemoryRouter>
       </QueryClientProvider>
     </SdkProvider>,
   )

@@ -30,8 +30,9 @@ jest.mock('react-native-safe-area-context', () => {
 import RootLayout from '../app/_layout'
 
 describe('RootLayout (T16 expo boot)', () => {
-  it('mounts the provider tree (QueryClientProvider + SafeAreaProvider + Stack) without crashing', () => {
-    const { getByTestId } = render(<RootLayout />)
+  it('mounts the provider tree (QueryClientProvider + SafeAreaProvider + Stack) without crashing', async () => {
+    // RNTL 14: render() is async — it awaits React's concurrent commit before handing back the queries.
+    const { getByTestId } = await render(<RootLayout />)
     expect(getByTestId('router-stack')).toBeTruthy()
   })
 })

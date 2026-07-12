@@ -51,7 +51,7 @@ describe('planProducerCommands', () => {
       producer_id: PRODUCER_ID,
       to_locality_id: LOCALITY_B,
     })
-    expect((plan[0]?.payload as { id: string }).id).toMatch(UUID_V7_RE)
+    expect((plan[0]?.payload as { id: string } | undefined)?.id).toMatch(UUID_V7_RE)
   })
 
   it('emits only a set-producer-active when only the active flag toggled', () => {
@@ -59,7 +59,7 @@ describe('planProducerCommands', () => {
     expect(plan).toHaveLength(1)
     expect(plan[0]?.kind).toBe('set-producer-active')
     expect(plan[0]?.payload).toMatchObject({ producer_id: PRODUCER_ID, active: false })
-    expect((plan[0]?.payload as { id: string }).id).toMatch(UUID_V7_RE)
+    expect((plan[0]?.payload as { id: string } | undefined)?.id).toMatch(UUID_V7_RE)
   })
 
   it('emits describe, move and set-active in a stable order for a combined edit', () => {

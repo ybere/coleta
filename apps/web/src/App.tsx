@@ -27,7 +27,7 @@ export function App({ config }: { config: AppConfig }) {
   return (
     <AppProviders config={config}>
       <QueryClientProvider client={queryClient}>
-        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <BrowserRouter>
           <Shell />
         </BrowserRouter>
       </QueryClientProvider>

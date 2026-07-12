@@ -62,14 +62,23 @@ describe('catalog schema', () => {
   it('rejects a duplicate (locality_id, version_no) — append-only invariant', async () => {
     // L1 already has version_no 1 (V1, from the round-trip test). A second row with the same
     // (locality_id, version_no) must violate the unique constraint, not silently duplicate.
-    await expect(
-      db.insert(localityVersions).values({
-        id: '018f3e2a-7c3a-7b4e-89ab-1c2d3e4f5a05',
-        localityId: L1,
-        versionNo: 1,
-        memberIds: [],
-        reason: 'set-active',
-      }),
-    ).rejects.toThrow(/unique|duplicate/i)
+    const duplicate = db.insert(localityVersions).values({
+      id: '018f3e2a-7c3a-7b4e-89ab-1c2d3e4f5a05',
+      localityId: L1,
+      versionNo: 1,
+      memberIds: [],
+      reason: 'set-active',
+    })
+
+    // Drizzle wraps driver errors in a DrizzleQueryError ("Failed query: ..."), so assert on the Postgres
+    // error underneath: 23505 is unique_violation, and the constraint name proves it is *our* index.
+    const error = await duplicate.then(
+      () => null,
+      (e: { cause?: { code?: string; constraint_name?: string } }) => e,
+    )
+    expect(error?.cause).toMatchObject({
+      code: '23505',
+      constraint_name: 'locality_versions_locality_id_version_no_uq',
+    })
   })
 })

@@ -9,7 +9,8 @@ import { SdkProvider } from '../providers/app'
 const localitiesMock = jest.fn()
 const sdk = { catalog: { localities: localitiesMock } } as unknown as Sdk
 
-function renderWithClient(ui: ReactElement) {
+// RNTL 14: render() is async — it awaits React's concurrent commit before handing back the queries.
+async function renderWithClient(ui: ReactElement) {
   // gcTime:0 so no cache-GC timer survives the test and keeps the jest worker alive.
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
@@ -34,7 +35,7 @@ describe('LocalitiesScreen (T17 online localities list)', () => {
       }),
     )
 
-    renderWithClient(<LocalitiesScreen />)
+    await renderWithClient(<LocalitiesScreen />)
 
     expect(screen.getByText('Carregando localidades...')).toBeTruthy()
 
@@ -59,7 +60,7 @@ describe('LocalitiesScreen (T17 online localities list)', () => {
       next_cursor: null,
     })
 
-    renderWithClient(<LocalitiesScreen />)
+    await renderWithClient(<LocalitiesScreen />)
 
     expect(await screen.findByText('Sítio Boa Vista')).toBeTruthy()
     expect(screen.getByText('Fazenda Lua')).toBeTruthy()
@@ -70,7 +71,7 @@ describe('LocalitiesScreen (T17 online localities list)', () => {
   it('shows an empty state when there are no localities', async () => {
     localitiesMock.mockResolvedValue({ items: [], next_cursor: null })
 
-    renderWithClient(<LocalitiesScreen />)
+    await renderWithClient(<LocalitiesScreen />)
 
     expect(await screen.findByText('Nenhuma localidade encontrada.')).toBeTruthy()
   })
