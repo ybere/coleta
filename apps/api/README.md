@@ -15,16 +15,29 @@ pnpm --filter @coleta/api dev        # tsx watch — http://localhost:3000
 `GET /health` → `{ "status": "ok" }`. In non-production, `GET /dev/context` echoes the injected
 `company_id` + `roles` (handy for verifying dev-auth).
 
+The `dev`, `start` and `migrate` scripts auto-load the repo-root `.env` (`--env-file-if-exists=../../.env`),
+so no manual `export` is needed. A variable already set in the shell (or by CI/production) wins over the
+file, and a missing `.env` is a no-op. The `test` script does NOT load it — the integration suites connect to
+an ephemeral Testcontainers Postgres, whose connection string is passed explicitly. The same root `.env` also
+feeds the web (Vite) and mobile (Expo) apps, which each expose only their `VITE_`/`EXPO_PUBLIC_`-prefixed vars.
+
 ## Environment (`.env.example` at the repo root)
 
 | Var               | Purpose                                                                 |
 | ----------------- | ----------------------------------------------------------------------- |
 | `PORT`            | API port (default 3000)                                                 |
 | `NODE_ENV`        | `production` hides `/dev/context` and the dev routes                    |
-| `DATABASE_URL`    | Postgres connection string (`postgres://coleta:coleta@localhost:5432/coleta`) |
+| `POSTGRES_*`      | `HOST` `PORT` `USER` `PASSWORD` `DB` — the connection options                |
 | `DEV_COMPANY_ID`  | Tenant injected by **dev-auth** on every request (`req.company_id`)     |
 | `DEV_ROLES`       | Comma-separated roles injected by dev-auth (`req.roles`)                |
 | `MINIO_*`         | Object storage (reserved for a later slice)                            |
+
+There is **no `DATABASE_URL`**. The five `POSTGRES_*` vars are the single source of truth: `docker-compose.yml`
+provisions the container from `USER`/`PASSWORD`/`DB`/`PORT` (falling back to the same defaults when `.env` is
+absent), and `src/config.ts` maps all five onto the connection **options** object that postgres-js takes
+directly. No connection string is ever assembled, so credentials need no escaping and nothing can drift out of
+sync. `createDb`/`runMigrations` take those options as a parameter — which is how the integration tests point
+them at their Testcontainers database.
 
 **dev-auth** (`src/plugins/dev-auth.ts`) is a stand-in for real authentication: an `onRequest` hook sets a
 fixed `company_id` + `roles` from env so tenant-scoped handlers work before the auth slice exists. Tenant
@@ -38,7 +51,7 @@ default). Every tenant-owned row carries an indexed `company_id`.
 
 ```bash
 pnpm --filter @coleta/api db:generate   # regenerate SQL migrations from schema.ts (drizzle-kit)
-pnpm --filter @coleta/api migrate       # apply migrations to DATABASE_URL
+pnpm --filter @coleta/api migrate       # apply migrations to the POSTGRES_* database
 ```
 
 Migrations live in `migrations/` and are committed. `migrate` is also used by the integration tests

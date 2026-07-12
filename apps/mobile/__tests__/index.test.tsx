@@ -1,23 +1,24 @@
+import type { Sdk } from '@coleta/sdk'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitForElementToBeRemoved } from '@testing-library/react-native'
 import type { ReactElement } from 'react'
-
-// Mock the SDK module — no network. localities is a jest.fn we control per test.
-jest.mock('../lib/sdk', () => ({
-  sdk: { catalog: { localities: jest.fn() } },
-}))
-
 import LocalitiesScreen from '../app/index'
-import { sdk } from '../lib/sdk'
+import { SdkProvider } from '../providers/app'
 
-const localitiesMock = sdk.catalog.localities as jest.MockedFunction<typeof sdk.catalog.localities>
+// The SDK arrives by context, so the test injects a fake client instead of mocking the module — no network.
+const localitiesMock = jest.fn()
+const sdk = { catalog: { localities: localitiesMock } } as unknown as Sdk
 
 function renderWithClient(ui: ReactElement) {
   // gcTime:0 so no cache-GC timer survives the test and keeps the jest worker alive.
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   })
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
+  return render(
+    <SdkProvider sdk={sdk}>
+      <QueryClientProvider client={client}>{ui}</QueryClientProvider>
+    </SdkProvider>,
+  )
 }
 
 describe('LocalitiesScreen (T17 online localities list)', () => {
@@ -63,7 +64,7 @@ describe('LocalitiesScreen (T17 online localities list)', () => {
     expect(await screen.findByText('Sítio Boa Vista')).toBeTruthy()
     expect(screen.getByText('Fazenda Lua')).toBeTruthy()
     expect(screen.getByText('3 produtores')).toBeTruthy()
-    expect(sdk.catalog.localities).toHaveBeenCalledWith({ include_count: true })
+    expect(localitiesMock).toHaveBeenCalledWith({ include_count: true })
   })
 
   it('shows an empty state when there are no localities', async () => {

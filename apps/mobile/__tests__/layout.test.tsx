@@ -25,11 +25,8 @@ jest.mock('react-native-safe-area-context', () => {
   }
 })
 
-// The SDK is mocked everywhere — no network in tests.
-jest.mock('../lib/sdk', () => ({
-  sdk: { catalog: { localities: jest.fn() } },
-}))
-
+// No SDK mock needed: the layout only *builds* the client from the config (a pure object construction, no
+// request), and the screens that would call it are not mounted here.
 import RootLayout from '../app/_layout'
 
 describe('RootLayout (T16 expo boot)', () => {

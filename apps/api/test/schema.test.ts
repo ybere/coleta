@@ -5,6 +5,7 @@ import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { runMigrations } from '../src/db/migrate'
 import { localities, localityVersions, producers } from '../src/modules/catalog/schema'
+import { databaseConfigOf } from './support/database-config'
 
 // Valid UUIDv7 literals (version nibble 7, variant 8-b). Two tenants.
 const T1 = '01890000-0000-7000-8000-000000000001'
@@ -20,8 +21,9 @@ describe('catalog schema', () => {
 
   beforeAll(async () => {
     container = await new PostgreSqlContainer('postgres:16-alpine').start()
-    await runMigrations(container.getConnectionUri())
-    sql = postgres(container.getConnectionUri())
+    const database = databaseConfigOf(container)
+    await runMigrations(database)
+    sql = postgres(database)
     db = drizzle(sql)
   }, 180_000)
 

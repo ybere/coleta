@@ -5,9 +5,13 @@ import { buildApp } from '../src/server'
 describe('api boot', () => {
   let app: FastifyInstance
   beforeAll(async () => {
-    process.env.DEV_COMPANY_ID = '01890000-0000-7000-8000-000000000000'
-    process.env.DEV_ROLES = 'admin,driver'
-    app = buildApp()
+    // dev-auth is configured by parameter — no process.env to mutate.
+    app = buildApp({
+      devAuth: {
+        companyId: '01890000-0000-7000-8000-000000000000',
+        roles: ['admin', 'driver'],
+      },
+    })
     await app.ready()
   })
   afterAll(async () => {

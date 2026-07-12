@@ -1,17 +1,21 @@
 import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// Mock the sdk module so the shell's index route (ProducersList) never hits the network.
-vi.mock('../src/lib/sdk', () => ({
-  sdk: {
+// App builds the real client from the config it is given, so stub the SDK constructor: the shell's index
+// route (ProducersList) must never hit the network. Everything else about the provider tree stays real.
+vi.mock('@coleta/sdk', () => ({
+  createSdk: () => ({
     catalog: {
       producers: vi.fn().mockResolvedValue({ items: [], next_cursor: null, active_total: 0 }),
     },
-  },
+  }),
 }))
 
 import { App } from '../src/App'
+import type { AppConfig } from '../src/config'
 import { queryClient } from '../src/lib/queryClient'
+
+const config: AppConfig = { api: { baseUrl: 'http://localhost:3000' } }
 
 beforeEach(() => {
   queryClient.clear()
@@ -19,7 +23,7 @@ beforeEach(() => {
 
 describe('App shell', () => {
   it('renders the nav with both section links', () => {
-    render(<App />)
+    render(<App config={config} />)
     expect(screen.getByRole('link', { name: 'Produtores' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Localidades' })).toBeInTheDocument()
   })
@@ -30,7 +34,7 @@ describe('App shell', () => {
     // ProducersList (the default route) calls useQuery internally;
     // removing <QueryClientProvider> from App.tsx would throw an invariant
     // error during render, failing this test.
-    render(<App />)
+    render(<App config={config} />)
     expect(screen.getByRole('navigation')).toBeInTheDocument()
   })
 })

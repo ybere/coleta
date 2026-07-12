@@ -3,24 +3,15 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '../../../test/render'
 import type { ProducerFormValues } from './diff'
+import { ProducerForm } from './ProducerForm'
 
 const describeProducer = vi.fn()
 const moveProducer = vi.fn()
 const setProducerActive = vi.fn()
 const createProducer = vi.fn()
 
-vi.mock('../../lib/sdk', () => ({
-  sdk: {
-    catalog: {
-      describeProducer: (...a: unknown[]) => describeProducer(...a),
-      moveProducer: (...a: unknown[]) => moveProducer(...a),
-      setProducerActive: (...a: unknown[]) => setProducerActive(...a),
-      createProducer: (...a: unknown[]) => createProducer(...a),
-    },
-  },
-}))
-
-import { ProducerForm } from './ProducerForm'
+// The SDK arrives by context, so the test injects a fake client instead of mocking the module.
+const sdk = { catalog: { describeProducer, moveProducer, setProducerActive, createProducer } }
 
 const PRODUCER_ID = '018f0000-0000-7000-8000-000000000001'
 const LOCALITY_A = '018f0000-0000-7000-8000-0000000000aa'
@@ -51,6 +42,7 @@ describe('ProducerForm', () => {
     const onSaved = vi.fn()
     renderWithProviders(
       <ProducerForm producer={original} localities={localities} onSaved={onSaved} />,
+      { sdk },
     )
 
     const nameInput = screen.getByLabelText('Nome')
@@ -75,6 +67,7 @@ describe('ProducerForm', () => {
     const onSaved = vi.fn()
     renderWithProviders(
       <ProducerForm producer={original} localities={localities} onSaved={onSaved} />,
+      { sdk },
     )
 
     const nameInput = screen.getByLabelText('Nome')

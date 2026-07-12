@@ -3,21 +3,17 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '../../../test/render'
 
+import { LocalityModal } from './LocalityModal'
+
 const localityMock = vi.fn()
 const createLocality = vi.fn()
 const describeLocality = vi.fn()
 
-vi.mock('../../lib/sdk', () => ({
-  sdk: {
-    catalog: {
-      locality: (...a: unknown[]) => localityMock(...a),
-      createLocality: (...a: unknown[]) => createLocality(...a),
-      describeLocality: (...a: unknown[]) => describeLocality(...a),
-    },
-  },
-}))
+// The SDK arrives by context, so the test injects a fake client instead of mocking the module.
+const sdk = { catalog: { locality: localityMock, createLocality, describeLocality } }
 
-import { LocalityModal } from './LocalityModal'
+const renderModal = (localityId: string | null, onClose = vi.fn()) =>
+  renderWithProviders(<LocalityModal localityId={localityId} onClose={onClose} />, { sdk })
 
 const LOCALITY_ID = '018f0000-0000-7000-8000-0000000000aa'
 const PRODUCER_ID = '018f0000-0000-7000-8000-000000000001'
@@ -39,7 +35,7 @@ beforeEach(() => {
 
 describe('LocalityModal (edit)', () => {
   it('never renders raw lat/lng numerals, showing "Localização definida" instead', async () => {
-    renderWithProviders(<LocalityModal localityId={LOCALITY_ID} onClose={vi.fn()} />)
+    renderModal(LOCALITY_ID)
     expect(await screen.findByText('Localização definida')).toBeInTheDocument()
     expect(screen.queryByText(/-23\.5505/)).not.toBeInTheDocument()
     expect(screen.queryByText(/-46\.6333/)).not.toBeInTheDocument()
@@ -48,14 +44,14 @@ describe('LocalityModal (edit)', () => {
   })
 
   it('renders linked_producers as chips', async () => {
-    renderWithProviders(<LocalityModal localityId={LOCALITY_ID} onClose={vi.fn()} />)
+    renderModal(LOCALITY_ID)
     expect(await screen.findByText('Sítio Boa Vista')).toBeInTheDocument()
   })
 
   it('issues a describe-locality command on Save when name changed', async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
-    renderWithProviders(<LocalityModal localityId={LOCALITY_ID} onClose={onClose} />)
+    renderModal(LOCALITY_ID, onClose)
     await screen.findByText('Localização definida')
     const nameInput = screen.getByLabelText('Nome')
     await user.clear(nameInput)
@@ -72,7 +68,7 @@ describe('LocalityModal (edit)', () => {
   it('skips describe-locality and just closes when nothing changed (no-op)', async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
-    renderWithProviders(<LocalityModal localityId={LOCALITY_ID} onClose={onClose} />)
+    renderModal(LOCALITY_ID, onClose)
     await screen.findByText('Localização definida')
     await user.click(screen.getByRole('button', { name: 'Salvar' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
@@ -83,7 +79,7 @@ describe('LocalityModal (edit)', () => {
 describe('LocalityModal (create)', () => {
   it('issues a create-locality command on Save', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<LocalityModal localityId={null} onClose={vi.fn()} />)
+    renderModal(null)
     await user.type(screen.getByLabelText('Nome'), 'Nova Fazenda')
     await user.click(screen.getByRole('button', { name: 'Salvar' }))
     await waitFor(() => {

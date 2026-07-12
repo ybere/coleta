@@ -5,35 +5,45 @@ import {
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod'
+import { type DevAuthConfig, loadConfig } from './config'
 import { createDb } from './db/client'
 import { catalogPlugin } from './modules/catalog'
 import type { Db } from './modules/catalog/repository'
 import { devAuth } from './plugins/dev-auth'
 
-export function buildApp(opts?: { db?: Db }) {
+/**
+ * Builds the app from values passed in — it never reads the environment, so tests can construct any
+ * configuration without touching process.env (see CLAUDE.md).
+ */
+export function buildApp(opts: { db?: Db; devAuth: DevAuthConfig; isProduction?: boolean }) {
   const app = Fastify({ logger: false }).withTypeProvider<ZodTypeProvider>()
   app.setValidatorCompiler(validatorCompiler)
   app.setSerializerCompiler(serializerCompiler)
-  app.register(devAuth)
+  app.register(devAuth, opts.devAuth)
   app.get('/health', async () => ({ status: 'ok' }))
-  if (process.env.NODE_ENV !== 'production') {
+  if (!opts.isProduction) {
     app.get('/dev/context', async (req) => ({ company_id: req.company_id, roles: req.roles }))
   }
-  // Mount the Catalog slice only when a db is provided (after dev-auth, so req.company_id is set). The
-  // health-only `buildApp()` stays db-free. `createDb` is called lazily in `start()`/tests, never at import.
-  if (opts?.db) {
+  // Mount the Catalog slice only when a db is provided (after dev-auth, so req.company_id is set). A
+  // health-only app stays db-free. `createDb` is called in `start()`/tests, never at import.
+  if (opts.db) {
     app.register(catalogPlugin, { prefix: '/v1/catalog', db: opts.db })
   }
   return app
 }
 
+// A top-level script: it reads the config once and passes the values down.
 export async function start() {
-  const { db } = createDb()
-  const app = buildApp({ db })
-  const port = Number(process.env.PORT ?? 3000)
-  await app.listen({ port, host: '0.0.0.0' })
+  const config = loadConfig()
+  const { db } = createDb(config.database)
+  const app = buildApp({
+    db,
+    devAuth: config.devAuth,
+    isProduction: config.server.isProduction,
+  })
+  await app.listen({ port: config.server.port, host: '0.0.0.0' })
   // eslint-disable-next-line no-console
-  console.log(`api listening on :${port}`)
+  console.log(`api listening on :${config.server.port}`)
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -94,12 +94,8 @@
           "name": "localities_current_version_id_locality_versions_id_fk",
           "tableFrom": "localities",
           "tableTo": "locality_versions",
-          "columnsFrom": [
-            "current_version_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["current_version_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -175,12 +171,8 @@
           "name": "locality_versions_locality_id_localities_id_fk",
           "tableFrom": "locality_versions",
           "tableTo": "localities",
-          "columnsFrom": [
-            "locality_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["locality_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -190,10 +182,7 @@
         "locality_versions_locality_id_version_no_uq": {
           "name": "locality_versions_locality_id_version_no_uq",
           "nullsNotDistinct": false,
-          "columns": [
-            "locality_id",
-            "version_no"
-          ]
+          "columns": ["locality_id", "version_no"]
         }
       },
       "policies": {},
@@ -278,12 +267,8 @@
           "name": "producers_locality_id_localities_id_fk",
           "tableFrom": "producers",
           "tableTo": "localities",
-          "columnsFrom": [
-            "locality_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["locality_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -299,13 +284,7 @@
     "public.locality_version_reason": {
       "name": "locality_version_reason",
       "schema": "public",
-      "values": [
-        "genesis",
-        "create-producer",
-        "move-in",
-        "move-out",
-        "set-active"
-      ]
+      "values": ["genesis", "create-producer", "move-in", "move-out", "set-active"]
     }
   },
   "schemas": {},

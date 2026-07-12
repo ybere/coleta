@@ -2,14 +2,15 @@ import { fileURLToPath } from 'node:url'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
+import { type DatabaseConfig, loadConfig } from '../config'
 
 /**
- * Applies all pending Drizzle migrations from the migrations/ folder to the given database.
- * Reused by both the `migrate` npm script and the Testcontainers integration test.
+ * Applies all pending Drizzle migrations from the migrations/ folder to the given database. The connection
+ * options are passed in: the `migrate` script below supplies them from the config, the integration tests
+ * supply their Testcontainers database.
  */
-export async function runMigrations(connectionString = process.env.DATABASE_URL): Promise<void> {
-  if (!connectionString) throw new Error('DATABASE_URL is not set')
-  const sql = postgres(connectionString, { max: 1 })
+export async function runMigrations(config: DatabaseConfig): Promise<void> {
+  const sql = postgres({ ...config, max: 1 })
   try {
     await migrate(drizzle(sql), {
       migrationsFolder: new URL('../../migrations', import.meta.url).pathname,
@@ -19,9 +20,9 @@ export async function runMigrations(connectionString = process.env.DATABASE_URL)
   }
 }
 
-// CLI entry: `tsx src/db/migrate.ts`
+// CLI entry (`tsx src/db/migrate.ts`) — a top-level script, so it may read the environment.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  runMigrations()
+  runMigrations(loadConfig().database)
     .then(() => {
       console.log('migrations applied')
       process.exit(0)

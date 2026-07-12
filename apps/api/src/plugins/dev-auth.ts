@@ -1,4 +1,5 @@
 import fp from 'fastify-plugin'
+import type { DevAuthConfig } from '../config'
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -7,18 +8,13 @@ declare module 'fastify' {
   }
 }
 
-const DEFAULT_COMPANY = '01890000-0000-7000-8000-000000000000'
-
 /**
- * DEV-ONLY auth: injects a fixed company_id + roles from env so tenant-scoped handlers work before the
- * real OTP/session auth slice exists. Tenant + roles must come from request context, never the payload.
+ * DEV-ONLY auth: injects a fixed company_id + roles so tenant-scoped handlers work before the real
+ * OTP/session auth slice exists. Tenant + roles must come from request context, never the payload.
+ *
+ * The values are plugin options — this module never reads the environment (see CLAUDE.md).
  */
-export const devAuth = fp(async (app) => {
-  const companyId = process.env.DEV_COMPANY_ID ?? DEFAULT_COMPANY
-  const roles = (process.env.DEV_ROLES ?? 'admin')
-    .split(',')
-    .map((r) => r.trim())
-    .filter(Boolean)
+export const devAuth = fp<DevAuthConfig>(async (app, { companyId, roles }) => {
   // Fastify 5 forbids a reference-type default on decorateRequest (an array/object default would be
   // shared across requests). `roles` is declared with no default and set per-request in the hook
   // below, which runs before any handler — so the declared types always hold at handler time.

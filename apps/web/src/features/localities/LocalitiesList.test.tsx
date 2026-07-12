@@ -2,24 +2,22 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '../../../test/render'
+import { LocalitiesList } from './LocalitiesList'
+import { useLocalitiesUi } from './store'
 
 const localitiesMock = vi.fn()
 
-vi.mock('../../lib/sdk', () => ({
-  sdk: {
-    catalog: {
-      localities: (...a: unknown[]) => localitiesMock(...a),
-      locality: vi.fn().mockResolvedValue({
-        locality_id: '018f0000-0000-7000-8000-0000000000aa',
-        name: 'Vale Verde',
-        linked_producers: [],
-      }),
-    },
+// The SDK arrives by context, so the test injects a fake client instead of mocking the module.
+const sdk = {
+  catalog: {
+    localities: localitiesMock,
+    locality: vi.fn().mockResolvedValue({
+      locality_id: '018f0000-0000-7000-8000-0000000000aa',
+      name: 'Vale Verde',
+      linked_producers: [],
+    }),
   },
-}))
-
-import { LocalitiesList } from './LocalitiesList'
-import { useLocalitiesUi } from './store'
+}
 
 const result = {
   items: [
@@ -36,21 +34,21 @@ beforeEach(() => {
 
 describe('LocalitiesList', () => {
   it('renders each locality with its producers_count', async () => {
-    renderWithProviders(<LocalitiesList />)
+    renderWithProviders(<LocalitiesList />, { sdk })
     expect(await screen.findByText('Vale Verde')).toBeInTheDocument()
     expect(screen.getByText('5 produtores')).toBeInTheDocument()
     expect(screen.getByText('0 produtores')).toBeInTheDocument()
   })
 
   it('requests the localities with the producers count included', async () => {
-    renderWithProviders(<LocalitiesList />)
+    renderWithProviders(<LocalitiesList />, { sdk })
     await screen.findByText('Vale Verde')
     expect(localitiesMock).toHaveBeenCalledWith({ include_count: true })
   })
 
   it('opens the create modal when clicking the new locality button', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<LocalitiesList />)
+    renderWithProviders(<LocalitiesList />, { sdk })
     await screen.findByText('Vale Verde')
     await user.click(screen.getByRole('button', { name: 'Nova localidade' }))
     expect(screen.getByRole('dialog')).toHaveTextContent('Nova localidade')

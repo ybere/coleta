@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useState } from 'react'
 import { uuidv7 } from '../../lib/ids'
-import { sdk } from '../../lib/sdk'
+import { useSdk } from '../../providers/app'
 import { useLocality } from './hooks'
 
 type LocalityModalProps = {
@@ -11,6 +11,7 @@ type LocalityModalProps = {
 }
 
 export function LocalityModal({ localityId, onClose, onSaved }: LocalityModalProps) {
+  const sdk = useSdk()
   const isEditing = localityId !== null
   const queryClient = useQueryClient()
   const { data: detail } = useLocality(localityId)

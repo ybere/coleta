@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { ActivityIndicator, FlatList, Text, View } from 'react-native'
-import { sdk } from '../lib/sdk'
+import { useSdk } from '../providers/app'
 
 // Online localities list — the minimal end-to-end thread: TanStack Query drives a
 // single SDK call and renders the result. No offline cache, no coordinates.
 export default function LocalitiesScreen() {
+  const sdk = useSdk()
   const { data, isPending } = useQuery({
     queryKey: ['localities', { include_count: true }],
     queryFn: () => sdk.catalog.localities({ include_count: true }),

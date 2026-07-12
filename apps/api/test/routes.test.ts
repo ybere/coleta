@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb } from '../src/db/client'
 import { runMigrations } from '../src/db/migrate'
 import { buildApp } from '../src/server'
+import { databaseConfigOf } from './support/database-config'
 
 // Fixed tenant injected by dev-auth for this suite. Valid UUIDv7 literal.
 const TENANT = '01890000-0000-7000-8000-000000000099'
@@ -26,13 +27,12 @@ describe('catalog routes (full stack)', () => {
   let app: FastifyInstance
 
   beforeAll(async () => {
-    process.env.DEV_COMPANY_ID = TENANT
-    process.env.DEV_ROLES = 'admin'
     container = await new PostgreSqlContainer('postgres:16-alpine').start()
-    await runMigrations(container.getConnectionUri())
-    const handle = createDb(container.getConnectionUri())
+    const database = databaseConfigOf(container)
+    await runMigrations(database)
+    const handle = createDb(database)
     sql = handle.sql
-    app = buildApp({ db: handle.db })
+    app = buildApp({ db: handle.db, devAuth: { companyId: TENANT, roles: ['admin'] } })
     await app.ready()
   }, 180_000)
 

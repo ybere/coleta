@@ -3,6 +3,7 @@ import { and, asc, eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { databaseConfigOf } from '../../../test/support/database-config'
 import { runMigrations } from '../../db/migrate'
 import { uuidv7 } from './repository'
 import { localities, localityVersions, producers } from './schema'
@@ -20,8 +21,9 @@ describe('catalog service (#26 versioning, transactional)', () => {
 
   beforeAll(async () => {
     container = await new PostgreSqlContainer('postgres:16-alpine').start()
-    await runMigrations(container.getConnectionUri())
-    sql = postgres(container.getConnectionUri())
+    const database = databaseConfigOf(container)
+    await runMigrations(database)
+    sql = postgres(database)
     db = drizzle(sql)
     service = createCatalogService(db)
   }, 180_000)

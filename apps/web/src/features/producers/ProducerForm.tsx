@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react'
 import { uuidv7 } from '../../lib/ids'
-import { sdk } from '../../lib/sdk'
+import { useSdk } from '../../providers/app'
 import { type ProducerFormValues, planProducerCommands, runProducerPlan } from './diff'
 
 type LocalityOption = { id: string; name: string }
@@ -20,6 +20,7 @@ function initialValues(
 }
 
 export function ProducerForm({ producer, localities, onSaved }: ProducerFormProps) {
+  const sdk = useSdk()
   const [values, setValues] = useState<ProducerFormValues>(() =>
     initialValues(producer, localities),
   )

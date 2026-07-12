@@ -1,14 +1,15 @@
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
+import type { DatabaseConfig } from '../config'
 
 /**
  * Creates a Drizzle client over a postgres-js connection. Lazy: no connection is opened until the first
- * query, so importing this (or building the app) does not require a running database. The schema is wired
- * in a later task.
+ * query, so importing this (or building the app) does not require a running database.
+ *
+ * The connection options are passed in — this module never reads the environment (see CLAUDE.md).
  */
-export function createDb(connectionString = process.env.DATABASE_URL) {
-  if (!connectionString) throw new Error('DATABASE_URL is not set')
-  const sql = postgres(connectionString)
+export function createDb(config: DatabaseConfig) {
+  const sql = postgres(config)
   return { sql, db: drizzle(sql) }
 }
 export type DbHandle = ReturnType<typeof createDb>
