@@ -4,6 +4,17 @@
   "extends": ["@coleta/config/biome.base.json"],
   "overrides": [
     {
+      "includes": ["src/config.ts", "src/config.test.ts", "src/main.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noProcessEnv": "off",
+            "noRestrictedImports": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["**/*.css"],
       "linter": {
         "rules": {

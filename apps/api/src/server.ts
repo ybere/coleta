@@ -35,6 +35,13 @@ export function buildApp(opts: { db?: Db; devAuth: DevAuthConfig; isProduction?:
 // A top-level script: it reads the config once and passes the values down.
 export async function start() {
   const config = loadConfig()
+  // dev-auth injects a fixed tenant on every request, so booting it in production would serve every caller
+  // as the same company. The config withholds it there, and there is no real auth slice yet: refuse to run.
+  if (!config.devAuth) {
+    throw new Error(
+      'No authentication strategy: dev-auth is withheld in production and the real auth slice does not exist yet.',
+    )
+  }
   const { db } = createDb(config.database)
   const app = buildApp({
     db,

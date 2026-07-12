@@ -8,7 +8,24 @@
   },
   "linter": {
     "enabled": true,
-    "rules": { "recommended": true }
+    "rules": {
+      "recommended": true,
+      "style": {
+        "noProcessEnv": "error",
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "patterns": [
+              {
+                "group": ["**/config"],
+                "importNamePattern": "loadConfig",
+                "message": "Only a top-level entry point may call loadConfig(). Everything else receives the values as parameters (api) or through context (clients). Importing the config TYPES is fine. See CLAUDE.md > Configuration."
+              }
+            ]
+          }
+        }
+      }
+    }
   },
   "javascript": {
     "formatter": {

@@ -5,5 +5,26 @@
   "files": {
     "ignoreUnknown": true,
     "includes": ["**", "!prototype", "!docs", "!CONTEXT.md"]
-  }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "apps/api/src/config.ts",
+        "apps/api/src/config.test.ts",
+        "apps/api/src/server.ts",
+        "apps/api/src/db/migrate.ts",
+        "apps/mobile/config.ts",
+        "apps/mobile/__tests__/config.test.ts",
+        "apps/mobile/app/_layout.tsx"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noProcessEnv": "off",
+            "noRestrictedImports": "off"
+          }
+        }
+      }
+    }
+  ]
 }

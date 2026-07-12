@@ -4,6 +4,9 @@ import { z } from 'zod'
  * The ONE place the environment is read. Top-level scripts (the server entry point, the migration CLI)
  * call loadConfig once at startup and pass the values down; nothing else in the codebase touches
  * process.env. See the "Configuration" section in CLAUDE.md for the rationale.
+ *
+ * It validates what the API actually uses, and nothing else. The MINIO_* vars in the root .env belong to
+ * docker-compose today; they will be declared here by the slice that first uploads a file.
  */
 
 // Rejects "" as absent: an empty variable in a .env is a mistake, not a value.
@@ -11,29 +14,40 @@ const required = z.string().min(1)
 // Presence is checked before coercion, so an absent port reports "Required" rather than "received nan".
 const requiredPort = required.pipe(z.coerce.number().int().positive())
 
-const envSchema = z.object({
-  PORT: requiredPort.default('3000'),
-  NODE_ENV: required.default('development'),
-  POSTGRES_HOST: required,
-  POSTGRES_PORT: requiredPort,
-  POSTGRES_USER: required,
-  POSTGRES_PASSWORD: required,
-  POSTGRES_DB: required,
-  MINIO_ENDPOINT: required.url(),
-  MINIO_ACCESS_KEY: required,
-  MINIO_SECRET_KEY: required,
-  DEV_COMPANY_ID: required.uuid(),
-  DEV_ROLES: required.default('admin'),
-})
+const envSchema = z
+  .object({
+    PORT: requiredPort.default('3000'),
+    NODE_ENV: required.default('development'),
+    POSTGRES_HOST: required,
+    POSTGRES_PORT: requiredPort,
+    POSTGRES_USER: required,
+    POSTGRES_PASSWORD: required,
+    POSTGRES_DB: required,
+    // Only meaningful outside production, where dev-auth is the only authentication that exists.
+    DEV_COMPANY_ID: required.uuid().optional(),
+    DEV_ROLES: required.default('admin'),
+  })
+  .superRefine((e, ctx) => {
+    if (e.NODE_ENV !== 'production' && !e.DEV_COMPANY_ID) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['DEV_COMPANY_ID'],
+        message: 'Required outside production — dev-auth needs a tenant to inject',
+      })
+    }
+  })
 
 export type AppConfig = {
   server: { port: number; isProduction: boolean }
   database: DatabaseConfig
-  fileStorage: { endpoint: string; accessKey: string; secretKey: string }
-  devAuth: DevAuthConfig
+  /**
+   * Absent in production: dev-auth is a stand-in, not an authentication strategy, so the config refuses to
+   * hand it to a production process. `start()` then refuses to boot — see src/server.ts.
+   */
+  devAuth?: DevAuthConfig
 }
 
-/** Connection options, taken as-is by both postgres-js and drizzle-kit. No connection string anywhere. */
+/** Connection options, taken as-is by postgres-js. No connection string anywhere. */
 export type DatabaseConfig = {
   host: string
   port: number
@@ -52,8 +66,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new Error(`Invalid environment:\n  ${problems.join('\n  ')}`)
   }
   const e = parsed.data
+  const isProduction = e.NODE_ENV === 'production'
   return {
-    server: { port: e.PORT, isProduction: e.NODE_ENV === 'production' },
+    server: { port: e.PORT, isProduction },
     database: {
       host: e.POSTGRES_HOST,
       port: e.POSTGRES_PORT,
@@ -61,16 +76,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       password: e.POSTGRES_PASSWORD,
       database: e.POSTGRES_DB,
     },
-    fileStorage: {
-      endpoint: e.MINIO_ENDPOINT,
-      accessKey: e.MINIO_ACCESS_KEY,
-      secretKey: e.MINIO_SECRET_KEY,
-    },
-    devAuth: {
-      companyId: e.DEV_COMPANY_ID,
-      roles: e.DEV_ROLES.split(',')
-        .map((role) => role.trim())
-        .filter(Boolean),
-    },
+    devAuth:
+      isProduction || !e.DEV_COMPANY_ID
+        ? undefined
+        : {
+            companyId: e.DEV_COMPANY_ID,
+            roles: e.DEV_ROLES.split(',')
+              .map((role) => role.trim())
+              .filter(Boolean),
+          },
   }
 }

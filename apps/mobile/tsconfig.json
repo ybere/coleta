@@ -1,6 +1,11 @@
 {
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
+    // expo/tsconfig.base still sets moduleResolution "node" (node10), which TS 6 deprecates and TS 7 drops.
+    // Metro resolves package "exports" since SDK 52, so bundler resolution is both current and accurate —
+    // and it matches @coleta/config/tsconfig.base.json, which the other apps extend.
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,

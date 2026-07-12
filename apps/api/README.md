@@ -28,9 +28,11 @@ feeds the web (Vite) and mobile (Expo) apps, which each expose only their `VITE_
 | `PORT`            | API port (default 3000)                                                 |
 | `NODE_ENV`        | `production` hides `/dev/context` and the dev routes                    |
 | `POSTGRES_*`      | `HOST` `PORT` `USER` `PASSWORD` `DB` — the connection options                |
-| `DEV_COMPANY_ID`  | Tenant injected by **dev-auth** on every request (`req.company_id`)     |
+| `DEV_COMPANY_ID`  | Tenant injected by **dev-auth** on every request (`req.company_id`). Required outside production |
 | `DEV_ROLES`       | Comma-separated roles injected by dev-auth (`req.roles`)                |
-| `MINIO_*`         | Object storage (reserved for a later slice)                            |
+
+The config validates what the API actually uses, and nothing else — the `MINIO_*` vars in the root `.env`
+are read by `docker-compose.yml` today and will be declared here by the slice that first uploads a file.
 
 There is **no `DATABASE_URL`**. The five `POSTGRES_*` vars are the single source of truth: `docker-compose.yml`
 provisions the container from `USER`/`PASSWORD`/`DB`/`PORT` (falling back to the same defaults when `.env` is
@@ -40,8 +42,13 @@ sync. `createDb`/`runMigrations` take those options as a parameter — which is 
 them at their Testcontainers database.
 
 **dev-auth** (`src/plugins/dev-auth.ts`) is a stand-in for real authentication: an `onRequest` hook sets a
-fixed `company_id` + `roles` from env so tenant-scoped handlers work before the auth slice exists. Tenant
-and roles always come from the request context — never from the request payload.
+fixed `company_id` + `roles` so tenant-scoped handlers work before the auth slice exists. Tenant and roles
+always come from the request context — never from the request payload.
+
+Because it injects *one* tenant into *every* request, running it in production would serve every caller as the
+same company. That is not a comment, it is enforced: `loadConfig` **withholds `devAuth` when
+`NODE_ENV=production`**, and `start()` then refuses to boot ("no authentication strategy"). When the real auth
+slice lands, it becomes the production strategy; until then, this API has no production mode.
 
 ## Database & migrations
 

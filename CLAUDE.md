@@ -16,23 +16,40 @@ startup rather than at first use.
 
 | App | Parser | Shape | May call `loadConfig()` |
 | --- | --- | --- | --- |
-| `api` | `src/config.ts` | `server`, `database`, `fileStorage`, `devAuth` | `start()` in `src/server.ts`, the migration CLI in `src/db/migrate.ts` |
+| `api` | `src/config.ts` | `server`, `database`, `devAuth?` | `start()` in `src/server.ts`, the migration CLI in `src/db/migrate.ts` |
 | `web` | `src/config.ts` | `api` | `src/main.tsx` |
 | `mobile` | `config.ts` | `api` | `app/_layout.tsx` (the expo-router entry) |
 
-- **Nothing else touches `process.env` / `import.meta.env`, and nothing else calls the parser.** Importing
-  the config **types** is fine; calling the loader is not.
+**This table is enforced, not advisory.** Biome's `style/noProcessEnv` and a `style/noRestrictedImports`
+pattern (both in `packages/config/biome.base.json`) make it a lint error anywhere to read the environment or
+to import `loadConfig`. The allowlist of files that may — the parsers, the entry points above, and the
+parsers' own tests — lives in the `overrides` of `biome.json` (api + mobile) and `apps/web/biome.json` (web).
+Adding a file there is a deliberate architectural decision. Note the config files are plain `.json`: Biome
+silently falls back to its defaults if you put `//` comments in them.
+
+- **Importing the config *types* is fine; calling the loader is not.**
 - **API — pass values down as parameters:** `createDb(config.database)`, `buildApp({ devAuth, isProduction })`,
   `app.register(devAuth, config.devAuth)`. Modules, plugins, services and repositories take what they need.
 - **Clients — inject by context:** the entry point parses the config and hands it to `<AppProviders config>`,
-  which also builds the SDK client from it. Components and hooks read `useConfig()` / `useSdk()`. The
-  `lib/sdk.ts` of each client is a **factory** (`createAppSdk(config)`), never a module singleton.
+  which builds the SDK client from it. Components and hooks reach the API through `useSdk()`. Neither client
+  has an SDK module singleton.
 - Consequence, and the point of the rule: any module, hook or screen can be constructed in a test with plain
   values. Tests never mutate `process.env` and never mock the SDK module — they wrap the tree in
   `<SdkProvider sdk={fake}>`, and the API's integration suites pass their Testcontainers database straight in.
 - The rule has **no exceptions**. `drizzle.config.ts` configures no `dbCredentials` at all: `db:generate`
   diffs `schema.ts` against the migrations folder and never opens a connection. Migrations are applied by
   `src/db/migrate.ts`, which has the config.
+
+**Validate what the app uses, and nothing else.** The API's parser does not declare the `MINIO_*` vars: they
+are read by `docker-compose.yml` today, and the slice that first uploads a file will declare them. Requiring
+secrets for a subsystem the process never opens a socket to is ceremony, and ceremony is what gets
+`.optional()`-ed away later.
+
+**dev-auth is not a production strategy, and that is enforced in the config, not in a comment.** It injects
+one fixed tenant into every request, so in production it would serve every caller as the same company.
+`loadConfig` therefore **withholds `devAuth` when `NODE_ENV=production`** (and stops requiring `DEV_COMPANY_ID`
+there), and `start()` refuses to boot without an authentication strategy. Until the real auth slice lands,
+this API has no production mode — by construction.
 
 One root `.env` feeds all three apps, and the bundlers' prefixes are what keep it safe: only `VITE_`-prefixed
 vars reach the browser bundle and only `EXPO_PUBLIC_`-prefixed vars reach the app bundle, so the server
