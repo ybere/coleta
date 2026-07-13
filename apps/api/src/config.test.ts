@@ -9,8 +9,16 @@ const env = {
   POSTGRES_USER: 'coleta',
   POSTGRES_PASSWORD: 'coleta',
   POSTGRES_DB: 'coleta',
-  DEV_COMPANY_ID: '01890000-0000-7000-8000-000000000000',
-  DEV_ROLES: 'admin',
+  AUTH_TOKEN_SECRET: 'a-secret-long-enough-for-hs256-signing-0123456789',
+}
+
+const base = {
+  POSTGRES_HOST: 'localhost',
+  POSTGRES_PORT: '5432',
+  POSTGRES_USER: 'coleta',
+  POSTGRES_PASSWORD: 'secret',
+  POSTGRES_DB: 'coleta',
+  AUTH_TOKEN_SECRET: 'a-secret-long-enough-for-hs256-signing-0123456789',
 }
 
 describe('loadConfig', () => {
@@ -20,6 +28,7 @@ describe('loadConfig', () => {
         port: 3000,
         isProduction: false,
         corsOrigins: ['http://localhost:5173', 'http://localhost:8081'],
+        trustProxy: false,
       },
       database: {
         host: 'localhost',
@@ -28,9 +37,9 @@ describe('loadConfig', () => {
         password: 'coleta',
         database: 'coleta',
       },
-      devAuth: {
-        companyId: '01890000-0000-7000-8000-000000000000',
-        roles: ['admin'],
+      auth: {
+        tokenSecret: 'a-secret-long-enough-for-hs256-signing-0123456789',
+        cookieSecure: false,
       },
     })
   })
@@ -40,24 +49,17 @@ describe('loadConfig', () => {
     expect(loadConfig(withMinio)).toEqual(loadConfig(env))
   })
 
-  it('splits DEV_ROLES into a trimmed list', () => {
-    expect(loadConfig({ ...env, DEV_ROLES: 'admin, driver ,' }).devAuth?.roles).toEqual([
-      'admin',
-      'driver',
-    ])
-  })
-
   it('defaults the API port to 3000', () => {
     const { PORT: _omitted, ...withoutPort } = env
     expect(loadConfig(withoutPort).server.port).toBe(3000)
   })
 
   it('reports every invalid variable at once, not just the first', () => {
-    const broken = { ...env, POSTGRES_HOST: '', POSTGRES_PORT: 'abc', DEV_COMPANY_ID: 'nope' }
+    const broken = { ...env, POSTGRES_HOST: '', POSTGRES_PORT: 'abc', AUTH_TOKEN_SECRET: 'short' }
     const run = () => loadConfig(broken)
     expect(run).toThrow(/POSTGRES_HOST/)
     expect(run).toThrow(/POSTGRES_PORT/)
-    expect(run).toThrow(/DEV_COMPANY_ID/)
+    expect(run).toThrow(/AUTH_TOKEN_SECRET/)
   })
 
   it('treats an empty value as missing', () => {
@@ -74,31 +76,46 @@ describe('loadConfig', () => {
   })
 })
 
-describe('loadConfig — dev-auth is not a production strategy', () => {
-  // CORS_ORIGINS has no default in production, so a valid production env must carry it.
-  const production = { ...env, NODE_ENV: 'production', CORS_ORIGINS: 'https://app.coleta.com' }
-
-  it('marks production', () => {
-    expect(loadConfig(production).server.isProduction).toBe(true)
+describe('auth config', () => {
+  it('requires AUTH_TOKEN_SECRET in every environment', () => {
+    const { AUTH_TOKEN_SECRET: _omitted, ...withoutSecret } = base
+    expect(() => loadConfig(withoutSecret)).toThrow(/AUTH_TOKEN_SECRET/)
   })
 
-  it('withholds devAuth in production, even when the DEV_* vars are set', () => {
-    expect(loadConfig(production).devAuth).toBeUndefined()
+  it('rejects a secret too short to sign with', () => {
+    expect(() => loadConfig({ ...base, AUTH_TOKEN_SECRET: 'short' })).toThrow(/AUTH_TOKEN_SECRET/)
   })
 
-  it('does not require the DEV_* vars in production', () => {
-    const { DEV_COMPANY_ID: _a, DEV_ROLES: _b, ...bare } = production
-    expect(() => loadConfig(bare)).not.toThrow()
+  it('marks the cookie Secure in production', () => {
+    const config = loadConfig({
+      ...base,
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://app.coleta.com',
+    })
+    expect(config.auth.cookieSecure).toBe(true)
   })
 
-  it('requires DEV_COMPANY_ID outside production, where dev-auth is the only auth there is', () => {
-    const { DEV_COMPANY_ID: _omitted, ...withoutTenant } = env
-    expect(() => loadConfig(withoutTenant)).toThrow(/DEV_COMPANY_ID/)
+  it('leaves the cookie non-Secure in development, where there is no TLS', () => {
+    expect(loadConfig(base).auth.cookieSecure).toBe(false)
+  })
+
+  it('no longer knows anything about dev-auth', () => {
+    const config = loadConfig({ ...base, DEV_COMPANY_ID: 'ignored', DEV_ROLES: 'admin' })
+    expect('devAuth' in config).toBe(false)
+  })
+
+  it('parses TRUST_PROXY into the server config, defaulting to false', () => {
+    expect(loadConfig(base).server.trustProxy).toBe(false)
+    expect(loadConfig({ ...base, TRUST_PROXY: 'true' }).server.trustProxy).toBe(true)
   })
 })
 
 describe('loadConfig — CORS_ORIGINS', () => {
   const production = { ...env, NODE_ENV: 'production', CORS_ORIGINS: 'https://app.coleta.com' }
+
+  it('marks production', () => {
+    expect(loadConfig(production).server.isProduction).toBe(true)
+  })
 
   it('defaults to the local web and Expo-web dev servers outside production', () => {
     expect(loadConfig(env).server.corsOrigins).toEqual([

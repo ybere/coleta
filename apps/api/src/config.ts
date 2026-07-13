@@ -45,18 +45,11 @@ const envSchema = z
     POSTGRES_USER: required,
     POSTGRES_PASSWORD: required,
     POSTGRES_DB: required,
-    // Only meaningful outside production, where dev-auth is the only authentication that exists.
-    DEV_COMPANY_ID: required.uuid().optional(),
-    DEV_ROLES: required.default('admin'),
+    // 32 chars is the floor for an HS256 key that is not trivially attacked offline.
+    AUTH_TOKEN_SECRET: required.min(32, 'must be at least 32 characters'),
+    TRUST_PROXY: z.enum(['true', 'false']).default('false'),
   })
   .superRefine((e, ctx) => {
-    if (e.NODE_ENV !== 'production' && !e.DEV_COMPANY_ID) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['DEV_COMPANY_ID'],
-        message: 'Required outside production — dev-auth needs a tenant to inject',
-      })
-    }
     if (e.NODE_ENV === 'production' && !e.CORS_ORIGINS) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -76,13 +69,26 @@ const envSchema = z
 
 export type AppConfig = {
   /** `corsOrigins` is the exact allowlist echoed back to the browser — never a wildcard. */
-  server: { port: number; isProduction: boolean; corsOrigins: string[] }
+  server: {
+    port: number
+    isProduction: boolean
+    corsOrigins: string[]
+    /**
+     * Behind a load balancer, `req.ip` is the proxy unless Fastify is told how many hops to trust — and
+     * the per-IP OTP limit then throttles the whole system as one caller (5 sends/hour TOTAL). Off by
+     * default: naive `trustProxy: true` on a directly-exposed server lets any client spoof its IP via
+     * X-Forwarded-For, which un-limits the OTP send cap AND falsifies the session audit trail.
+     */
+    trustProxy: boolean
+  }
   database: DatabaseConfig
   /**
-   * Absent in production: dev-auth is a stand-in, not an authentication strategy, so the config refuses to
-   * hand it to a production process. `start()` then refuses to boot — see src/server.ts.
+   * `tokenSecret` is the root the token mint derives its keys from (HKDF): the JWT signing key and the
+   * pepper for every stored hash (session tokens, OTP codes, invite tokens). Rotating it invalidates all
+   * of them and logs everyone out — acceptable for a root secret; per-use rotation is what the HKDF
+   * split exists to enable later.
    */
-  devAuth?: DevAuthConfig
+  auth: { tokenSecret: string; cookieSecure: boolean }
 }
 
 /** Connection options, taken as-is by postgres-js. No connection string anywhere. */
@@ -93,8 +99,6 @@ export type DatabaseConfig = {
   password: string
   database: string
 }
-
-export type DevAuthConfig = { companyId: string; roles: string[] }
 
 /** Throws on an incomplete or invalid environment, naming every offending variable at once. */
 export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
@@ -112,6 +116,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       isProduction,
       // The superRefine above has already made CORS_ORIGINS non-optional in production.
       corsOrigins: splitList(e.CORS_ORIGINS ?? DEV_ORIGINS),
+      trustProxy: e.TRUST_PROXY === 'true',
     },
     database: {
       host: e.POSTGRES_HOST,
@@ -120,14 +125,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       password: e.POSTGRES_PASSWORD,
       database: e.POSTGRES_DB,
     },
-    devAuth:
-      isProduction || !e.DEV_COMPANY_ID
-        ? undefined
-        : {
-            companyId: e.DEV_COMPANY_ID,
-            roles: e.DEV_ROLES.split(',')
-              .map((role) => role.trim())
-              .filter(Boolean),
-          },
+    auth: {
+      tokenSecret: e.AUTH_TOKEN_SECRET,
+      // A Secure cookie is refused by the browser over plain http, so it cannot be on in local dev.
+      cookieSecure: isProduction,
+    },
   }
 }
