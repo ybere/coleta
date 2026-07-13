@@ -16,7 +16,11 @@ const env = {
 describe('loadConfig', () => {
   it('parses the environment into a hierarchical config', () => {
     expect(loadConfig(env)).toEqual({
-      server: { port: 3000, isProduction: false },
+      server: {
+        port: 3000,
+        isProduction: false,
+        corsOrigins: ['http://localhost:5173', 'http://localhost:8081'],
+      },
       database: {
         host: 'localhost',
         port: 5432,
@@ -71,7 +75,8 @@ describe('loadConfig', () => {
 })
 
 describe('loadConfig — dev-auth is not a production strategy', () => {
-  const production = { ...env, NODE_ENV: 'production' }
+  // CORS_ORIGINS has no default in production, so a valid production env must carry it.
+  const production = { ...env, NODE_ENV: 'production', CORS_ORIGINS: 'https://app.coleta.com' }
 
   it('marks production', () => {
     expect(loadConfig(production).server.isProduction).toBe(true)
@@ -89,5 +94,47 @@ describe('loadConfig — dev-auth is not a production strategy', () => {
   it('requires DEV_COMPANY_ID outside production, where dev-auth is the only auth there is', () => {
     const { DEV_COMPANY_ID: _omitted, ...withoutTenant } = env
     expect(() => loadConfig(withoutTenant)).toThrow(/DEV_COMPANY_ID/)
+  })
+})
+
+describe('loadConfig — CORS_ORIGINS', () => {
+  const production = { ...env, NODE_ENV: 'production', CORS_ORIGINS: 'https://app.coleta.com' }
+
+  it('defaults to the local web and Expo-web dev servers outside production', () => {
+    expect(loadConfig(env).server.corsOrigins).toEqual([
+      'http://localhost:5173',
+      'http://localhost:8081',
+    ])
+  })
+
+  it('splits the list into trimmed origins', () => {
+    const origins = loadConfig({
+      ...env,
+      CORS_ORIGINS: 'https://app.coleta.com, https://admin.coleta.com ,',
+    }).server.corsOrigins
+    expect(origins).toEqual(['https://app.coleta.com', 'https://admin.coleta.com'])
+  })
+
+  it('requires CORS_ORIGINS in production — there is no sane default for a deployed origin', () => {
+    const { CORS_ORIGINS: _omitted, ...withoutOrigins } = production
+    expect(() => loadConfig(withoutOrigins)).toThrow(/CORS_ORIGINS/)
+  })
+
+  it('accepts an explicit list in production', () => {
+    const config = loadConfig({ ...production, CORS_ORIGINS: 'https://app.coleta.com' })
+    expect(config.server.corsOrigins).toEqual(['https://app.coleta.com'])
+  })
+
+  it('rejects an entry that is not a bare origin, which would silently never match', () => {
+    // A path or a trailing slash is the classic mistake: the browser sends `Origin: https://app.coleta.com`,
+    // so `https://app.coleta.com/` would compare unequal and every request would be blocked at runtime.
+    expect(() => loadConfig({ ...env, CORS_ORIGINS: 'https://app.coleta.com/' })).toThrow(
+      /CORS_ORIGINS/,
+    )
+    expect(() => loadConfig({ ...env, CORS_ORIGINS: 'app.coleta.com' })).toThrow(/CORS_ORIGINS/)
+  })
+
+  it('treats an empty value as missing', () => {
+    expect(() => loadConfig({ ...production, CORS_ORIGINS: '' })).toThrow(/CORS_ORIGINS/)
   })
 })

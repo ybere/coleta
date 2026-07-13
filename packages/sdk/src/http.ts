@@ -15,16 +15,27 @@ export class SdkError extends Error {
   }
 }
 
+/** A write: every one of them sends a JSON body and parses a JSON response through its schema. */
+interface Write {
+  <T>(path: string, body: unknown, responseSchema: z.ZodType<T>): Promise<T>
+}
+
 export interface Http {
-  post<T>(path: string, body: unknown, responseSchema: z.ZodType<T>): Promise<T>
   get<T>(
     path: string,
     query: Record<string, unknown> | undefined,
     responseSchema: z.ZodType<T>,
   ): Promise<T>
+  post: Write
+  put: Write
+  patch: Write
+  delete: Write
 }
 
 export function createHttp(config: SdkConfig): Http {
+  // The API speaks JSON and nothing else, so every request declares it — which is also what makes each
+  // one non-simple and therefore preflighted. See the API's CORS allowlist in apps/api/src/server.ts:
+  // content-type and authorization are exactly the headers it permits.
   const headers = (): Record<string, string> => ({
     'content-type': 'application/json',
     ...(config.token ? { authorization: `Bearer ${config.token}` } : {}),
@@ -45,15 +56,19 @@ export function createHttp(config: SdkConfig): Http {
     return schema.parse(json)
   }
 
-  return {
-    async post(path, body, responseSchema) {
+  /** The one request path every write goes through; the verb is all that differs. */
+  const write =
+    (method: 'POST' | 'PUT' | 'PATCH' | 'DELETE'): Write =>
+    async (path, body, responseSchema) => {
       const res = await fetch(`${config.baseUrl}${path}`, {
-        method: 'POST',
+        method,
         headers: headers(),
         body: JSON.stringify(body),
       })
       return parse(res, responseSchema)
-    },
+    }
+
+  return {
     async get(path, query, responseSchema) {
       const res = await fetch(`${config.baseUrl}${path}${toQueryString(query)}`, {
         method: 'GET',
@@ -61,5 +76,9 @@ export function createHttp(config: SdkConfig): Http {
       })
       return parse(res, responseSchema)
     },
+    post: write('POST'),
+    put: write('PUT'),
+    patch: write('PATCH'),
+    delete: write('DELETE'),
   }
 }
