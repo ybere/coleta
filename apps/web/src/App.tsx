@@ -19,6 +19,9 @@ function Shell() {
         <Link to="/localities" className="font-medium text-primary">
           Localidades
         </Link>
+        <Link to="/team" className="font-medium text-primary">
+          Equipe
+        </Link>
         <span className="ml-auto">{company?.name}</span>
         <button type="button" onClick={signOut}>
           Sair
