@@ -5,6 +5,7 @@ import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { databaseConfigOf } from '../../../test/support/database-config'
 import { runMigrations } from '../../db/migrate'
+import { companies } from '../identity/schema'
 import { uuidv7 } from './repository'
 import { localities, localityVersions, producers } from './schema'
 import { createCatalogService } from './service'
@@ -26,6 +27,9 @@ describe('catalog service (#26 versioning, transactional)', () => {
     sql = postgres(database)
     db = drizzle(sql)
     service = createCatalogService(db)
+    // Seed the two tenants that own catalog rows so company_id satisfies its FK.
+    await db.insert(companies).values({ id: TENANT_A, name: 'Test Dairy' })
+    await db.insert(companies).values({ id: TENANT_B, name: 'Other Dairy' })
   }, 180_000)
 
   afterAll(async () => {

@@ -5,6 +5,7 @@ import type postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb } from '../src/db/client'
 import { runMigrations } from '../src/db/migrate'
+import { companies } from '../src/modules/identity/schema'
 import { buildApp } from '../src/server'
 import { databaseConfigOf } from './support/database-config'
 
@@ -32,6 +33,8 @@ describe('catalog routes (full stack)', () => {
     await runMigrations(database)
     const handle = createDb(database)
     sql = handle.sql
+    // Seed the tenant dev-auth injects so catalog rows satisfy the company_id FK.
+    await handle.db.insert(companies).values({ id: TENANT, name: 'Test Dairy' })
     app = buildApp({ db: handle.db, devAuth: { companyId: TENANT, roles: ['admin'] } })
     await app.ready()
   }, 180_000)

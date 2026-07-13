@@ -11,6 +11,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core'
+import { companies } from '../identity/schema'
 
 /**
  * Enum matching @coleta/core VersionReason union exactly.
@@ -36,7 +37,9 @@ export const localities = pgTable(
   'localities',
   {
     id: uuid('id').primaryKey(),
-    companyId: uuid('company_id').notNull(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id),
     name: text('name').notNull(),
     address: text('address'),
     lat: doublePrecision('lat'),
@@ -82,7 +85,9 @@ export const producers = pgTable(
   'producers',
   {
     id: uuid('id').primaryKey(),
-    companyId: uuid('company_id').notNull(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id),
     name: text('name').notNull(),
     phone: text('phone'),
     localityId: uuid('locality_id')

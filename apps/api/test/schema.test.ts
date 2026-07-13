@@ -5,6 +5,7 @@ import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { runMigrations } from '../src/db/migrate'
 import { localities, localityVersions, producers } from '../src/modules/catalog/schema'
+import { companies } from '../src/modules/identity/schema'
 import { databaseConfigOf } from './support/database-config'
 
 // Valid UUIDv7 literals (version nibble 7, variant 8-b). Two tenants.
@@ -25,6 +26,8 @@ describe('catalog schema', () => {
     await runMigrations(database)
     sql = postgres(database)
     db = drizzle(sql)
+    // Seed the tenant that owns the catalog rows below so company_id satisfies its FK.
+    await db.insert(companies).values({ id: T1, name: 'Test Dairy' })
   }, 180_000)
 
   afterAll(async () => {
