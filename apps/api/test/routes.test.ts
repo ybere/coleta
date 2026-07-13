@@ -40,7 +40,12 @@ describe('catalog routes (full stack)', () => {
     sql = handle.sql
     // Seed the tenant the access token is scoped to, so catalog rows satisfy the company_id FK.
     await handle.db.insert(companies).values({ id: TENANT, name: 'Test Dairy' })
-    app = buildApp({ db: handle.db, authSecret: SECRET })
+    app = buildApp({
+      db: handle.db,
+      authSecret: SECRET,
+      cookieSecure: false,
+      corsOrigins: ['http://localhost:5173'],
+    })
     await app.ready()
 
     // An admin access token scoped to TENANT — requireCompany reads the tenant from it (signature only,

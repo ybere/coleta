@@ -5,8 +5,9 @@ apps (an API, an Admin Web SPA, and a React Native/Expo app) on top of shared, f
 
 The current codebase is a **walking skeleton**: the **Catalog** domain (producers + localities) is
 implemented end-to-end — Zod contracts → Fastify API (with composition versioning #26) → typed SDK → Admin
-Web → mobile — to exercise every layer and the toolchain. Authentication is not part of this slice: a
-**dev-auth** plugin injects a fixed `company_id` + roles from env (real auth is a later slice).
+Web → mobile — to exercise every layer and the toolchain. Authentication is real: a passwordless OTP login
+issues an opaque session, and a per-company access-token JWT scopes every request (see
+`apps/api/README.md` and `docs/adr/`).
 
 ## Layout
 

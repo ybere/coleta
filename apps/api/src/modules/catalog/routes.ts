@@ -42,57 +42,67 @@ const notFound = z.object({ message: z.string() })
 export const catalogRoutes: FastifyPluginAsyncZod<CatalogRoutesOptions> = async (app, opts) => {
   const { service, queries } = opts
 
+  // Commands are admin-only; queries are open to ANY active member, because the driver reads the catalog.
+  const admin = [app.requireCompany, app.requireRole('admin')]
+  const member = app.requireCompany
+
   app.post(
     '/create-producer',
-    { schema: { body: createProducer, response: { 200: commandResult } } },
+    { preHandler: admin, schema: { body: createProducer, response: { 200: commandResult } } },
     (req) => service.createProducer(req.company_id, req.body),
   )
 
   app.post(
     '/describe-producer',
-    { schema: { body: describeProducer, response: { 200: commandResult } } },
+    { preHandler: admin, schema: { body: describeProducer, response: { 200: commandResult } } },
     (req) => service.describeProducer(req.company_id, req.body),
   )
 
   app.post(
     '/move-producer',
-    { schema: { body: moveProducer, response: { 200: commandResult } } },
+    { preHandler: admin, schema: { body: moveProducer, response: { 200: commandResult } } },
     (req) => service.moveProducer(req.company_id, req.body),
   )
 
   app.post(
     '/set-producer-active',
-    { schema: { body: setProducerActive, response: { 200: commandResult } } },
+    { preHandler: admin, schema: { body: setProducerActive, response: { 200: commandResult } } },
     (req) => service.setProducerActive(req.company_id, req.body),
   )
 
   app.post(
     '/create-locality',
-    { schema: { body: createLocality, response: { 200: commandResult } } },
+    { preHandler: admin, schema: { body: createLocality, response: { 200: commandResult } } },
     (req) => service.createLocality(req.company_id, req.body),
   )
 
   app.post(
     '/describe-locality',
-    { schema: { body: describeLocality, response: { 200: commandResult } } },
+    { preHandler: admin, schema: { body: describeLocality, response: { 200: commandResult } } },
     (req) => service.describeLocality(req.company_id, req.body),
   )
 
   app.post(
     '/set-locality-active',
-    { schema: { body: setLocalityActive, response: { 200: commandResult } } },
+    { preHandler: admin, schema: { body: setLocalityActive, response: { 200: commandResult } } },
     (req) => service.setLocalityActive(req.company_id, req.body),
   )
 
   app.get(
     '/producers',
-    { schema: { querystring: producersQuery, response: { 200: producersResult } } },
+    {
+      preHandler: member,
+      schema: { querystring: producersQuery, response: { 200: producersResult } },
+    },
     (req) => queries.listProducers(req.company_id, req.query),
   )
 
   app.get(
     '/producer',
-    { schema: { querystring: producerQuery, response: { 200: producerDetail, 404: notFound } } },
+    {
+      preHandler: member,
+      schema: { querystring: producerQuery, response: { 200: producerDetail, 404: notFound } },
+    },
     async (req, reply) => {
       const detail = await queries.getProducer(req.company_id, req.query.producer_id)
       if (!detail) return reply.code(404).send({ message: 'producer not found' })
@@ -102,13 +112,19 @@ export const catalogRoutes: FastifyPluginAsyncZod<CatalogRoutesOptions> = async 
 
   app.get(
     '/localities',
-    { schema: { querystring: localitiesQuery, response: { 200: localitiesResult } } },
+    {
+      preHandler: member,
+      schema: { querystring: localitiesQuery, response: { 200: localitiesResult } },
+    },
     (req) => queries.listLocalities(req.company_id, req.query),
   )
 
   app.get(
     '/locality',
-    { schema: { querystring: localityQuery, response: { 200: localityDetail, 404: notFound } } },
+    {
+      preHandler: member,
+      schema: { querystring: localityQuery, response: { 200: localityDetail, 404: notFound } },
+    },
     async (req, reply) => {
       const detail = await queries.getLocality(req.company_id, req.query.locality_id)
       if (!detail) return reply.code(404).send({ message: 'locality not found' })
