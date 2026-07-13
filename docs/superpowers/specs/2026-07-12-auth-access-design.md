@@ -22,7 +22,10 @@ o `origem` de um evento é carimbado pelo **papel de quem manda o comando**; `ro
 motorista titular e substituto. Nada disso existe.
 
 **Critério de sucesso da fatia, em uma linha:** o `throw` do `server.ts:63` é removido, e a API sobe em
-produção porque passou a ter uma estratégia de autenticação de verdade.
+produção porque passou a ter uma estratégia de autenticação de verdade. (Em produção a **mensageria**
+fica desativada até a fatia do provedor — a API sobe e serve, mas `request-otp` responde
+`rejected('messaging_unavailable')`; o stub que loga códigos OTP não existe lá, por construção.
+Ver §5 e ADR-0006.)
 
 ### Escopo
 
@@ -92,7 +95,9 @@ Seis tabelas novas. Nomes de colunas em inglês, como todo o código do projeto.
 `id` · `user_id` (FK) · `token_hash` · `client_hints` (jsonb) · `user_agent` · `created_ip` (inet) ·
 `ip_location` (jsonb, nulável) · `created_at` · `last_activity_at` · `expires_at` · `revoked_at?`
 
-- **Cross-company** e deslizante (teto ~90 dias, renovada a cada uso).
+- **Cross-company**, com **TTL fixo de 90 dias**: `expires_at` é gravado no `confirm-otp` e nunca
+  estendido — depois disso, novo OTP. `last_activity_at` é metadado (para a futura tela de sessões) e
+  não alimenta decisão nenhuma. (Justificativa da rejeição do modelo deslizante: ADR-0004.)
 - O token vai **hasheado**, como senha: se o banco vazar, os tokens não são reutilizáveis.
 - `client_hints` é populado por **dois caminhos**: na Admin Web, a partir dos headers `Sec-CH-UA-*`;
   no app, o cliente monta o mesmo JSON explicitamente (`expo-device` fornece modelo, SO e versão).
@@ -124,7 +129,7 @@ ser deliberada — não faz parte desta fatia definir a política, mas o ponto f
 > empresa](../../adr/0004-sessao-opaca-e-access-token-jwt.md). Esta seção diz **o que construir**.
 
 - **Refresh token (sessão):** opaco, 32 bytes aleatórios, guardado **hasheado** em
-  `sessions.token_hash`. ~90 dias, deslizante, revogável. **Cross-company** — não carrega
+  `sessions.token_hash`. 90 dias (TTL fixo), revogável. **Cross-company** — não carrega
   `company_id`.
 - **Access token:** **JWT (HS256)**, TTL ~15 min, com `session_id`, `user_id`, `company_id`,
   `roles[]`. Autenticar um request **não toca o banco**.
@@ -154,11 +159,15 @@ Existem **dois tipos de credencial no mesmo header**, e a distinção é semânt
 | Guard | Credencial | Endpoints |
 | --- | --- | --- |
 | _(nenhum)_ | público | `auth/request-otp`, `auth/confirm-otp` |
-| `requireSession` | refresh token (cookie ou header) | `auth/issue-access-token`, `auth/end-session`, `auth/profile`, `access/my-companies` |
+| `requireSession` | refresh token (cookie ou header) | `auth/issue-access-token`, `auth/end-session`, `auth/profile`, `auth/my-companies` |
 | `requireCompany` | access token (JWT) | todo `access/*` de admin, todo `catalog/*` |
 
 Um access token não serve para listar suas empresas; uma sessão não serve para criar um produtor.
 Cada rota declara o seu guard.
+
+**Todo endpoint `requireSession` vive sob `/v1/auth` — por isso `my-companies` é `auth/my-companies`,
+não `access/`.** O cookie de sessão da web tem `Path=/v1/auth` (§4); o browser não o envia para
+nenhum outro mount point, e os testes não denunciam a violação (`app.inject` ignora o Path).
 
 > **Nota:** `access/invite-by-token` seria um quarto modo (o token do deep-link **é** a credencial),
 > mas ele é adiado junto com a tela 16 — ver §6. Quando entrar, entra como endpoint **público**
@@ -192,9 +201,12 @@ O que construir:
 > **Decisão e justificativa:** [ADR-0006 — Mensageria é uma porta, não uma
 > integração](../../adr/0006-mensageria-como-porta.md).
 
-O que construir: a interface `MessagingPort` (um método, `deliver`, idempotente por `requester_key`,
-com as templates `otp` e `invite`), e **apenas o stub de dev**, que escreve no logger do Fastify.
-Injetada **como parâmetro** nos serviços de `auth` e `access`.
+O que construir: a interface `MessagingPort` (um método, `deliver`; `requester_key` é a identidade
+**estável** da entrega lógica — `otp:<otpId>` / `invite:<inviteId>`, reenvio **reusa** a chave — com
+as templates `otp` e `invite`), e **apenas o stub de dev**, que escreve no logger. Injetada **como
+parâmetro** nos serviços de `auth` e `access` — como `MessagingPort | null`: **em produção ela é
+`null`** até a fatia do provedor, e `request-otp`/`create-invite` respondem
+`rejected('messaging_unavailable')` sem gerar (nem logar) código algum.
 
 Fora da fatia: tabela de entregas, `messaging/delivery-status`, webhook de callback.
 
@@ -207,25 +219,25 @@ Fora da fatia: tabela de entregas, `messaging/delivery-status`, webhook de callb
 carrega um `id` UUIDv7 do cliente (identidade + idempotência); `company`/`roles`/`origin`/`author` vêm
 **do token, nunca do payload**.
 
-### `auth` (5)
+### `auth` (6)
 
 | Endpoint | Guard | Nota |
 | --- | --- | --- |
-| `POST /v1/auth/request-otp` | público | Reenvio **é o mesmo comando**. Rate-limit: 60s de cooldown, 5/hora por telefone **e** por IP. Código de **6 dígitos**, expira em 10 min. |
+| `POST /v1/auth/request-otp` | público | Reenvio **é o mesmo comando**. Rate-limit: 60s de cooldown, 5/hora por telefone **e** por IP. Código de **6 dígitos**, expira em 10 min. Em produção sem provedor: `rejected('messaging_unavailable')`. |
 | `POST /v1/auth/confirm-otp` | público | Máx 5 tentativas por código. Emite a sessão. **Se houver convite pendente para o telefone, converte em membership aqui** (§7). Retorna `{ companies[] }` (0, 1 ou N). **Nunca emite access token.** |
 | `POST /v1/auth/issue-access-token` | `requireSession` | Refresh **e** troca de empresa. **Sempre explícito**, mesmo com uma única membership. |
 | `POST /v1/auth/end-session` | `requireSession` | `scope: current \| all`. Invalida a sessão; os JWTs já emitidos expiram em ≤15 min. (O parâmetro `session_id?`, que permite revogar um dispositivo específico, entra junto com a tela de sessões.) |
 | `GET /v1/auth/profile` | `requireSession` | Nome, telefone, iniciais, idioma, papéis. Alimenta o cabeçalho da Admin Web. |
+| `GET /v1/auth/my-companies` | `requireSession` | **Cross-tenant** — servido pela sessão, não pelo access token. Vive em `auth/` porque o cookie de sessão só alcança `/v1/auth` (§3). É o silent refresh inteiro da Admin Web. |
 
-### `access` (7)
+### `access` (6)
 
 | Endpoint | Guard | Nota |
 | --- | --- | --- |
-| `POST /v1/access/create-invite` | `requireCompany` (admin) | **Hard reject guiado**: membership ativo → "já é membro"; convite pendente → "já convidado" (a UI oferece reenviar). Sem duplicata silenciosa. |
-| `POST /v1/access/resend-invite` | `requireCompany` (admin) | Só quando `status = pending`. |
+| `POST /v1/access/create-invite` | `requireCompany` (admin) | **Hard reject guiado**: membership ativo → "já é membro"; convite pendente → "já convidado" (a UI oferece reenviar). Sem duplicata silenciosa. O token do convite é guardado **hasheado**; o plaintext existe só na mensagem. |
+| `POST /v1/access/resend-invite` | `requireCompany` (admin) | Só quando `status = pending`. **Gera token novo** (o hash não se re-lê) — o link antigo morre — e reusa o mesmo `requester_key`. |
 | `POST /v1/access/set-roles` | `requireCompany` (admin) | Recebe o **conjunto completo**, não delta. Idempotente. **Hard reject: deixar a empresa sem admin.** |
 | `POST /v1/access/set-membership-status` | `requireCompany` (admin) | Soft delete/restore, mesmo comando parametrizado. **Hard reject: desativar o último admin.** |
-| `GET /v1/access/my-companies` | `requireSession` | **Cross-tenant** — por isso é servido pela sessão, não pelo access token. |
 | `GET /v1/access/members` | `requireCompany` (admin) | Convites e membros na **mesma lista**, discriminados por `type`. Keyset cursor, envelope `{ items[], next_cursor }`, **sem `total`**. `active_total` é campo **à parte** (contador de UI, não metadado de paginação). Ordenação: convites pendentes no topo (recentes primeiro) → ativas A–Z → inativas A–Z. |
 | `GET /v1/access/member` | `requireCompany` (admin) | Endpoint dedicado, `MemberDetail ⊃ MemberSummary`, com o bloco `pending_invite`. |
 

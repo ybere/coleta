@@ -7,6 +7,10 @@ O servidor **aceita o refresh token por dois transportes**, e cada superfície u
 | **Admin Web** | Cookie `HttpOnly; Secure; SameSite=Strict; Path=/v1/auth` | `httpOnly` defende de **XSS**, que é um ataque de browser. O JavaScript nunca vê o token. |
 | **App** | `expo-secure-store` + header `Authorization` | No React Native não há XSS, então `httpOnly` não protegeria de nada. O SecureStore usa Keychain/Keystore — respaldado por hardware. |
 
+**O `Path=/v1/auth` tem uma consequência dura: todo endpoint autenticado pela sessão PRECISA viver sob
+`/v1/auth`** (inclusive `my-companies`). O browser não envia o cookie para nenhum outro mount point, e
+os testes não denunciam a violação — `app.inject` ignora o Path do cookie. A regra é o mount point.
+
 **O access token nunca é persistido.** Vive só em RAM. No reload da página ele some, e a Admin Web se
 recupera sozinha chamando `auth/issue-access-token` — o cookie vai junto, automaticamente. É o padrão
 *silent refresh*.
@@ -28,8 +32,11 @@ const token = req.cookies.coleta_session ?? bearerFrom(req.headers.authorization
   depois; e o histórico do RN de perder cookies entre restarts no iOS, o que significaria motorista
   deslogado no meio da rota.
 
-- **`localStorage` na web também foi rejeitado.** É legível por qualquer XSS, e guardaria um token de
-  90 dias.
+- **`localStorage` na web também foi rejeitado — para TOKENS.** É legível por qualquer XSS, e
+  guardaria um token de 90 dias. A proibição não alcança o `company_id` escolhido: ele não é segredo
+  (aparece em toda tela do admin) e persisti-lo é o que evita re-escolher a empresa a cada reload.
+  No app, o par sessão + `company_id` persiste junto no SecureStore — a sessão sem a empresa não
+  emite access token (`issue-access-token` exige a empresa) e um cold start ficaria quebrado.
 
 ## Consequências
 

@@ -35,5 +35,14 @@ provedor real (WhatsApp prioritário, com fallback automático para SMS) vem num
   com um stub síncrono, seriam cerimônia. A fatia do provedor os traz.
 
 - **Em desenvolvimento, o código do OTP aparece no log.** É assim que se loga manualmente, e é assim
-  que o teste ponta-a-ponta loga. Isso é aceitável exatamente porque o stub **não existe em produção**:
-  a fatia do provedor real é pré-requisito do primeiro deploy com usuários.
+  que o teste ponta-a-ponta loga. Isso é aceitável exatamente porque o stub **não existe em produção —
+  e isso é imposto por construção, não por convenção**: `start()` só liga o stub fora de produção; em
+  produção passa `messaging: null`, e com a porta nula `request-otp` responde
+  `rejected('messaging_unavailable')` **sem gerar código nenhum** (não há o que vazar num log que a
+  equipe de infra lê). A API sobe em produção; o login passa a funcionar no dia em que a fatia do
+  provedor substituir o null por uma porta — e nenhum caller muda.
+
+- **`requester_key` é a identidade ESTÁVEL de uma entrega lógica** (`otp:<otpId>`,
+  `invite:<inviteId>` — sempre o id do agregado, nunca o id de um comando). Reenviar **reusa a mesma
+  chave**: é a mesma entrega lógica, re-disparada — a futura tabela de entregas deduplica a criação
+  pela chave e conta o re-disparo como `attempts++`. A porta **não** é um fusível at-most-once.

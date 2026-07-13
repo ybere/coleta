@@ -27,7 +27,9 @@
 - **Time is injected.** Any function whose behavior depends on the clock takes `now: Date` as a parameter. No `Date.now()` inside domain logic.
 - **Roles are exactly `admin` | `driver`.**
 - **OTP is 6 digits.** Cooldown 60s between sends; max 5 sends per phone per hour; code expires in 10 min; max 5 verification attempts per code. Limits apply per phone AND per IP.
-- **Access token TTL: 15 minutes. Session TTL: 90 days, sliding.**
+- **Access token TTL: 15 minutes. Session TTL: 90 days, FIXED.** `expiresAt` is set once at `confirm-otp` and never extended — after 90 days the user re-authenticates by OTP, full stop. (`lastActivityAt` is recorded as metadata only and never feeds any decision.)
+- **Production boots with messaging DISABLED.** `start()` wires the dev messaging stub only outside production; in production it passes `messaging: null` and `request-otp` answers `rejected('messaging_unavailable')` without generating (or logging) any code. The real provider slice replaces the null with a port.
+- **Every session-authenticated endpoint lives under `/v1/auth`.** The web session cookie is scoped `Path=/v1/auth` (ADR-0005); a `requireSession` route mounted anywhere else simply never receives the cookie in a real browser. `app.inject` does not enforce cookie paths, so tests will NOT catch a violation — the mount point is the rule.
 
 ---
 
@@ -48,6 +50,7 @@
 - `src/modules/access/{repository,service,routes,index}.ts`
 - `src/modules/messaging/{port,dev-stub}.ts`
 - `src/auth/tokens.ts` — mint/verify the two token types. Pure but for `crypto`; no db, no fastify.
+- `src/lib/ids.ts` — `newUuidV7(now)`: every server-generated id (the contracts serialize ids as UUIDv7).
 - `src/plugins/auth.ts` — `requireSession` / `requireCompany`. **Replaces** `src/plugins/dev-auth.ts` (deleted).
 - `src/db/seed.ts` — bootstrap company + first admin.
 
@@ -61,7 +64,8 @@
 - `src/features/team/{TeamList,InviteForm,MemberDetail}.tsx`
 
 **`apps/mobile`**
-- `app/login.tsx`, `lib/tokenStore.ts`
+- `app/login.tsx`, `lib/tokenStore.ts`, `lib/ids.ts` — plus a reactive session gate in
+  `providers/app.tsx` / `app/_layout.tsx` (the TokenStore is a closure React cannot observe).
 
 ---
 
@@ -72,10 +76,10 @@ Stages are serial; tasks inside a stage marked **[parallel]** may run concurrent
 | Stage | Tasks | Deliverable |
 | --- | --- | --- |
 | **A — Pure rules** | 1, 2 | The two decisions that must never be wrong, testable without a database. |
-| **B — Contracts** | 3, then 4 & 5 [parallel] | The shared schemas API and SDK both derive from. |
-| **C — API** | 6 → 15 | Real auth end-to-end, `dev-auth` deleted, API boots in production. |
+| **B — Contracts** | 3 → 4 → 5 (serial: 5 imports from 4, and 4/5 both touch the package barrel) | The shared schemas API and SDK both derive from. |
+| **C — API** | 6 → 14, 14b, 15 | Real auth end-to-end, `dev-auth` deleted, API boots in production (with messaging disabled there until the provider slice). |
 | **D — SDK** | 16, 17 | Token store + transparent refresh + the two clients. |
-| **E — Clients** | 18 → 21 | Admin Web login, company picker, team screens; App login. |
+| **E — Clients** | 18 → 19 → 20 → 20b → 21 → 21b | Admin Web login, company picker, team screens; App login with a reactive session gate. |
 
 ---
 
@@ -451,8 +455,23 @@ describe('phone', () => {
     expect(phone.safeParse({ country_code: '55', number: '11987654321' }).success).toBe(false)
   })
 
+  it('rejects a country code starting with 0', () => {
+    expect(phone.safeParse({ country_code: '+055', number: '11987654321' }).success).toBe(false)
+  })
+
+  it('strips a leading zero (carrier prefix) from the number', () => {
+    expect(phone.parse({ country_code: '+55', number: '011987654321' })).toEqual({
+      country_code: '+55',
+      number: '11987654321',
+    })
+  })
+
   it('rejects a number with non-digits', () => {
     expect(phone.safeParse({ country_code: '+55', number: '11 98765-4321' }).success).toBe(false)
+  })
+
+  it('rejects a number shorter than 8 significant digits', () => {
+    expect(phone.safeParse({ country_code: '+55', number: '1234567' }).success).toBe(false)
   })
 
   it('rejects an empty number', () => {
@@ -461,6 +480,12 @@ describe('phone', () => {
 
   it('rejects a number longer than E.164 allows', () => {
     expect(phone.safeParse({ country_code: '+55', number: '1'.repeat(16) }).success).toBe(false)
+  })
+
+  it('rejects country code + number exceeding 15 digits combined', () => {
+    expect(
+      phone.safeParse({ country_code: '+595', number: '123456789012345' }).success,
+    ).toBe(false)
   })
 
   it('rejects extra keys', () => {
@@ -485,18 +510,31 @@ import { z } from 'zod'
  * The phone is the ONLY credential in this system — there is no email and no password. It is therefore
  * a value object, not a loose string, and it is stored split so that lookups never depend on formatting.
  *
- * Digits only, no separators: what the user types is normalised by the client before it gets here, and
- * the server compares what it stores. E.164 caps the subscriber number at 15 digits including the
- * country code, so 15 is a safe ceiling for the number alone.
+ * Normalisation happens HERE, not in the clients: the same real-world phone must never produce two
+ * distinct users, and the schema is the one place API, SDK, seed CLI and every client share. Clients
+ * strip separators; this contract strips the carrier-prefix leading zeros ("011 98765-4321" and
+ * "11 98765-4321" are the same phone) and enforces E.164's 15-digit total cap across both fields.
  */
-export const phone = z.object({
-  country_code: z
-    .string()
-    .regex(/^\+\d{1,3}$/, 'country code must be + followed by 1-3 digits'),
-  number: z
-    .string()
-    .regex(/^\d{1,15}$/, 'number must be 1-15 digits, no separators'),
-})
+export const phone = z
+  .object({
+    country_code: z
+      .string()
+      .regex(/^\+[1-9]\d{0,2}$/, 'country code must be + followed by 1-3 digits, no leading zero'),
+    number: z
+      .string()
+      .regex(/^\d{1,15}$/, 'number must be 1-15 digits, no separators')
+      .transform((n) => n.replace(/^0+/, ''))
+      .pipe(z.string().regex(/^[1-9]\d{7,14}$/, 'number must be 8-15 significant digits')),
+  })
+  .superRefine((p, ctx) => {
+    if (p.country_code.length - 1 + p.number.length > 15) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'country code + number must not exceed 15 digits (E.164)',
+        path: ['number'],
+      })
+    }
+  })
 
 export type Phone = z.infer<typeof phone>
 ```
@@ -511,7 +549,7 @@ export * from './common/phone'
 - [ ] **Step 5: Run tests to verify they pass**
 
 Run: `pnpm --filter @coleta/contracts test`
-Expected: PASS — 6 new tests, the 21 existing ones still green.
+Expected: PASS — 10 new tests, the 21 existing ones still green.
 
 - [ ] **Step 6: Commit**
 
@@ -535,7 +573,7 @@ git commit -m "feat(contracts): add the phone value object"
 
 **Interfaces:**
 - Consumes: `phone` (Task 3), `uuidV7` (existing, `src/common/ids.ts`), `commandResult` (existing).
-- Produces: `requestOtp`, `confirmOtp`, `issueAccessToken`, `endSession`, `clientHints`, `confirmOtpResult`, `accessTokenResult`, `profileResult`, `companySummary`, and their inferred types (`RequestOtp`, `ConfirmOtp`, `IssueAccessToken`, `EndSession`, `ConfirmOtpResult`, `AccessTokenResult`, `ProfileResult`, `CompanySummary`).
+- Produces: `requestOtp`, `confirmOtp`, `issueAccessToken`, `endSession`, `clientHints`, `confirmOtpResult`, `accessTokenResult`, `profileResult`, `companySummary`, `myCompaniesResult`, and their inferred types (`RequestOtp`, `ConfirmOtp`, `IssueAccessToken`, `EndSession`, `ConfirmOtpResult`, `AccessTokenResult`, `ProfileResult`, `CompanySummary`, `MyCompaniesResult`). `my-companies` is an AUTH contract, not an access one: it is authenticated by the session, and every session-authenticated endpoint lives under `/v1/auth` (see Global Constraints — the cookie's `Path` makes that a hard rule, not taste).
 
 - [ ] **Step 1: Write the failing test**
 
@@ -548,6 +586,7 @@ import {
   confirmOtpResult,
   endSession,
   issueAccessToken,
+  myCompaniesResult,
   profileResult,
   requestOtp,
 } from '../src/auth'
@@ -666,6 +705,12 @@ describe('profileResult', () => {
     expect(profileResult.safeParse(bad).success).toBe(false)
   })
 })
+
+describe('myCompaniesResult', () => {
+  it('carries the companies of the session, zero included', () => {
+    expect(myCompaniesResult.parse({ companies: [] }).companies).toEqual([])
+  })
+})
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -775,6 +820,14 @@ export const profileResult = z.object({
   roles: z.array(role),
 })
 export type ProfileResult = z.infer<typeof profileResult>
+
+/**
+ * Cross-tenant: served by the SESSION, not by a company-scoped token — which is why it lives in auth.
+ * The web session cookie is scoped `Path=/v1/auth`, so a session-authenticated route mounted anywhere
+ * else would simply never receive the cookie in a real browser.
+ */
+export const myCompaniesResult = z.object({ companies: z.array(companySummary) })
+export type MyCompaniesResult = z.infer<typeof myCompaniesResult>
 ```
 
 - [ ] **Step 5: Barrel it and export from the package root**
@@ -793,7 +846,7 @@ export * from './auth'
 - [ ] **Step 6: Run tests to verify they pass**
 
 Run: `pnpm --filter @coleta/contracts test`
-Expected: PASS — 15 new tests.
+Expected: PASS — 18 new tests.
 
 - [ ] **Step 7: Commit**
 
@@ -804,9 +857,9 @@ git commit -m "feat(contracts): add the auth commands and queries"
 
 ---
 
-### Task 5: `access` contracts **[parallel with Task 4]**
+### Task 5: `access` contracts **[serial, after Task 4]**
 
-**Depends on:** Task 3.
+**Depends on:** Tasks 3 AND 4 — `access/commands.ts` imports `role` from `../auth/commands`, and both tasks modify `packages/contracts/src/index.ts`. Running them in parallel would fail to compile and conflict on the barrel.
 
 **Files:**
 - Create: `packages/contracts/src/access/commands.ts`
@@ -816,8 +869,8 @@ git commit -m "feat(contracts): add the auth commands and queries"
 - Modify: `packages/contracts/src/index.ts`
 
 **Interfaces:**
-- Consumes: `phone` (Task 3), `uuidV7`, `cursorParams` and `paginated` (existing, `src/common/envelope.ts`), `role` (Task 4, from `../auth/commands`).
-- Produces: `createInvite`, `resendInvite`, `setRoles`, `setMembershipStatus`, `membersQuery`, `memberQuery`, `memberSummary`, `memberDetail`, `membersResult`, `myCompaniesResult` + inferred types.
+- Consumes: `phone` (Task 3), `uuidV7`, `cursorParams` (existing, `src/common/envelope.ts`), `role` (Task 4, from `../auth/commands`).
+- Produces: `createInvite`, `resendInvite`, `setRoles`, `setMembershipStatus`, `membersQuery`, `memberQuery`, `memberSummary`, `memberDetail`, `membersResult` + inferred types. (`myCompaniesResult` lives in the AUTH contracts — Task 4 — because the endpoint is session-authenticated and mounted under `/v1/auth`.)
 
 - [ ] **Step 1: Write the failing test**
 
@@ -997,7 +1050,6 @@ export type SetMembershipStatus = z.infer<typeof setMembershipStatus>
 ```ts
 // packages/contracts/src/access/queries.ts
 import { z } from 'zod'
-import { companySummary } from '../auth/queries'
 import { role } from '../auth/commands'
 import { cursorParams } from '../common/envelope'
 import { uuidV7 } from '../common/ids'
@@ -1071,10 +1123,6 @@ export const memberDetail = z.object({
     .optional(),
 })
 export type MemberDetail = z.infer<typeof memberDetail>
-
-/** Cross-tenant: served by the SESSION, not by a company-scoped token. */
-export const myCompaniesResult = z.object({ companies: z.array(companySummary) })
-export type MyCompaniesResult = z.infer<typeof myCompaniesResult>
 ```
 
 - [ ] **Step 5: Barrel it and export from the package root**
@@ -1093,7 +1141,7 @@ export * from './access'
 - [ ] **Step 6: Run tests to verify they pass**
 
 Run: `pnpm --filter @coleta/contracts test`
-Expected: PASS — 10 new tests.
+Expected: PASS — 11 new tests.
 
 - [ ] **Step 7: Commit**
 
@@ -1126,11 +1174,12 @@ The test asserts the constraints that carry meaning — the ones a careless migr
 
 ```ts
 // apps/api/test/identity-schema.test.ts
+import { role } from '@coleta/contracts'
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb } from '../src/db/client'
 import { runMigrations } from '../src/db/migrate'
-import { companies, memberships, users } from '../src/modules/identity/schema'
+import { companies, invites, memberships, roleEnum, users } from '../src/modules/identity/schema'
 import { databaseConfigOf } from './support/database-config'
 
 let container: StartedPostgreSqlContainer
@@ -1200,6 +1249,34 @@ describe('identity schema', () => {
       }),
     ).rejects.toThrow()
   })
+
+  it('refuses a second PENDING invite for the same phone in the same company', async () => {
+    const base = {
+      companyId: COMPANY,
+      phoneCountryCode: '+55',
+      phoneNumber: '11900000000',
+      roles: ['driver' as const],
+      expiresAt: new Date('2026-08-01T00:00:00Z'),
+    }
+    await db.insert(invites).values({
+      ...base,
+      id: '01890a5d-ac96-774b-bcce-b302099a8007',
+      tokenHash: 'hash-one',
+    })
+    await expect(
+      db.insert(invites).values({
+        ...base,
+        id: '01890a5d-ac96-774b-bcce-b302099a8008',
+        tokenHash: 'hash-two',
+      }),
+    ).rejects.toThrow()
+  })
+
+  it('keeps the pg role enum in lockstep with the contracts role enum', () => {
+    // Three sites define the roles (core type, contracts enum, pg enum) with no compile-time link
+    // between DB and contracts. This is the tripwire a future third role must trip.
+    expect([...roleEnum.enumValues].sort()).toEqual([...role.options].sort())
+  })
 })
 ```
 
@@ -1212,6 +1289,7 @@ Expected: FAIL — cannot resolve `../src/modules/identity/schema`.
 
 ```ts
 // apps/api/src/modules/identity/schema.ts
+import { sql } from 'drizzle-orm'
 import {
   boolean,
   index,
@@ -1223,6 +1301,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
 
@@ -1292,6 +1371,10 @@ export const memberships = pgTable(
 /**
  * invites — its OWN aggregate. An invite is not a membership: it becomes one at the first OTP login of
  * that phone. They share a list on screen 18 only because the admin thinks of them as one roster.
+ *
+ * An invite that outlives `expires_at` is treated as expired LAZILY: every query that means "pending"
+ * also filters `expires_at > now`. No sweep job — the row's status flips to 'expired' the day something
+ * actually needs to write it, and until then the filters make the state real.
  */
 export const invites = pgTable(
   'invites',
@@ -1305,23 +1388,41 @@ export const invites = pgTable(
     name: text('name'),
     roles: roleEnum('roles').array().notNull(),
     status: inviteStatusEnum('status').notNull().default('pending'),
-    /** The deep-link credential. Opaque and unique; the id stays out of the URL. */
-    token: text('token').notNull().unique(),
+    /**
+     * The deep-link credential — hashed, like every other credential in this schema. The plaintext
+     * token exists only inside the message that carries it; a database dump must never contain a
+     * usable deep link. (Losing the plaintext is fine: resending re-delivers, it never re-reads.)
+     */
+    tokenHash: text('token_hash').notNull().unique(),
     sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     acceptedAt: timestamp('accepted_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('invites_phone_idx').on(t.phoneCountryCode, t.phoneNumber)],
+  (t) => [
+    index('invites_phone_idx').on(t.phoneCountryCode, t.phoneNumber),
+    // The roster query is WHERE company_id = ? AND status = 'pending' — a FK does not create an index.
+    index('invites_company_status_idx').on(t.companyId, t.status),
+    // Two concurrent create-invite calls both pass a SELECT-based duplicate check (read committed);
+    // this partial unique is what actually guarantees "one pending invite per phone per company".
+    uniqueIndex('invites_pending_phone_uq')
+      .on(t.companyId, t.phoneCountryCode, t.phoneNumber)
+      .where(sql`status = 'pending'`),
+  ],
 )
 
 /**
- * sessions — the long, sliding, CROSS-COMPANY refresh credential (~90d).
+ * sessions — the long, CROSS-COMPANY refresh credential. The TTL is FIXED: `expires_at` is written once
+ * at confirm-otp and never extended, so after 90 days the user re-authenticates by OTP. `last_activity_at`
+ * is metadata for the future sessions screen; it feeds no decision.
  *
  * `token_hash` and never the token: if the database leaks, the rows are not reusable credentials.
  * `client_hints` is filled from the `Sec-CH-UA-*` headers on the web and from `expo-device` on the app —
  * same shape, two origins. `ip_location` stays NULL in this slice: we store the IP and can resolve it
  * later, rather than take on a geo-IP dependency for a screen that does not exist yet (spec §2).
+ *
+ * Retention: expired/revoked rows accumulate — `created_ip` is personal data (LGPD), and a purge policy
+ * is deliberately a future slice (the sessions screen wants recent history). Nothing here blocks it.
  */
 export const sessions = pgTable(
   'sessions',
@@ -1347,8 +1448,15 @@ export const sessions = pgTable(
  * otp_codes — this table IS the rate limit. Cooldown, hourly cap and attempt cap are all count queries
  * over it, scoped by phone AND by IP (see @coleta/core `checkOtpSend` / `checkOtpAttempt`).
  *
+ * The row id IS the command id the client sent (idempotency: a network retry of the same request-otp
+ * hits the PK and is answered `duplicate`, not a second code).
+ *
  * The code is stored as an HMAC, never in the clear: 6 digits is a million combinations, which a plain
  * hash in a leaked dump gives up instantly. The HMAC key is the server secret, so the dump alone is useless.
+ *
+ * Retention: rows are never deleted in this slice, and phone + IP are personal data (LGPD). The rate-limit
+ * queries only ever look one hour back, so a future `DELETE WHERE created_at < now() - interval '24h'`
+ * job is trivial — the `created_at` indexes below already serve it.
  */
 export const otpCodes = pgTable(
   'otp_codes',
@@ -1395,12 +1503,12 @@ schema: ['./src/modules/catalog/schema.ts', './src/modules/identity/schema.ts'],
 - [ ] **Step 5: Generate the migration**
 
 Run: `pnpm --filter @coleta/api db:generate`
-Expected: a new `apps/api/migrations/0002_*.sql` creating the two enums and the six tables. **Read it** and confirm it contains `users_phone_uq`, `memberships_user_company_uq`, and the FKs on `memberships`, `invites`, `sessions`. `db:generate` diffs the schema against the migrations folder and never opens a connection.
+Expected: a new `apps/api/migrations/0002_*.sql` creating the two enums and the six tables. **Read it** and confirm it contains `users_phone_uq`, `memberships_user_company_uq`, the partial unique `invites_pending_phone_uq` (with its `WHERE status = 'pending'`), `invites_company_status_idx`, and the FKs on `memberships`, `invites`, `sessions`. `db:generate` diffs the schema against the migrations folder and never opens a connection.
 
 - [ ] **Step 6: Run the test to verify it passes**
 
 Run: `pnpm --filter @coleta/api test identity-schema`
-Expected: PASS — 3 tests.
+Expected: PASS — 5 tests.
 
 - [ ] **Step 7: Commit**
 
@@ -1446,7 +1554,27 @@ import { companies } from '../identity/schema'
 Run: `pnpm --filter @coleta/api db:generate && pnpm --filter @coleta/api test`
 Expected: FAIL — the catalog integration tests insert rows with an invented `company_id` that no longer exists. This failure is the point: it proves the constraint bites.
 
-- [ ] **Step 3: Seed a company in the test fixtures**
+- [ ] **Step 3: Make the migration survive existing data**
+
+Every dev database already has catalog rows whose `company_id` (the old `DEV_COMPANY_ID`) has no
+`companies` row — `ADD CONSTRAINT` fails on them, and "recreate your database" is not a migration.
+Edit the generated `apps/api/migrations/0003_*.sql` and ADD this backfill ABOVE the generated
+`ALTER TABLE ... ADD CONSTRAINT` statements (editing a migration is fine before it is ever applied;
+drizzle's migrator runs the file as-is):
+
+```sql
+-- Adopt any orphan tenant ids left behind by dev-auth: give them a real companies row so the
+-- constraints below hold over existing data. Fresh databases select zero rows and skip this.
+INSERT INTO companies (id, name)
+SELECT DISTINCT company_id, 'Migrated company' FROM localities
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO companies (id, name)
+SELECT DISTINCT company_id, 'Migrated company' FROM producers
+ON CONFLICT (id) DO NOTHING;
+```
+
+- [ ] **Step 4: Seed a company in the test fixtures**
 
 In each of the three test files, before the catalog rows are inserted, insert the company the tests use. Example for `apps/api/src/modules/catalog/service.test.ts` — apply the same three lines wherever a `beforeAll`/`beforeEach` creates catalog rows, using whatever constant that file already uses for the tenant:
 
@@ -1459,12 +1587,12 @@ await db.insert(companies).values({ id: COMPANY_ID, name: 'Test Dairy' })
 await db.insert(companies).values({ id: OTHER_COMPANY_ID, name: 'Other Dairy' })
 ```
 
-- [ ] **Step 4: Run the whole API suite to verify it passes**
+- [ ] **Step 5: Run the whole API suite to verify it passes**
 
 Run: `pnpm --filter @coleta/api test`
 Expected: PASS — every catalog test green again, now against a real FK.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
 git add apps/api/src/modules/catalog/schema.ts apps/api/migrations apps/api/src/modules/catalog/service.test.ts apps/api/test/routes.test.ts apps/api/test/schema.test.ts
@@ -1511,7 +1639,9 @@ describe('createDevMessaging', () => {
     expect(lines[0]).toContain('+5511987654321')
   })
 
-  it('is idempotent by requester_key — a resend of the same key delivers once', async () => {
+  it('re-dispatches a resend of the SAME key — one logical delivery, two dispatches', async () => {
+    // Per the messaging contract, resending reuses the key: same logical delivery, attempts++.
+    // The future deliveries table dedupes CREATION by key; it never swallows a deliberate resend.
     const lines: string[] = []
     const messaging = createDevMessaging((msg) => lines.push(msg))
     const input = {
@@ -1524,7 +1654,8 @@ describe('createDevMessaging', () => {
     await messaging.deliver(input)
     await messaging.deliver(input)
 
-    expect(lines).toHaveLength(1)
+    expect(lines).toHaveLength(2)
+    expect(lines[1]).toContain('invite:01890a5d-ac96-774b-bcce-b302099a8057')
   })
 
   it('delivers two different keys separately', async () => {
@@ -1568,7 +1699,12 @@ import type { Phone } from '@coleta/contracts'
  * decision: neither the admin nor the user picks it.
  */
 export interface DeliverInput {
-  /** 'otp:<id>' | 'invite:<id>' — the same key must deliver at most once. */
+  /**
+   * 'otp:<otpId>' | 'invite:<inviteId>' — the STABLE identity of one logical delivery. A resend reuses
+   * the same key: it is the same logical delivery dispatched again (the future deliveries table will
+   * dedupe creation by this key and count re-dispatches as attempts). It is NOT an at-most-once fuse —
+   * the key must be stable across resends, which is why it carries the aggregate id, never a command id.
+   */
   requester_key: string
   /** The two templates the spec starts with. A third is a product decision, not a refactor. */
   template: 'otp' | 'invite'
@@ -1591,24 +1727,22 @@ import type { DeliverInput, MessagingPort } from './port'
  * The ONLY implementation in this slice: it writes the message to the log. In development that is how a
  * developer reads the OTP and signs in, and it is how the end-to-end test signs in.
  *
- * Acceptable precisely because it does not exist in production: the real provider is a prerequisite of
- * the first deploy with users. `start()` wires this stub only outside production.
+ * Acceptable precisely because it does not exist in production: `start()` wires this stub only outside
+ * production and passes `messaging: null` there, which makes `request-otp` answer
+ * `rejected('messaging_unavailable')` without ever generating (or logging) a code. The real provider
+ * slice replaces the null with a port — and no caller changes.
  *
- * Idempotency is in-memory, which is all a synchronous stub needs — the real provider persists it.
+ * Every call is dispatched: a resend with the same key is a deliberate re-dispatch of the same logical
+ * delivery, and swallowing it here would hide exactly the behaviour the real provider must have.
  */
 export function createDevMessaging(log: (message: string) => void): MessagingPort {
-  const delivered = new Set<string>()
-
   return {
     async deliver(input: DeliverInput): Promise<void> {
-      if (delivered.has(input.requester_key)) return
-      delivered.add(input.requester_key)
-
       const to = `${input.phone.country_code}${input.phone.number}`
       const params = Object.entries(input.params)
         .map(([k, v]) => `${k}=${v}`)
         .join(' ')
-      log(`[messaging:dev] template=${input.template} to=${to} ${params}`)
+      log(`[messaging:dev] key=${input.requester_key} template=${input.template} to=${to} ${params}`)
     },
   }
 }
@@ -1628,19 +1762,24 @@ git commit -m "feat(api): add the messaging port and its dev stub"
 
 ---
 
-### Task 9: The token mint **[parallel with Task 8]**
+### Task 9: The token mint and the server-side id **[parallel with Task 8]**
 
 **Depends on:** Task 4 (the `Role` type).
 
 Where the two credentials are made and checked. No database, no Fastify — so it is testable on its own.
+This task also creates the server's UUIDv7 helper: the contracts validate every id in a RESPONSE as
+UUIDv7 (`src/common/ids.ts`), and the route serializer enforces that — a service that generates ids with
+`randomUUID()` (v4) would 500 on serialization the first time it answers with an id it created.
 
 **Files:**
 - Modify: `apps/api/package.json` (add `jose`)
 - Create: `apps/api/src/auth/tokens.ts`
 - Create: `apps/api/test/tokens.test.ts`
+- Create: `apps/api/src/lib/ids.ts`
+- Create: `apps/api/test/ids.test.ts`
 
 **Interfaces:**
-- Produces: `ACCESS_TOKEN_TTL_SECONDS = 900`; `SESSION_TTL_DAYS = 90`; `interface AccessClaims { session_id, user_id, company_id, roles }`; `function createTokens(secret: string)` returning `{ newSessionToken, hashToken, newOtpCode, signAccessToken, verifyAccessToken }`.
+- Produces: `ACCESS_TOKEN_TTL_SECONDS = 900`; `SESSION_TTL_DAYS = 90`; `interface AccessClaims { session_id, user_id, company_id, roles }`; `function createTokens(secret: string)` returning `{ newSessionToken, hashToken, newOtpCode, signAccessToken, verifyAccessToken }`; `function newUuidV7(now: Date): string` (from `src/lib/ids.ts` — every server-generated id in Tasks 12/13/15 goes through it).
 
 - [ ] **Step 1: Add the dependency**
 
@@ -1705,7 +1844,9 @@ describe('otp codes', () => {
 describe('access tokens', () => {
   it('round-trips the claims', async () => {
     const jwt = await tokens.signAccessToken(CLAIMS, NOW)
-    const verified = await tokens.verifyAccessToken(jwt)
+    // The clock is ALWAYS injected: verifying "now" against a fixed NOW would silently start
+    // failing 15 minutes after the date in the fixture.
+    const verified = await tokens.verifyAccessToken(jwt, NOW)
     expect(verified).toEqual(CLAIMS)
   })
 
@@ -1747,7 +1888,7 @@ Expected: FAIL — cannot resolve `../src/auth/tokens`.
 
 ```ts
 // apps/api/src/auth/tokens.ts
-import { createHmac, randomBytes, randomInt } from 'node:crypto'
+import { createHmac, hkdfSync, randomBytes, randomInt } from 'node:crypto'
 import type { Role } from '@coleta/contracts'
 import { jwtVerify, SignJWT } from 'jose'
 
@@ -1771,15 +1912,24 @@ export interface AccessClaims {
 
 /** The secret is passed in — this module never reads the environment (see CLAUDE.md). */
 export function createTokens(secret: string) {
-  const key = new TextEncoder().encode(secret)
+  /**
+   * One env var, two DERIVED keys (HKDF): one signs JWTs, the other peppers stored hashes. The point is
+   * domain separation — the JWT signing key can later move to its own env var (and rotate on its own
+   * schedule) without invalidating every stored session and OTP hash, and no ciphertext of one use is
+   * ever a valid input to the other.
+   */
+  const derive = (info: string): Buffer => Buffer.from(hkdfSync('sha256', secret, '', info, 32))
+  const jwtKey = new Uint8Array(derive('coleta:jwt-signing'))
+  const hashPepper = derive('coleta:stored-hash-pepper')
 
   /**
    * HMAC, not a bare hash. A session token is 256 bits of entropy and could not be brute-forced either
    * way — but an OTP code is 6 digits, and a plain SHA-256 of a million possibilities is cracked from a
-   * leaked dump in milliseconds. Keying the hash with the server secret makes the dump alone worthless.
+   * leaked dump in milliseconds. Keying the hash with a server-secret-derived pepper makes the dump
+   * alone worthless.
    */
   const hashToken = (value: string): string =>
-    createHmac('sha256', secret).update(value).digest('base64url')
+    createHmac('sha256', hashPepper).update(value).digest('base64url')
 
   return {
     hashToken,
@@ -1801,13 +1951,13 @@ export function createTokens(secret: string) {
         .setProtectedHeader({ alg: 'HS256' })
         .setIssuedAt(issuedAt)
         .setExpirationTime(issuedAt + ACCESS_TOKEN_TTL_SECONDS)
-        .sign(key)
+        .sign(jwtKey)
     },
 
     /** Returns null on ANY failure — expired, forged, tampered, malformed. A guard wants a yes or a no. */
     async verifyAccessToken(token: string, now: Date = new Date()): Promise<AccessClaims | null> {
       try {
-        const { payload } = await jwtVerify(token, key, {
+        const { payload } = await jwtVerify(token, jwtKey, {
           algorithms: ['HS256'],
           currentDate: now,
         })
@@ -1832,11 +1982,78 @@ export type Tokens = ReturnType<typeof createTokens>
 Run: `pnpm --filter @coleta/api test tokens`
 Expected: PASS — 12 tests.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 6: Write the failing id test**
+
+```ts
+// apps/api/test/ids.test.ts
+import { uuidV7 } from '@coleta/contracts'
+import { describe, expect, it } from 'vitest'
+import { newUuidV7 } from '../src/lib/ids'
+
+const NOW = new Date('2026-07-12T12:00:00Z')
+
+describe('newUuidV7', () => {
+  it('produces an id the contracts accept as a UUIDv7', () => {
+    // The route serializer validates response ids against the contracts' uuidV7 — an id this
+    // helper mints MUST parse, or every response carrying a server-generated id 500s.
+    expect(uuidV7.safeParse(newUuidV7(NOW)).success).toBe(true)
+  })
+
+  it('never mints the same id twice', () => {
+    expect(newUuidV7(NOW)).not.toBe(newUuidV7(NOW))
+  })
+
+  it('orders by time — a later clock sorts lexicographically after an earlier one', () => {
+    const earlier = newUuidV7(NOW)
+    const later = newUuidV7(new Date(NOW.getTime() + 60_000))
+    expect(later > earlier).toBe(true)
+  })
+})
+```
+
+Run: `pnpm --filter @coleta/api test ids`
+Expected: FAIL — cannot resolve `../src/lib/ids`.
+
+- [ ] **Step 7: Write the id helper**
+
+```ts
+// apps/api/src/lib/ids.ts
+import { randomBytes } from 'node:crypto'
+
+/**
+ * UUIDv7 (RFC 9562): 48-bit unix-ms timestamp, then random. Every id the SERVER generates goes through
+ * here — the contracts validate response ids as UUIDv7, so `randomUUID()` (v4) would fail response
+ * serialization the first time a service answers with an id it created. Time-ordered ids also keep
+ * index pages append-mostly, which is a small free win.
+ *
+ * `now` is a parameter, like everywhere else: no `Date.now()` inside domain logic.
+ */
+export function newUuidV7(now: Date): string {
+  const bytes = randomBytes(16)
+  const ms = BigInt(now.getTime())
+  bytes[0] = Number((ms >> 40n) & 0xffn)
+  bytes[1] = Number((ms >> 32n) & 0xffn)
+  bytes[2] = Number((ms >> 24n) & 0xffn)
+  bytes[3] = Number((ms >> 16n) & 0xffn)
+  bytes[4] = Number((ms >> 8n) & 0xffn)
+  bytes[5] = Number(ms & 0xffn)
+  bytes[6] = (bytes[6] & 0x0f) | 0x70 // version 7
+  bytes[8] = (bytes[8] & 0x3f) | 0x80 // variant 10xx
+  const hex = bytes.toString('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+```
+
+- [ ] **Step 8: Run tests to verify they pass**
+
+Run: `pnpm --filter @coleta/api test ids`
+Expected: PASS — 3 tests.
+
+- [ ] **Step 9: Commit**
 
 ```bash
-git add apps/api/package.json apps/api/src/auth/tokens.ts apps/api/test/tokens.test.ts pnpm-lock.yaml
-git commit -m "feat(api): mint and verify the session and access tokens"
+git add apps/api/package.json apps/api/src/auth/tokens.ts apps/api/test/tokens.test.ts apps/api/src/lib/ids.ts apps/api/test/ids.test.ts pnpm-lock.yaml
+git commit -m "feat(api): mint and verify the session and access tokens; add the server-side uuidv7"
 ```
 
 ---
@@ -1896,6 +2113,11 @@ describe('auth config', () => {
     const config = loadConfig({ ...base, DEV_COMPANY_ID: 'ignored', DEV_ROLES: 'admin' })
     expect('devAuth' in config).toBe(false)
   })
+
+  it('parses TRUST_PROXY into the server config, defaulting to false', () => {
+    expect(loadConfig(base).server.trustProxy).toBe(false)
+    expect(loadConfig({ ...base, TRUST_PROXY: 'true' }).server.trustProxy).toBe(true)
+  })
 })
 ```
 
@@ -1917,11 +2139,24 @@ Expected: FAIL — `AUTH_TOKEN_SECRET` is not in the schema and `devAuth` is sti
 
 // In `AppConfig`, REMOVE `devAuth?: DevAuthConfig` and ADD:
   /**
-   * `tokenSecret` signs the access-token JWT and peppers every stored hash (session tokens, OTP codes).
-   * Rotating it invalidates every access token and logs everyone out — which is the intended behaviour
-   * of rotating a signing key.
+   * `tokenSecret` is the root the token mint derives its keys from (HKDF): the JWT signing key and the
+   * pepper for every stored hash (session tokens, OTP codes, invite tokens). Rotating it invalidates all
+   * of them and logs everyone out — acceptable for a root secret; per-use rotation is what the HKDF
+   * split exists to enable later.
    */
   auth: { tokenSecret: string; cookieSecure: boolean }
+
+// In the `server` shape of `AppConfig`, ADD:
+  /**
+   * Behind a load balancer, `req.ip` is the proxy unless Fastify is told how many hops to trust — and
+   * the per-IP OTP limit then throttles the whole system as one caller (5 sends/hour TOTAL). Off by
+   * default: naive `trustProxy: true` on a directly-exposed server lets any client spoof its IP via
+   * X-Forwarded-For, which un-limits the OTP send cap AND falsifies the session audit trail.
+   */
+  trustProxy: boolean
+
+// In `envSchema`, ADD:
+    TRUST_PROXY: z.enum(['true', 'false']).default('false'),
 
 // DELETE `export type DevAuthConfig = ...`
 
@@ -1931,6 +2166,9 @@ Expected: FAIL — `AUTH_TOKEN_SECRET` is not in the schema and `devAuth` is sti
       // A Secure cookie is refused by the browser over plain http, so it cannot be on in local dev.
       cookieSecure: isProduction,
     },
+
+// and ADD to the returned `server` object:
+    trustProxy: e.TRUST_PROXY === 'true',
 ```
 
 - [ ] **Step 4: Update the environment files**
@@ -1942,6 +2180,8 @@ DEV_ROLES=admin
 
 # and ADD (in .env.example, with a placeholder; in .env, with a real random value)
 AUTH_TOKEN_SECRET=change-me-to-at-least-32-random-characters
+# Set to true ONLY behind a trusted reverse proxy/load balancer (see config.ts).
+TRUST_PROXY=false
 ```
 
 Generate a real one for `.env`: `openssl rand -base64 48`
@@ -1973,7 +2213,7 @@ git commit -m "feat(api): require the auth token secret; drop the dev-auth confi
 
 **Interfaces:**
 - Consumes: `createTokens` (Task 9), `sessions`/`memberships` (Task 6).
-- Produces: `authPlugin` (Fastify plugin, options `{ db, tokens }`); decorators `app.requireSession` and `app.requireCompany` (both `preHandler` hooks); request decorators `req.user_id`, `req.session_id`, `req.company_id`, `req.roles`; `identityRepository(db)` with `findValidSession(hash, now)` and `findMembership(userId, companyId)`.
+- Produces: `authPlugin` (Fastify plugin, options `{ db, tokens }`); decorators `app.requireSession`, `app.requireCompany` and `app.requireRole(role)` (`preHandler` hooks); request decorators `req.user_id`, `req.session_id`, `req.company_id`, `req.roles`; `identityRepository(db)` with `findValidSession(tokenHash, now)`, `touchSession(sessionId, now)`, `findActiveMembership(userId, companyId)`, `findUser(userId)`.
 
 - [ ] **Step 1: Add the dependency**
 
@@ -2063,7 +2303,7 @@ describe('requireSession', () => {
   it('accepts the session token in the Authorization header (native)', async () => {
     const res = await app.inject({
       method: 'GET',
-      url: '/v1/access/my-companies',
+      url: '/v1/auth/my-companies',
       headers: { authorization: `Bearer ${sessionToken}` },
     })
     expect(res.statusCode).toBe(200)
@@ -2072,7 +2312,7 @@ describe('requireSession', () => {
   it('accepts the session token in the cookie (web)', async () => {
     const res = await app.inject({
       method: 'GET',
-      url: '/v1/access/my-companies',
+      url: '/v1/auth/my-companies',
       cookies: { coleta_session: sessionToken },
     })
     expect(res.statusCode).toBe(200)
@@ -2081,14 +2321,14 @@ describe('requireSession', () => {
   it('rejects a revoked session', async () => {
     const res = await app.inject({
       method: 'GET',
-      url: '/v1/access/my-companies',
+      url: '/v1/auth/my-companies',
       headers: { authorization: `Bearer ${revokedToken}` },
     })
     expect(res.statusCode).toBe(401)
   })
 
   it('rejects no credential at all', async () => {
-    const res = await app.inject({ method: 'GET', url: '/v1/access/my-companies' })
+    const res = await app.inject({ method: 'GET', url: '/v1/auth/my-companies' })
     expect(res.statusCode).toBe(401)
   })
 
@@ -2099,7 +2339,7 @@ describe('requireSession', () => {
     )
     const res = await app.inject({
       method: 'GET',
-      url: '/v1/access/my-companies',
+      url: '/v1/auth/my-companies',
       headers: { authorization: `Bearer ${access}` },
     })
     expect(res.statusCode).toBe(401)
@@ -2211,7 +2451,7 @@ describe('tenant isolation', () => {
 - [ ] **Step 3: Run test to verify it fails**
 
 Run: `pnpm --filter @coleta/api test auth-plugin`
-Expected: FAIL — `buildApp` does not take `authSecret`, and `/v1/access/*` does not exist.
+Expected: FAIL — `buildApp` does not take `authSecret`, and `/v1/auth/my-companies` does not exist.
 
 - [ ] **Step 4: Write the identity repository**
 
@@ -2243,7 +2483,10 @@ export function identityRepository(db: Db) {
       return row ?? null
     },
 
-    /** Touches the sliding window. Fire-and-forget: a failed touch must never fail the request. */
+    /**
+     * Records last activity — metadata for the future sessions screen. It feeds NO decision: the
+     * session TTL is fixed, so `expiresAt` is never extended here or anywhere else.
+     */
     async touchSession(sessionId: string, now: Date) {
       await db.update(sessions).set({ lastActivityAt: now }).where(eq(sessions.id, sessionId))
     },
@@ -2343,7 +2586,9 @@ export const authPlugin = fp<AuthPluginOptions>(async (app, { db, tokens }) => {
 
     req.session_id = session.id
     req.user_id = session.userId
-    await repo.touchSession(session.id, now)
+    // Fire-and-forget, and it MEANS it: last-activity is metadata, and a failed touch must never
+    // turn a valid request into a 500. No await, and the rejection is swallowed.
+    void repo.touchSession(session.id, now).catch(() => {})
   })
 
   app.decorate('requireCompany', async (req: FastifyRequest, reply: FastifyReply) => {
@@ -2379,7 +2624,7 @@ git rm apps/api/src/plugins/dev-auth.ts
 
 - [ ] **Step 7: Run the test**
 
-It still fails — `buildApp` has not been rewired and `/v1/access` does not exist. That is Task 14. Leave the test red and move on; it is the acceptance test for Task 14.
+It still fails — `buildApp` has not been rewired and `/v1/auth` does not exist. That is Task 14. Leave the test red and move on; it is the acceptance test for Task 14.
 
 - [ ] **Step 8: Commit**
 
@@ -2403,8 +2648,8 @@ The OTP flow, the session, and the token exchange. **The invite→membership con
 - Create: `apps/api/src/modules/auth/service.test.ts`
 
 **Interfaces:**
-- Consumes: `checkOtpSend`, `checkOtpAttempt`, `OTP_POLICY` (Task 2); `Tokens` (Task 9); `MessagingPort` (Task 8); the identity tables (Task 6).
-- Produces: `createAuthService({ db, tokens, messaging, now })` with `requestOtp`, `confirmOtp`, `issueAccessToken`, `endSession`, `profile`; `authPlugin` mounted at `/v1/auth`; `convertPendingInvites(tx, userId, phone, now)` — **the one conversion path**, exported for `access` to reuse.
+- Consumes: `checkOtpSend`, `checkOtpAttempt`, `OTP_POLICY` (Task 2); `Tokens`, `newUuidV7` (Task 9); `MessagingPort` (Task 8); the identity tables (Task 6).
+- Produces: `createAuthService({ db, tokens, messaging: MessagingPort | null, now })` with `requestOtp`, `confirmOtp`, `issueAccessToken`, `issueAccessTokenForSession`, `endSession`, `endSessionById`, `profile`, `companiesOfUser`; `authModule` (Fastify plugin) mounted at `/v1/auth` by server.ts — including `GET /my-companies`, which lives here because the session cookie's `Path` only reaches `/v1/auth`; `convertPendingInvites(tx, userId, phone, now)` — **the one conversion path**, exported for `access` to reuse.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -2417,7 +2662,7 @@ import { createDb } from '../../db/client'
 import { runMigrations } from '../../db/migrate'
 import { databaseConfigOf } from '../../../test/support/database-config'
 import { createDevMessaging } from '../messaging/dev-stub'
-import { companies, invites, memberships, otpCodes, users } from '../identity/schema'
+import { companies, invites, memberships, otpCodes, sessions, users } from '../identity/schema'
 import { createAuthService } from './service'
 
 const SECRET = 'a-secret-long-enough-for-hs256-signing-0123456789'
@@ -2465,6 +2710,8 @@ afterAll(async () => {
 beforeEach(async () => {
   logged = []
   await db.delete(otpCodes)
+  // sessions references users — it MUST be cleared before them or the FK fails the whole suite.
+  await db.delete(sessions)
   await db.delete(memberships)
   await db.delete(invites)
   await db.delete(users)
@@ -2491,6 +2738,25 @@ describe('requestOtp', () => {
     const later = new Date(NOW.getTime() + 61_000)
     const second = await serviceAt(later).requestOtp(id('9002'), PHONE, '10.0.0.1')
     expect(second.status).toBe('accepted')
+  })
+
+  it('answers duplicate to a retried command id — and does not send a second code', async () => {
+    // The command id IS the idempotency key (Global Constraints): a network retry must be a no-op,
+    // not a cooldown rejection and not a second SMS.
+    const svc = serviceAt(NOW)
+    await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
+    const retry = await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
+    expect(retry).toMatchObject({ status: 'duplicate' })
+    expect(logged).toHaveLength(1)
+  })
+
+  it('rejects with messaging_unavailable when no port is wired — and generates NO code', async () => {
+    // Production runs with messaging: null until the provider slice lands. No code may be created,
+    // and none may be logged (ADR-0006: the OTP-in-the-log stub must not exist in production).
+    const svc = createAuthService({ db, tokens, messaging: null, now: () => NOW })
+    const result = await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
+    expect(result).toMatchObject({ status: 'rejected', reason: 'messaging_unavailable' })
+    expect(await db.select().from(otpCodes)).toHaveLength(0)
   })
 
   it('caps sends per hour even from different IPs — the phone is the scope', async () => {
@@ -2551,7 +2817,7 @@ describe('confirmOtp', () => {
       phoneNumber: PHONE.number,
       name: 'Ana',
       roles: ['driver'],
-      token: 'invite-token',
+      tokenHash: 'invite-token-hash',
       expiresAt: new Date(NOW.getTime() + 7 * 86_400_000),
     })
 
@@ -2575,7 +2841,7 @@ describe('confirmOtp', () => {
       phoneCountryCode: PHONE.country_code,
       phoneNumber: PHONE.number,
       roles: ['driver'],
-      token: 'stale-token',
+      tokenHash: 'stale-token-hash',
       expiresAt: new Date(NOW.getTime() - 1000),
     })
 
@@ -2586,6 +2852,41 @@ describe('confirmOtp', () => {
     expect(result.status).toBe('accepted')
     if (result.status !== 'accepted') return
     expect(result.companies).toEqual([])
+  })
+
+  it('re-invites a deactivated member: conversion REACTIVATES the membership with the invite roles', async () => {
+    // The admin's natural path to restore access is a new invite. If conversion were an
+    // insert-or-nothing, the invite would flip to accepted while the membership stayed inactive —
+    // "accepted" on screen, no access in practice.
+    const first = serviceAt(NOW)
+    await first.requestOtp(id('9001'), PHONE, '10.0.0.1')
+    await first.confirmOtp(id('9002'), PHONE, lastCode(), {})
+    const [user] = await db.select().from(users)
+    await db.insert(memberships).values({
+      id: id('7005'),
+      userId: user.id,
+      companyId: COMPANY,
+      roles: ['driver'],
+      active: false,
+    })
+    await db.insert(invites).values({
+      id: id('8003'),
+      companyId: COMPANY,
+      phoneCountryCode: PHONE.country_code,
+      phoneNumber: PHONE.number,
+      roles: ['admin'],
+      tokenHash: 'reinvite-hash',
+      expiresAt: new Date(NOW.getTime() + 7 * 86_400_000),
+    })
+
+    const later = serviceAt(new Date(NOW.getTime() + 3_600_000))
+    await later.requestOtp(id('9003'), PHONE, '10.0.0.1')
+    const result = await later.confirmOtp(id('9004'), PHONE, lastCode(), {})
+
+    expect(result.status).toBe('accepted')
+    if (result.status !== 'accepted') return
+    expect(result.companies).toHaveLength(1)
+    expect(result.companies[0]).toMatchObject({ company_id: COMPANY, roles: ['admin'] })
   })
 
   it('rejects a wrong code and counts the attempt', async () => {
@@ -2683,6 +2984,36 @@ describe('issueAccessToken', () => {
     const result = await serviceAt(NOW).issueAccessToken(session_token!, COMPANY)
     expect(result).toMatchObject({ status: 'rejected', reason: 'invalid or expired session' })
   })
+
+  it('issueAccessTokenForSession mints from a resolved session id — the guard path', async () => {
+    // The routes never see the raw cookie token; the guard resolves it to a session id first.
+    await signIn()
+    const [user] = await db.select().from(users)
+    await db
+      .insert(memberships)
+      .values({ id: id('7004'), userId: user.id, companyId: COMPANY, roles: ['admin'] })
+    const [session] = await db.select().from(sessions)
+
+    const result = await serviceAt(NOW).issueAccessTokenForSession(session.id, COMPANY)
+    expect(result.status).toBe('accepted')
+    if (result.status !== 'accepted') return
+    const claims = await tokens.verifyAccessToken(result.access_token, NOW)
+    expect(claims).toMatchObject({ session_id: session.id, company_id: COMPANY })
+  })
+
+  it('endSessionById revokes by session id — minting afterwards fails', async () => {
+    await signIn()
+    const [user] = await db.select().from(users)
+    await db
+      .insert(memberships)
+      .values({ id: id('7006'), userId: user.id, companyId: COMPANY, roles: ['admin'] })
+    const [session] = await db.select().from(sessions)
+
+    await serviceAt(NOW).endSessionById(session.id, session.userId, 'current')
+
+    const result = await serviceAt(NOW).issueAccessTokenForSession(session.id, COMPANY)
+    expect(result).toMatchObject({ status: 'rejected', reason: 'invalid or expired session' })
+  })
 })
 ```
 
@@ -2698,8 +3029,8 @@ Expected: FAIL — cannot resolve `./service`.
 import type { ClientHints, CompanySummary, Phone, Role } from '@coleta/contracts'
 import { checkOtpAttempt, checkOtpSend, OTP_POLICY } from '@coleta/core'
 import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm'
-import { randomUUID } from 'node:crypto'
 import { SESSION_TTL_DAYS, type Tokens } from '../../auth/tokens'
+import { newUuidV7 } from '../../lib/ids'
 import type { Db } from '../catalog/repository'
 import { companies, invites, memberships, otpCodes, sessions, users } from '../identity/schema'
 import type { MessagingPort } from '../messaging/port'
@@ -2708,6 +3039,7 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 
 export type AuthResult =
   | { status: 'accepted' }
+  | { status: 'duplicate' }
   | { status: 'rejected'; reason: string }
 
 export type ConfirmResult =
@@ -2744,18 +3076,23 @@ export async function convertPendingInvites(
     )
 
   for (const invite of pending) {
-    // A membership may already exist (the admin invited someone who was re-added by hand). The unique
-    // index on (user, company) makes this a no-op rather than a duplicate.
+    // A membership may already exist — most commonly a DEACTIVATED one, because a new invite is the
+    // admin's natural way to restore access. Accepting the invite must therefore APPLY it: reactivate
+    // the row and adopt the invite's roles. An insert-or-nothing here would flip the invite to
+    // 'accepted' while leaving the membership inactive — accepted on screen, no access in practice.
     await tx
       .insert(memberships)
       .values({
-        id: randomUUID(),
+        id: newUuidV7(now),
         userId,
         companyId: invite.companyId,
         roles: invite.roles,
         active: true,
       })
-      .onConflictDoNothing({ target: [memberships.userId, memberships.companyId] })
+      .onConflictDoUpdate({
+        target: [memberships.userId, memberships.companyId],
+        set: { roles: invite.roles, active: true, updatedAt: now },
+      })
 
     await tx
       .update(invites)
@@ -2767,7 +3104,11 @@ export async function convertPendingInvites(
 export interface AuthServiceDeps {
   db: Db
   tokens: Tokens
-  messaging: MessagingPort
+  /**
+   * NULL means "no way to reach a phone" — which is production until the provider slice lands.
+   * With a null port, request-otp rejects up front and no code is ever generated or logged.
+   */
+  messaging: MessagingPort | null
   /** The clock, injected — see the Global Constraints. */
   now: () => Date
 }
@@ -2794,49 +3135,77 @@ export function createAuthService({ db, tokens, messaging, now }: AuthServiceDep
      * Sending IS resending — there is no separate verb. The limit is checked twice, once scoped to the
      * phone and once to the IP: a single attacker rotating phones is capped by the IP, and a phone under
      * attack from many IPs is capped by the phone.
+     *
+     * The check is check-then-insert, so it is serialised by advisory locks scoped to the same keys:
+     * without them, N concurrent requests all read "no recent send" and all insert — the cooldown and
+     * the hourly cap silently become "whatever fits in a race window", which is SMS pumping (real
+     * money) the day a paid provider is behind the port.
      */
-    async requestOtp(_id: string, phone: Phone, ip: string | undefined): Promise<AuthResult> {
+    async requestOtp(id: string, phone: Phone, ip: string | undefined): Promise<AuthResult> {
+      if (!messaging) return rejected('messaging_unavailable')
       const at = now()
       const hourAgo = new Date(at.getTime() - 3_600_000)
 
-      const byPhone = await db
-        .select({ sentAt: otpCodes.createdAt })
-        .from(otpCodes)
-        .where(
-          and(
-            eq(otpCodes.phoneCountryCode, phone.country_code),
-            eq(otpCodes.phoneNumber, phone.number),
-            gt(otpCodes.createdAt, hourAgo),
-          ),
+      const outcome = await db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtext(${`otp-phone:${phone.country_code}${phone.number}`}))`,
         )
-      const phoneVerdict = checkOtpSend({ recentSends: byPhone, now: at })
-      if (!phoneVerdict.allowed) return rejected(phoneVerdict.reason)
+        if (ip) {
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`otp-ip:${ip}`}))`)
+        }
 
-      if (ip) {
-        const byIp = await db
+        // The command id IS the row id: a network retry of the same command finds its own row and is
+        // a duplicate, NOT a cooldown rejection — this check must come before the rate limit.
+        const [already] = await tx
+          .select({ id: otpCodes.id })
+          .from(otpCodes)
+          .where(eq(otpCodes.id, id))
+          .limit(1)
+        if (already) return { status: 'duplicate' as const }
+
+        const byPhone = await tx
           .select({ sentAt: otpCodes.createdAt })
           .from(otpCodes)
-          .where(and(eq(otpCodes.requestIp, ip), gt(otpCodes.createdAt, hourAgo)))
-        const ipVerdict = checkOtpSend({ recentSends: byIp, now: at })
-        if (!ipVerdict.allowed) return rejected(ipVerdict.reason)
-      }
+          .where(
+            and(
+              eq(otpCodes.phoneCountryCode, phone.country_code),
+              eq(otpCodes.phoneNumber, phone.number),
+              gt(otpCodes.createdAt, hourAgo),
+            ),
+          )
+        const phoneVerdict = checkOtpSend({ recentSends: byPhone, now: at })
+        if (!phoneVerdict.allowed) return rejected(phoneVerdict.reason)
 
-      const { code, hash } = tokens.newOtpCode()
-      const otpId = randomUUID()
-      await db.insert(otpCodes).values({
-        id: otpId,
-        phoneCountryCode: phone.country_code,
-        phoneNumber: phone.number,
-        codeHash: hash,
-        expiresAt: new Date(at.getTime() + OTP_POLICY.expiryMinutes * 60_000),
-        requestIp: ip ?? null,
+        if (ip) {
+          const byIp = await tx
+            .select({ sentAt: otpCodes.createdAt })
+            .from(otpCodes)
+            .where(and(eq(otpCodes.requestIp, ip), gt(otpCodes.createdAt, hourAgo)))
+          const ipVerdict = checkOtpSend({ recentSends: byIp, now: at })
+          if (!ipVerdict.allowed) return rejected(ipVerdict.reason)
+        }
+
+        const { code, hash } = tokens.newOtpCode()
+        await tx.insert(otpCodes).values({
+          id,
+          phoneCountryCode: phone.country_code,
+          phoneNumber: phone.number,
+          codeHash: hash,
+          expiresAt: new Date(at.getTime() + OTP_POLICY.expiryMinutes * 60_000),
+          requestIp: ip ?? null,
+        })
+        return { status: 'accepted' as const, code }
       })
 
+      if (outcome.status !== 'accepted') return outcome
+
+      // Delivery happens OUTSIDE the transaction: no lock held during provider I/O, and a rolled-back
+      // insert never leaks a code into a message.
       await messaging.deliver({
-        requester_key: `otp:${otpId}`,
+        requester_key: `otp:${id}`,
         template: 'otp',
         phone,
-        params: { code },
+        params: { code: outcome.code },
       })
       return { status: 'accepted' }
     },
@@ -2855,6 +3224,10 @@ export function createAuthService({ db, tokens, messaging, now }: AuthServiceDep
       const at = now()
 
       return db.transaction(async (tx) => {
+        // FOR UPDATE is the attempt cap's integrity: without it, N concurrent confirms all read
+        // `attempts = 4`, all pass the gate, and the "5 attempts" bound becomes 5 + concurrency —
+        // exactly the extra guesses a 6-digit space cannot afford. A blocked transaction re-reads the
+        // committed row when the lock frees, so it sees the increments (and the consumption) that beat it.
         const [candidate] = await tx
           .select()
           .from(otpCodes)
@@ -2866,8 +3239,11 @@ export function createAuthService({ db, tokens, messaging, now }: AuthServiceDep
           )
           .orderBy(desc(otpCodes.createdAt))
           .limit(1)
+          .for('update')
 
-        if (!candidate) return rejected('no code requested for this phone')
+        // Deliberately the SAME reason as a wrong code: "no code was requested" would tell a caller
+        // whether someone recently tried to sign in with this phone.
+        if (!candidate) return rejected('invalid code')
 
         const verdict = checkOtpAttempt({
           attempts: candidate.attempts,
@@ -2898,7 +3274,7 @@ export function createAuthService({ db, tokens, messaging, now }: AuthServiceDep
           )
           .limit(1)
 
-        const userId = existing?.id ?? randomUUID()
+        const userId = existing?.id ?? newUuidV7(at)
         if (!existing) {
           await tx.insert(users).values({
             id: userId,
@@ -2913,7 +3289,7 @@ export function createAuthService({ db, tokens, messaging, now }: AuthServiceDep
 
         const { token, hash } = tokens.newSessionToken()
         await tx.insert(sessions).values({
-          id: randomUUID(),
+          id: newUuidV7(at),
           userId,
           tokenHash: hash,
           clientHints: context.clientHints ?? null,
@@ -2971,6 +3347,50 @@ export function createAuthService({ db, tokens, messaging, now }: AuthServiceDep
       return { status: 'accepted', access_token, company_id: companyId, roles }
     },
 
+    /**
+     * The guard already resolved the cookie/bearer into a session id — the route never sees the raw
+     * token (on the web it CANNOT: the cookie is httpOnly and the guard consumed it). Same rules as
+     * issueAccessToken, keyed by id.
+     */
+    async issueAccessTokenForSession(sessionId: string, companyId: string): Promise<TokenResult> {
+      const at = now()
+      const [session] = await db
+        .select({ id: sessions.id, userId: sessions.userId })
+        .from(sessions)
+        .where(and(eq(sessions.id, sessionId), isNull(sessions.revokedAt), gt(sessions.expiresAt, at)))
+        .limit(1)
+      if (!session) return rejected('invalid or expired session')
+
+      const [membership] = await db
+        .select({ roles: memberships.roles })
+        .from(memberships)
+        .where(
+          and(
+            eq(memberships.userId, session.userId),
+            eq(memberships.companyId, companyId),
+            eq(memberships.active, true),
+          ),
+        )
+        .limit(1)
+      if (!membership) return rejected('no membership in this company')
+
+      const roles = membership.roles as Role[]
+      const access_token = await tokens.signAccessToken(
+        { session_id: session.id, user_id: session.userId, company_id: companyId, roles },
+        at,
+      )
+      return { status: 'accepted', access_token, company_id: companyId, roles }
+    },
+
+    /** endSession, keyed by the id the guard resolved. */
+    async endSessionById(sessionId: string, userId: string, scope: 'current' | 'all'): Promise<AuthResult> {
+      await db
+        .update(sessions)
+        .set({ revokedAt: now() })
+        .where(scope === 'all' ? eq(sessions.userId, userId) : eq(sessions.id, sessionId))
+      return { status: 'accepted' }
+    },
+
     /** `current` kills this device; `all` is the panic button. Already-issued JWTs die within 15 minutes. */
     async endSession(sessionToken: string, scope: 'current' | 'all'): Promise<AuthResult> {
       const at = now()
@@ -3023,7 +3443,7 @@ export type AuthService = ReturnType<typeof createAuthService>
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `pnpm --filter @coleta/api test auth/service`
-Expected: PASS — 16 tests.
+Expected: PASS — 22 tests.
 
 - [ ] **Step 5: Write the routes**
 
@@ -3035,6 +3455,7 @@ import {
   confirmOtpResult,
   endSession,
   issueAccessToken,
+  myCompaniesResult,
   profileResult,
   requestOtp,
 } from '@coleta/contracts'
@@ -3050,8 +3471,9 @@ export interface AuthRoutesOptions {
 }
 
 const ok = z.object({ status: z.literal('accepted') })
+const dup = z.object({ status: z.literal('duplicate') })
 const problem = z.object({ status: z.literal('rejected'), reason: z.string() })
-const result = z.union([ok, problem])
+const result = z.union([ok, dup, problem])
 
 /**
  * The web sends `X-Client-Type: web` and gets the refresh token as an httpOnly cookie; native sends
@@ -3132,49 +3554,21 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRoutesOptions> = async (app, 
       return profile
     },
   )
+
+  /**
+   * Cross-tenant, session-authenticated — and mounted HERE, under /v1/auth, deliberately: the web
+   * session cookie is scoped `Path=/v1/auth`, so a browser would never send it to any other mount
+   * point. This route is the Admin Web's entire silent refresh ("who am I, and where can I act?").
+   */
+  app.get(
+    '/my-companies',
+    { preHandler: app.requireSession, schema: { response: { 200: myCompaniesResult } } },
+    async (req) => ({ companies: await service.companiesOfUser(req.user_id) }),
+  )
 }
 ```
 
-> **Note for the implementer:** the routes call `service.issueAccessTokenForSession(sessionId, companyId)` and `service.endSessionById(sessionId, userId, scope)` — the guard has already resolved the session, so the route must not re-hash a raw token it does not have (the cookie is `httpOnly`, but the guard read it). Add these two thin methods to the service alongside the token-taking ones used by the unit tests:
->
-> ```ts
-> // apps/api/src/modules/auth/service.ts — ADD to the returned object
-> async issueAccessTokenForSession(sessionId: string, companyId: string): Promise<TokenResult> {
->   const at = now()
->   const [session] = await db
->     .select({ id: sessions.id, userId: sessions.userId })
->     .from(sessions)
->     .where(and(eq(sessions.id, sessionId), isNull(sessions.revokedAt), gt(sessions.expiresAt, at)))
->     .limit(1)
->   if (!session) return rejected('invalid or expired session')
->   const [membership] = await db
->     .select({ roles: memberships.roles })
->     .from(memberships)
->     .where(
->       and(
->         eq(memberships.userId, session.userId),
->         eq(memberships.companyId, companyId),
->         eq(memberships.active, true),
->       ),
->     )
->     .limit(1)
->   if (!membership) return rejected('no membership in this company')
->   const roles = membership.roles as Role[]
->   const access_token = await tokens.signAccessToken(
->     { session_id: session.id, user_id: session.userId, company_id: companyId, roles },
->     at,
->   )
->   return { status: 'accepted', access_token, company_id: companyId, roles }
-> },
->
-> async endSessionById(sessionId: string, userId: string, scope: 'current' | 'all'): Promise<AuthResult> {
->   await db
->     .update(sessions)
->     .set({ revokedAt: now() })
->     .where(scope === 'all' ? eq(sessions.userId, userId) : eq(sessions.id, sessionId))
->   return { status: 'accepted' }
-> },
-> ```
+> **Note for the implementer:** the routes call `service.issueAccessTokenForSession(sessionId, companyId)` and `service.endSessionById(sessionId, userId, scope)` — both defined (and tested) in Step 1/3 above. The guard has already resolved the session, so the route must not re-hash a raw token it does not have (the cookie is `httpOnly`; the guard read it).
 
 - [ ] **Step 6: Wire the module**
 
@@ -3190,7 +3584,8 @@ import { createAuthService } from './service'
 export interface AuthModuleOptions {
   db: Db
   tokens: Tokens
-  messaging: MessagingPort
+  /** Null in production until the provider slice lands — request-otp rejects, nothing is logged. */
+  messaging: MessagingPort | null
   cookieSecure: boolean
 }
 
@@ -3229,8 +3624,8 @@ git commit -m "feat(api): add the auth module — OTP, sessions, access tokens, 
 - Create: `apps/api/src/modules/access/service.test.ts`
 
 **Interfaces:**
-- Consumes: `wouldOrphanCompany` (Task 1); `MessagingPort` (Task 8); the identity tables (Task 6).
-- Produces: `createAccessService({ db, messaging, now })` with `createInvite`, `resendInvite`, `setRoles`, `setMembershipStatus`; `accessQueries(db)` with `members`, `member`, `myCompanies`; `accessModule` mounted at `/v1/access`.
+- Consumes: `wouldOrphanCompany` (Task 1); `MessagingPort` (Task 8); `Tokens` (Task 9 — the invite token is stored hashed); the identity tables (Task 6).
+- Produces: `createAccessService({ db, tokens, messaging: MessagingPort | null, now })` with `createInvite`, `resendInvite`, `setRoles`, `setMembershipStatus`; `accessQueries(db, now)` with `members`, `member`; `accessModule` mounted at `/v1/access`. (`my-companies` lives in the AUTH module — Task 12 — because the session cookie's `Path` only reaches `/v1/auth`.)
 
 - [ ] **Step 1: Write the failing test — the invariant is the headline**
 
@@ -3238,6 +3633,7 @@ git commit -m "feat(api): add the auth module — OTP, sessions, access tokens, 
 // apps/api/src/modules/access/service.test.ts
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createTokens } from '../../auth/tokens'
 import { createDb } from '../../db/client'
 import { runMigrations } from '../../db/migrate'
 import { databaseConfigOf } from '../../../test/support/database-config'
@@ -3260,8 +3656,23 @@ let db: ReturnType<typeof createDb>['db']
 let close: () => Promise<void>
 let logged: string[]
 
-const service = () =>
-  createAccessService({ db, messaging: createDevMessaging((m) => logged.push(m)), now: () => NOW })
+const SECRET = 'a-secret-long-enough-for-hs256-signing-0123456789'
+const tokens = createTokens(SECRET)
+
+const service = (at: Date = NOW) =>
+  createAccessService({
+    db,
+    tokens,
+    messaging: createDevMessaging((m) => logged.push(m)),
+    now: () => at,
+  })
+
+/** The dev stub logs `token=...` for invites; the message is the ONLY place the plaintext exists. */
+const lastToken = (): string => {
+  const match = logged.at(-1)?.match(/token=([\w-]+)/)
+  if (!match) throw new Error(`no invite token in the log: ${logged.at(-1)}`)
+  return match[1]
+}
 
 beforeAll(async () => {
   container = await new PostgreSqlContainer('postgres:16-alpine').start()
@@ -3403,6 +3814,32 @@ describe('createInvite', () => {
     })
     expect(replay.status).toBe('duplicate')
   })
+
+  it('stores the invite token HASHED — the message carries the only plaintext', async () => {
+    await service().createInvite(COMPANY, { id: id('9016'), phone: PHONE, roles: ['driver'] })
+    const [invite] = await db.select().from(invites)
+    const token = lastToken()
+    // A database dump must never contain a usable deep link.
+    expect(invite.tokenHash).toBe(tokens.hashToken(token))
+    expect(invite.tokenHash).not.toBe(token)
+  })
+
+  it('re-inviting after expiry retires the stale invite and creates a live one', async () => {
+    await service().createInvite(COMPANY, { id: id('9017'), phone: PHONE, roles: ['driver'] })
+
+    // 8 days later the first invite has outlived its 7-day TTL but is still marked 'pending'.
+    const eightDaysLater = new Date(NOW.getTime() + 8 * 86_400_000)
+    const result = await service(eightDaysLater).createInvite(COMPANY, {
+      id: id('9018'),
+      phone: PHONE,
+      roles: ['driver'],
+    })
+
+    expect(result.status).toBe('accepted')
+    const rows = await db.select().from(invites)
+    expect(rows.find((i) => i.id === id('9017'))?.status).toBe('expired')
+    expect(rows.find((i) => i.id === id('9018'))?.status).toBe('pending')
+  })
 })
 
 describe('resendInvite', () => {
@@ -3426,6 +3863,26 @@ describe('resendInvite', () => {
       invite_id: invite.id,
     })
     expect(result).toMatchObject({ status: 'rejected' })
+  })
+
+  it('a resend MINTS a new token but reuses the SAME requester_key — one logical delivery', async () => {
+    await service().createInvite(COMPANY, { id: id('9024'), phone: PHONE, roles: ['driver'] })
+    const firstToken = lastToken()
+    const firstKey = logged.at(-1)?.match(/key=(\S+)/)?.[1]
+
+    const [invite] = await db.select().from(invites)
+    await service().resendInvite(COMPANY, { id: id('9025'), invite_id: invite.id })
+    const secondToken = lastToken()
+    const secondKey = logged.at(-1)?.match(/key=(\S+)/)?.[1]
+
+    // The key is the STABLE identity of the delivery (the invite id, never a command id) — the
+    // future deliveries table dedupes creation by it and counts this dispatch as attempts++.
+    expect(secondKey).toBe(firstKey)
+    // The stored hash cannot be re-read into a link, so a resend rotates the credential: the old
+    // message stops working the moment the new one is sent.
+    expect(secondToken).not.toBe(firstToken)
+    const [after] = await db.select().from(invites)
+    expect(after.tokenHash).toBe(tokens.hashToken(secondToken))
   })
 })
 
@@ -3471,14 +3928,16 @@ Expected: FAIL — cannot resolve `./service`.
 import type {
   CommandResult,
   CreateInvite,
+  Phone,
   ResendInvite,
   Role,
   SetMembershipStatus,
   SetRoles,
 } from '@coleta/contracts'
 import { type MembershipSnapshot, wouldOrphanCompany } from '@coleta/core'
-import { randomBytes, randomUUID } from 'node:crypto'
-import { and, eq } from 'drizzle-orm'
+import { randomBytes } from 'node:crypto'
+import { and, eq, lte } from 'drizzle-orm'
+import type { Tokens } from '../../auth/tokens'
 import type { Db } from '../catalog/repository'
 import { invites, memberships, users } from '../identity/schema'
 import type { MessagingPort } from '../messaging/port'
@@ -3490,9 +3949,15 @@ const rejected = (id: string, reason: string): CommandResult => ({ status: 'reje
 const INVITE_TTL_DAYS = 7
 const ORPHAN_REASON = 'the company would be left without an admin'
 
+const isUniqueViolation = (err: unknown): boolean =>
+  typeof err === 'object' && err !== null && (err as { code?: string }).code === '23505'
+
 export interface AccessServiceDeps {
   db: Db
-  messaging: MessagingPort
+  /** Hashes the invite token — the same pepper that protects sessions and OTP codes. */
+  tokens: Tokens
+  /** Null in production until the provider slice lands — invites reject, nothing is logged. */
+  messaging: MessagingPort | null
   now: () => Date
 }
 
@@ -3500,7 +3965,7 @@ export interface AccessServiceDeps {
  * Team management. Every command is scoped by the `companyId` the CALLER supplies from the token — an
  * admin acts only in their own company, and a membership id from another tenant is simply not found.
  */
-export function createAccessService({ db, messaging, now }: AccessServiceDeps) {
+export function createAccessService({ db, tokens, messaging, now }: AccessServiceDeps) {
   /** The company's memberships, in the shape the pure invariant wants. */
   const snapshotOf = async (
     tx: Parameters<Parameters<Db['transaction']>[0]>[0],
@@ -3517,90 +3982,144 @@ export function createAccessService({ db, messaging, now }: AccessServiceDeps) {
     /**
      * Hard reject, guided — never a silent duplicate. An active member gets "already a member"; a pending
      * invite gets "already invited", and the UI turns that into a Resend button.
+     *
+     * Delivery happens OUTSIDE the transaction: a rolled-back insert must never have leaked a link into
+     * a message.
      */
     async createInvite(companyId: string, cmd: CreateInvite): Promise<CommandResult> {
+      if (!messaging) return rejected(cmd.id, 'messaging_unavailable')
       const at = now()
-      return db.transaction(async (tx) => {
-        const [existing] = await tx.select().from(invites).where(eq(invites.id, cmd.id)).limit(1)
-        if (existing) return duplicate(cmd.id)
 
-        const [member] = await tx
-          .select({ id: memberships.id })
-          .from(memberships)
-          .innerJoin(users, eq(users.id, memberships.userId))
-          .where(
-            and(
-              eq(memberships.companyId, companyId),
-              eq(memberships.active, true),
-              eq(users.phoneCountryCode, cmd.phone.country_code),
-              eq(users.phoneNumber, cmd.phone.number),
-            ),
-          )
-          .limit(1)
-        if (member) return rejected(cmd.id, 'already a member')
+      let outcome: { token: string } | CommandResult
+      try {
+        outcome = await db.transaction(async (tx) => {
+          const [existing] = await tx.select().from(invites).where(eq(invites.id, cmd.id)).limit(1)
+          if (existing) return duplicate(cmd.id)
 
-        const [pending] = await tx
-          .select({ id: invites.id })
-          .from(invites)
-          .where(
-            and(
-              eq(invites.companyId, companyId),
-              eq(invites.status, 'pending'),
-              eq(invites.phoneCountryCode, cmd.phone.country_code),
-              eq(invites.phoneNumber, cmd.phone.number),
-            ),
-          )
-          .limit(1)
-        if (pending) return rejected(cmd.id, 'already invited')
+          const [member] = await tx
+            .select({ id: memberships.id })
+            .from(memberships)
+            .innerJoin(users, eq(users.id, memberships.userId))
+            .where(
+              and(
+                eq(memberships.companyId, companyId),
+                eq(memberships.active, true),
+                eq(users.phoneCountryCode, cmd.phone.country_code),
+                eq(users.phoneNumber, cmd.phone.number),
+              ),
+            )
+            .limit(1)
+          if (member) return rejected(cmd.id, 'already a member')
 
-        const token = randomBytes(24).toString('base64url')
-        await tx.insert(invites).values({
-          id: cmd.id,
-          companyId,
-          phoneCountryCode: cmd.phone.country_code,
-          phoneNumber: cmd.phone.number,
-          name: cmd.name ?? null,
-          roles: cmd.roles,
-          token,
-          sentAt: at,
-          expiresAt: new Date(at.getTime() + INVITE_TTL_DAYS * 86_400_000),
+          // Lazy expiry, write side: an invite past its TTL is still MARKED 'pending' (nothing sweeps),
+          // and the partial unique index only looks at the status — so stale rows are retired here,
+          // the one place that actually flips a row to 'expired'.
+          await tx
+            .update(invites)
+            .set({ status: 'expired' })
+            .where(
+              and(
+                eq(invites.companyId, companyId),
+                eq(invites.phoneCountryCode, cmd.phone.country_code),
+                eq(invites.phoneNumber, cmd.phone.number),
+                eq(invites.status, 'pending'),
+                lte(invites.expiresAt, at),
+              ),
+            )
+
+          const [pending] = await tx
+            .select({ id: invites.id })
+            .from(invites)
+            .where(
+              and(
+                eq(invites.companyId, companyId),
+                eq(invites.status, 'pending'),
+                eq(invites.phoneCountryCode, cmd.phone.country_code),
+                eq(invites.phoneNumber, cmd.phone.number),
+              ),
+            )
+            .limit(1)
+          if (pending) return rejected(cmd.id, 'already invited')
+
+          const token = randomBytes(24).toString('base64url')
+          await tx.insert(invites).values({
+            id: cmd.id,
+            companyId,
+            phoneCountryCode: cmd.phone.country_code,
+            phoneNumber: cmd.phone.number,
+            name: cmd.name ?? null,
+            roles: cmd.roles,
+            // Hashed, like every credential in this schema. The plaintext lives only in the message.
+            tokenHash: tokens.hashToken(token),
+            sentAt: at,
+            expiresAt: new Date(at.getTime() + INVITE_TTL_DAYS * 86_400_000),
+          })
+          return { token }
         })
+      } catch (err) {
+        // Two concurrent create-invite calls both pass the SELECT check (read committed); the partial
+        // unique index `invites_pending_phone_uq` resolves the race, and the loser is told the truth.
+        if (isUniqueViolation(err)) return rejected(cmd.id, 'already invited')
+        throw err
+      }
+      if ('status' in outcome) return outcome
 
-        await messaging.deliver({
-          requester_key: `invite:${cmd.id}`,
-          template: 'invite',
-          phone: cmd.phone,
-          params: { token },
-        })
-        return accepted(cmd.id)
+      await messaging.deliver({
+        // The key is the invite's stable identity (the command id IS the row id), reused verbatim by
+        // any future resend: same logical delivery, re-dispatched.
+        requester_key: `invite:${cmd.id}`,
+        template: 'invite',
+        phone: cmd.phone,
+        params: { token: outcome.token },
       })
+      return accepted(cmd.id)
     },
 
     async resendInvite(companyId: string, cmd: ResendInvite): Promise<CommandResult> {
+      if (!messaging) return rejected(cmd.id, 'messaging_unavailable')
       const at = now()
-      return db.transaction(async (tx) => {
-        const [invite] = await tx
-          .select()
-          .from(invites)
-          .where(and(eq(invites.id, cmd.invite_id), eq(invites.companyId, companyId)))
-          .limit(1)
-        if (!invite) return rejected(cmd.id, 'invite not found')
-        if (invite.status !== 'pending') return rejected(cmd.id, 'invite is not pending')
 
-        await tx
-          .update(invites)
-          .set({ sentAt: at, expiresAt: new Date(at.getTime() + INVITE_TTL_DAYS * 86_400_000) })
-          .where(eq(invites.id, invite.id))
+      const outcome = await db.transaction(
+        async (tx): Promise<{ token: string; phone: Phone; inviteId: string } | CommandResult> => {
+          const [invite] = await tx
+            .select()
+            .from(invites)
+            .where(and(eq(invites.id, cmd.invite_id), eq(invites.companyId, companyId)))
+            .limit(1)
+          if (!invite) return rejected(cmd.id, 'invite not found')
+          if (invite.status !== 'pending') return rejected(cmd.id, 'invite is not pending')
 
-        // A NEW requester_key: this is a deliberate second delivery, not a retry of the first.
-        await messaging.deliver({
-          requester_key: `invite:${cmd.id}`,
-          template: 'invite',
-          phone: { country_code: invite.phoneCountryCode, number: invite.phoneNumber },
-          params: { token: invite.token },
-        })
-        return accepted(cmd.id)
+          // The stored HASH cannot be re-read into a link, so a resend mints a fresh token — which also
+          // rotates the credential: the old message stops working the moment the new one is sent.
+          const token = randomBytes(24).toString('base64url')
+          await tx
+            .update(invites)
+            .set({
+              tokenHash: tokens.hashToken(token),
+              sentAt: at,
+              expiresAt: new Date(at.getTime() + INVITE_TTL_DAYS * 86_400_000),
+            })
+            .where(eq(invites.id, invite.id))
+
+          return {
+            token,
+            phone: { country_code: invite.phoneCountryCode, number: invite.phoneNumber },
+            inviteId: invite.id,
+          }
+        },
+      )
+      if ('status' in outcome) return outcome
+
+      // The SAME requester_key as the original send (the invite id, never the resend command id): a
+      // resend is the same logical delivery dispatched again — the future deliveries table dedupes
+      // creation by this key and counts this as attempts++ (ADR-0006).
+      await messaging.deliver({
+        requester_key: `invite:${outcome.inviteId}`,
+        template: 'invite',
+        phone: outcome.phone,
+        params: { token: outcome.token },
       })
+      return accepted(cmd.id)
     },
 
     /** The complete desired set, not a delta. Idempotent. Guarded by the invariant. */
@@ -3672,27 +4191,31 @@ export type AccessService = ReturnType<typeof createAccessService>
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `pnpm --filter @coleta/api test access/service`
-Expected: PASS — 11 tests.
+Expected: PASS — 16 tests.
 
 - [ ] **Step 5: Write the queries**
 
 ```ts
 // apps/api/src/modules/access/queries.ts
-import type { CompanySummary, MemberDetail, MembersQuery, MembersResult, Role } from '@coleta/contracts'
-import { and, asc, count, desc, eq, ilike, or, type SQL } from 'drizzle-orm'
+import type { MemberDetail, MembersQuery, MembersResult, Role } from '@coleta/contracts'
+import { and, asc, count, desc, eq, gt, ilike, or, type SQL } from 'drizzle-orm'
 import type { Db } from '../catalog/repository'
-import { companies, invites, memberships, users } from '../identity/schema'
+import { invites, memberships, users } from '../identity/schema'
 
 /**
- * Reads for screens 18 and 20, and the cross-tenant company list.
+ * Reads for screens 18 and 20.
  *
  * `members` merges two aggregates into one roster, ordered as the contract fixes it: pending invites
  * first (most recent first), then active memberships A-Z, then inactive A-Z. `active_total` counts ONLY
  * active memberships and is a field of its own — the envelope never carries a result total.
+ *
+ * Every query that means "pending" also filters `expires_at > now` — expiry is LAZY (nothing sweeps
+ * the table), so the filter is what makes an expired invite actually stop existing for the UI.
  */
-export function accessQueries(db: Db) {
+export function accessQueries(db: Db, now: () => Date) {
   return {
     async members(companyId: string, q: MembersQuery): Promise<MembersResult> {
+      const at = now()
       const limit = q.limit ?? 50
       const search = q.search?.trim()
 
@@ -3707,6 +4230,7 @@ export function accessQueries(db: Db) {
               and(
                 eq(invites.companyId, companyId),
                 eq(invites.status, 'pending'),
+                gt(invites.expiresAt, at),
                 search ? ilike(invites.name, `%${search}%`) : undefined,
               ),
             )
@@ -3772,6 +4296,7 @@ export function accessQueries(db: Db) {
     },
 
     async member(companyId: string, membershipId: string): Promise<MemberDetail | null> {
+      const at = now()
       const [row] = await db
         .select({
           membership_id: memberships.id,
@@ -3795,6 +4320,7 @@ export function accessQueries(db: Db) {
           and(
             eq(invites.companyId, companyId),
             eq(invites.status, 'pending'),
+            gt(invites.expiresAt, at),
             eq(invites.phoneCountryCode, row.country_code),
             eq(invites.phoneNumber, row.number),
           ),
@@ -3819,27 +4345,14 @@ export function accessQueries(db: Db) {
       }
     },
 
-    /** Cross-tenant: keyed on the USER of the session, never on a company. */
-    async myCompanies(userId: string): Promise<CompanySummary[]> {
-      const rows = await db
-        .select({
-          company_id: companies.id,
-          name: companies.name,
-          acronym: companies.acronym,
-          roles: memberships.roles,
-          active: memberships.active,
-        })
-        .from(memberships)
-        .innerJoin(companies, eq(companies.id, memberships.companyId))
-        .where(and(eq(memberships.userId, userId), eq(memberships.active, true)))
-        .orderBy(asc(companies.name))
-      return rows.map((r) => ({ ...r, roles: r.roles as Role[] }))
-    },
   }
 }
 
 export type AccessQueries = ReturnType<typeof accessQueries>
 ```
+
+> `my-companies` is NOT here: it is session-authenticated, and the web session cookie only travels to
+> `/v1/auth` (its `Path`). The query and route live in the auth module — Task 12.
 
 - [ ] **Step 6: Write the routes and wire the module**
 
@@ -3852,7 +4365,6 @@ import {
   memberQuery,
   membersQuery,
   membersResult,
-  myCompaniesResult,
   resendInvite,
   setMembershipStatus,
   setRoles,
@@ -3870,9 +4382,9 @@ export interface AccessRoutesOptions {
 const notFound = z.object({ message: z.string() })
 
 /**
- * Team management is admin-only and company-scoped — EXCEPT `my-companies`, which is cross-tenant by
- * definition and therefore authenticated by the SESSION. That asymmetry is the whole reason there are
- * two guards (ADR-0004).
+ * Team management: admin-only and company-scoped, every route. The one cross-tenant read the module
+ * used to be imagined with — `my-companies` — is session-authenticated and therefore lives under
+ * `/v1/auth` (the session cookie's Path), in the auth module.
  */
 export const accessRoutes: FastifyPluginAsyncZod<AccessRoutesOptions> = async (app, { service, queries }) => {
   const admin = [app.requireCompany, app.requireRole('admin')]
@@ -3919,18 +4431,13 @@ export const accessRoutes: FastifyPluginAsyncZod<AccessRoutesOptions> = async (a
       return detail
     },
   )
-
-  app.get(
-    '/my-companies',
-    { preHandler: app.requireSession, schema: { response: { 200: myCompaniesResult } } },
-    async (req) => ({ companies: await queries.myCompanies(req.user_id) }),
-  )
 }
 ```
 
 ```ts
 // apps/api/src/modules/access/index.ts
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
+import type { Tokens } from '../../auth/tokens'
 import type { Db } from '../catalog/repository'
 import type { MessagingPort } from '../messaging/port'
 import { accessQueries } from './queries'
@@ -3939,16 +4446,20 @@ import { createAccessService } from './service'
 
 export interface AccessModuleOptions {
   db: Db
-  messaging: MessagingPort
+  tokens: Tokens
+  /** Null in production until the provider slice lands — invites reject, nothing is logged. */
+  messaging: MessagingPort | null
 }
 
 export const accessModule: FastifyPluginAsyncZod<AccessModuleOptions> = async (app, opts) => {
+  const now = () => new Date()
   const service = createAccessService({
     db: opts.db,
+    tokens: opts.tokens,
     messaging: opts.messaging,
-    now: () => new Date(),
+    now,
   })
-  await app.register(accessRoutes, { service, queries: accessQueries(opts.db) })
+  await app.register(accessRoutes, { service, queries: accessQueries(opts.db, now) })
 }
 ```
 
@@ -3989,7 +4500,16 @@ const SECRET = 'a-secret-long-enough-for-hs256-signing-0123456789'
  * the browser ever asking CORS for permission. See ADR-0005.
  */
 describe('simple content types are refused', () => {
-  const app = buildApp({ authSecret: SECRET, cookieSecure: false, corsOrigins: ['http://localhost:5173'] })
+  // The routes must EXIST for a content-type rejection to be observable: Fastify parses the body
+  // AFTER routing, so an app built without them answers 404 for every case below and the test
+  // proves nothing. No handler ever runs (the parser or the schema rejects first), so the database
+  // is never touched — an empty stub is enough.
+  const app = buildApp({
+    db: {} as never,
+    authSecret: SECRET,
+    cookieSecure: false,
+    corsOrigins: ['http://localhost:5173'],
+  })
 
   it('refuses text/plain', async () => {
     const res = await app.inject({
@@ -4034,10 +4554,59 @@ describe('simple content types are refused', () => {
 })
 ```
 
-- [ ] **Step 2: Update the CORS test — it now asserts the opposite**
+- [ ] **Step 2: Update the CORS test — three surgical changes**
+
+The existing `apps/api/test/cors.test.ts` needs exactly this:
+
+**(a)** The `beforeAll` builds the app with the OLD signature (`devAuth`). Replace it:
 
 ```ts
-// apps/api/test/cors.test.ts — REPLACE the `credentials: false` assertion with these
+// apps/api/test/cors.test.ts — the new beforeAll
+beforeAll(async () => {
+  app = buildApp({
+    authSecret: 'a-secret-long-enough-for-hs256-signing-0123456789',
+    cookieSecure: false,
+    corsOrigins: [ALLOWED],
+  })
+  await app.ready()
+})
+```
+
+**(b)** The `it.each(['GET','POST','PUT','PATCH','DELETE'])('permits %s...')` case dies: the SDK loses
+`put`/`patch`/`delete` in Task 16, and the server allowlist shrinks to match. Replace it with:
+
+```ts
+it.each(['GET', 'POST'])('permits %s, which the SDK can issue', async (verb) => {
+  const res = await app.inject({
+    method: 'OPTIONS',
+    url: '/v1/catalog/create-locality',
+    headers: {
+      origin: ALLOWED,
+      'access-control-request-method': verb,
+      'access-control-request-headers': 'content-type',
+    },
+  })
+  expect(String(res.headers['access-control-allow-methods'])).toContain(verb)
+})
+
+it('does not advertise verbs no client sends — a smaller preflight surface', async () => {
+  const res = await app.inject({
+    method: 'OPTIONS',
+    url: '/v1/catalog/create-locality',
+    headers: {
+      origin: ALLOWED,
+      'access-control-request-method': 'PUT',
+      'access-control-request-headers': 'content-type',
+    },
+  })
+  expect(String(res.headers['access-control-allow-methods'])).not.toContain('PUT')
+})
+```
+
+**(c)** ADD these two cases (there is no credentials assertion today — this is where ADR-0005's
+"CORS becomes credentials: true" materialises):
+
+```ts
 it('allows credentials, because the web authenticates with an httpOnly cookie', async () => {
   const res = await app.inject({
     method: 'OPTIONS',
@@ -4102,9 +4671,17 @@ export function buildApp(opts: {
   authSecret: string
   cookieSecure: boolean
   corsOrigins?: string[]
-  messaging?: MessagingPort
+  /**
+   * Omitted/null means "no way to reach a phone": request-otp and create-invite answer
+   * rejected('messaging_unavailable') and no code is generated or logged. `start()` wires the dev
+   * stub outside production and NOTHING in production — the OTP-in-the-log stub must not exist
+   * there (ADR-0006).
+   */
+  messaging?: MessagingPort | null
+  /** Hops to trust for X-Forwarded-For. False unless the deployment is behind a known proxy. */
+  trustProxy?: boolean
 }) {
-  const app = Fastify({ logger: false }).withTypeProvider<ZodTypeProvider>()
+  const app = Fastify({ logger: false, trustProxy: opts.trustProxy ?? false }).withTypeProvider<ZodTypeProvider>()
   app.setValidatorCompiler(validatorCompiler)
   app.setSerializerCompiler(serializerCompiler)
 
@@ -4136,7 +4713,7 @@ export function buildApp(opts: {
   // Everything below needs a database: a health-only app stays db-free.
   if (opts.db) {
     const tokens = createTokens(opts.authSecret)
-    const messaging = opts.messaging ?? createDevMessaging((msg) => app.log.info(msg))
+    const messaging = opts.messaging ?? null
 
     app.register(authPlugin, { db: opts.db, tokens })
     app.register(authModule, {
@@ -4146,7 +4723,7 @@ export function buildApp(opts: {
       messaging,
       cookieSecure: opts.cookieSecure,
     })
-    app.register(accessModule, { prefix: '/v1/access', db: opts.db, messaging })
+    app.register(accessModule, { prefix: '/v1/access', db: opts.db, tokens, messaging })
     app.register(catalogPlugin, { prefix: '/v1/catalog', db: opts.db })
   }
   return app
@@ -4161,6 +4738,11 @@ export async function start() {
     authSecret: config.auth.tokenSecret,
     cookieSecure: config.auth.cookieSecure,
     corsOrigins: config.server.corsOrigins,
+    trustProxy: config.server.trustProxy,
+    // The dev stub writes OTP codes to the log — anyone reading aggregated logs could sign in as
+    // anyone, so it is wired ONLY outside production. In production messaging stays null until the
+    // provider slice lands: the API boots, and login answers messaging_unavailable (ADR-0006).
+    messaging: config.server.isProduction ? null : createDevMessaging((msg) => console.log(msg)),
   })
   await app.listen({ port: config.server.port, host: '0.0.0.0' })
   // eslint-disable-next-line no-console
@@ -4175,7 +4757,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 }
 ```
 
-Note what is **gone**: the `devAuth` option, the `/dev/context` route, and the `throw` that refused to boot in production. That `throw` existed because there was no authentication strategy. There is one now.
+Note what is **gone**: the `devAuth` option, the `/dev/context` route, and the `throw` that refused to boot in production. That `throw` existed because there was no authentication strategy. There is one now — and the same "by construction" posture moved to messaging: production gets `messaging: null`, so the API boots and serves, but `request-otp` answers `rejected('messaging_unavailable')` and no OTP code is ever generated or written to a log. A production login becomes possible the day the provider slice replaces that null with a port, and no caller changes.
 
 - [ ] **Step 5: Fix `health.test.ts`**
 
@@ -4208,7 +4790,36 @@ describe('health', () => {
 })
 ```
 
-- [ ] **Step 6: Guard the catalog routes**
+- [ ] **Step 6: Run the wired-server tests**
+
+Run: `pnpm --filter @coleta/api test content-type cors health`
+Expected: PASS. Also run `pnpm --filter @coleta/api test auth-plugin`: its `requireSession` cases (the
+`/v1/auth/my-companies` ones) go green now; its `requireCompany` and tenant-isolation cases stay RED —
+they hit `/v1/catalog/*`, which is only guarded in Task 14b. `routes.test.ts` also still fails (it
+builds the app with the old `devAuth` signature) — Task 14b fixes it. Both are expected here.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add apps/api/src/server.ts apps/api/test/cors.test.ts apps/api/test/health.test.ts apps/api/test/content-type.test.ts
+git commit -m "feat(api): wire real auth into the server; the API can boot in production"
+```
+
+---
+
+### Task 14b: Guard the catalog routes
+
+**Depends on:** Task 14. (Split from it so no task exceeds five files.)
+
+The catalog was written under dev-auth: `req.company_id` used to be injected by a plugin that no longer
+exists. Every route now declares its guard — and `auth-plugin.test.ts` (red since Task 11 on its
+catalog cases) is the acceptance test.
+
+**Files:**
+- Modify: `apps/api/src/modules/catalog/routes.ts`
+- Modify: `apps/api/test/routes.test.ts`
+
+- [ ] **Step 1: Guard the routes**
 
 ```ts
 // apps/api/src/modules/catalog/routes.ts — add a preHandler to every route.
@@ -4229,23 +4840,39 @@ export const catalogRoutes: FastifyPluginAsyncZod<CatalogRoutesOptions> = async 
 }
 ```
 
-- [ ] **Step 7: Run the whole API suite**
+- [ ] **Step 2: Fix the catalog route tests**
+
+`apps/api/test/routes.test.ts` builds the app with the old `devAuth` signature and sends no
+credentials. In its `beforeAll`: build with the new signature (mirroring `auth-plugin.test.ts` —
+`buildApp({ db, authSecret: SECRET, cookieSecure: false, corsOrigins: [...] })`), seed a user +
+membership + session exactly as that file does, mint an access token with
+`createTokens(SECRET).signAccessToken(...)`, and send
+`headers: { authorization: \`Bearer ${accessToken}\` }` on every inject.
+
+- [ ] **Step 3: Run the whole API suite**
 
 Run: `pnpm --filter @coleta/api test`
-Expected: PASS — including `auth-plugin.test.ts`, left red back in Task 11. `routes.test.ts` will now fail with 401 everywhere: it must mint an access token in its setup. Add to its `beforeAll`, mirroring `auth-plugin.test.ts`, and send `headers: { authorization: \`Bearer ${accessToken}\` }` on every inject.
+Expected: PASS — including `auth-plugin.test.ts` in full (red since Task 11) and `routes.test.ts`.
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 4: Purge dev-auth from the READMEs**
+
+`README.md` (repo root) and `apps/api/README.md` still describe dev-auth and `DEV_COMPANY_ID`.
+Remove those passages; where the API README explains how to call the API locally, describe the real
+flow in one paragraph (seed → request-otp → code in the dev log → confirm-otp → issue-access-token).
+Documentation is part of the task.
+
+- [ ] **Step 5: Commit**
 
 ```bash
-git add apps/api/src/server.ts apps/api/src/modules/catalog/routes.ts apps/api/test
-git commit -m "feat(api): wire real auth into the server; the API can boot in production"
+git add apps/api/src/modules/catalog/routes.ts apps/api/test/routes.test.ts README.md apps/api/README.md
+git commit -m "feat(api): guard the catalog routes with requireCompany and requireRole"
 ```
 
 ---
 
 ### Task 15: The bootstrap seed
 
-**Depends on:** Task 14.
+**Depends on:** Task 14b.
 
 Without this, nobody can get into the freshly-migrated system: there is no company and no admin, and `create-invite` requires an admin.
 
@@ -4259,9 +4886,10 @@ Without this, nobody can get into the freshly-migrated system: there is no compa
 
 ```ts
 // apps/api/src/db/seed.ts
-import { randomUUID } from 'node:crypto'
-import { eq } from 'drizzle-orm'
+import { phone as phoneSchema } from '@coleta/contracts'
+import { and, eq } from 'drizzle-orm'
 import { loadConfig } from '../config'
+import { newUuidV7 } from '../lib/ids'
 import { companies, memberships, users } from '../modules/identity/schema'
 import { createDb } from './client'
 
@@ -4271,48 +4899,73 @@ import { createDb } from './client'
  * first one cannot be invited.
  *
  * A top-level script, so it may call loadConfig (see the table in CLAUDE.md).
- * Idempotent: running it twice on the same phone does not create a second user.
+ *
+ * Idempotent, FULLY: running it twice with the same phone creates neither a second user nor a second
+ * company — if the user already administers a company of that name, the seed says so and exits. The
+ * phone goes through the CONTRACT schema, because a seeded phone that differs by one leading zero from
+ * what the admin later types into the login screen is an admin who cannot enter their own company.
  *
  * Usage: pnpm --filter @coleta/api seed "Laticínio Boa Vista" +55 11987654321 "Ana Souza"
  */
 async function seed() {
-  const [companyName, countryCode, phoneNumber, adminName] = process.argv.slice(2)
-  if (!companyName || !countryCode || !phoneNumber || !adminName) {
+  const [companyName, countryCode, rawNumber, adminName] = process.argv.slice(2)
+  if (!companyName || !countryCode || !rawNumber || !adminName) {
     throw new Error('usage: seed "<company>" <+country> <number> "<admin name>"')
   }
+  // Same normalisation as every client: the login lookup is by exact text.
+  const phone = phoneSchema.parse({ country_code: countryCode, number: rawNumber })
 
   const config = loadConfig()
   const { db, close } = createDb(config.database)
+  const now = new Date()
 
   try {
-    const companyId = randomUUID()
-    await db.insert(companies).values({ id: companyId, name: companyName })
-
-    const [existing] = await db
+    const [existingUser] = await db
       .select()
       .from(users)
-      .where(eq(users.phoneNumber, phoneNumber))
+      .where(
+        and(
+          eq(users.phoneCountryCode, phone.country_code),
+          eq(users.phoneNumber, phone.number),
+        ),
+      )
       .limit(1)
 
-    const userId = existing?.id ?? randomUUID()
-    if (!existing) {
+    const userId = existingUser?.id ?? newUuidV7(now)
+    if (!existingUser) {
       await db.insert(users).values({
         id: userId,
         name: adminName,
-        phoneCountryCode: countryCode,
-        phoneNumber,
+        phoneCountryCode: phone.country_code,
+        phoneNumber: phone.number,
       })
     }
 
+    // Re-running must not mint a second company: an existing membership in a company of this name
+    // means the bootstrap already happened.
+    const [alreadySeeded] = await db
+      .select({ companyId: companies.id })
+      .from(memberships)
+      .innerJoin(companies, eq(companies.id, memberships.companyId))
+      .where(and(eq(memberships.userId, userId), eq(companies.name, companyName)))
+      .limit(1)
+    if (alreadySeeded) {
+      // eslint-disable-next-line no-console
+      console.log(`already seeded: company ${alreadySeeded.companyId}, admin ${phone.country_code}${phone.number}`)
+      return
+    }
+
+    const companyId = newUuidV7(now)
+    await db.insert(companies).values({ id: companyId, name: companyName })
     await db.insert(memberships).values({
-      id: randomUUID(),
+      id: newUuidV7(now),
       userId,
       companyId,
       roles: ['admin'],
     })
 
     // eslint-disable-next-line no-console
-    console.log(`seeded company ${companyId} with admin ${countryCode}${phoneNumber}`)
+    console.log(`seeded company ${companyId} with admin ${phone.country_code}${phone.number}`)
   } finally {
     await close()
   }
@@ -4347,13 +5000,17 @@ And the paragraph beginning **"dev-auth is not a production strategy…"** must 
 
 ```markdown
 **Authentication is real, and the API has a production mode.** Identity is a phone plus a 6-digit OTP;
-a login opens an opaque, hashed, cross-company session (~90d, sliding), which is exchanged at
-`auth/issue-access-token` for a short-lived JWT scoped to ONE company and its roles. The database is
-consulted at that exchange, not on every request — so a revoked session cannot mint a new access token,
-while an already-issued one dies within 15 minutes. Two Fastify guards enforce the split:
-`requireSession` for cross-company endpoints, `requireCompany` for company-scoped ones. See
-[ADR-0004](docs/adr/0004-sessao-opaca-e-access-token-jwt.md) and
-[ADR-0005](docs/adr/0005-transporte-do-refresh-token-por-superficie.md).
+a login opens an opaque, hashed, cross-company session (90 days, FIXED — after that, a new OTP), which
+is exchanged at `auth/issue-access-token` for a short-lived JWT scoped to ONE company and its roles.
+The database is consulted at that exchange, not on every request — so a revoked session cannot mint a
+new access token, while an already-issued one dies within 15 minutes. Two Fastify guards enforce the
+split: `requireSession` for cross-company endpoints (all mounted under `/v1/auth`, where the web
+session cookie's `Path` reaches), `requireCompany` for company-scoped ones. In production, messaging is
+deliberately absent until the provider slice lands: the API boots, and `request-otp` answers
+`rejected('messaging_unavailable')` — the dev stub that logs OTP codes never runs there. See
+[ADR-0004](docs/adr/0004-sessao-opaca-e-access-token-jwt.md),
+[ADR-0005](docs/adr/0005-transporte-do-refresh-token-por-superficie.md) and
+[ADR-0006](docs/adr/0006-mensageria-como-porta.md).
 
 The first company and its first admin are created by `pnpm --filter @coleta/api seed` — until the
 super-admin console exists, that script IS company creation, and the first admin cannot be invited
@@ -4376,7 +5033,7 @@ curl -s localhost:3000/v1/auth/request-otp -H 'content-type: application/json' \
   -d '{"id":"01890a5d-ac96-774b-bcce-b302099a8057","phone":{"country_code":"+55","number":"11987654321"}}'
 ```
 
-Expected: `{"status":"accepted"}`, and the API log prints `[messaging:dev] template=otp to=+5511987654321 code=NNNNNN`. Use that code:
+Expected: `{"status":"accepted"}`, and the API log prints `[messaging:dev] key=otp:01890a5d-… template=otp to=+5511987654321 code=NNNNNN`. Use that code:
 
 ```bash
 curl -s localhost:3000/v1/auth/confirm-otp -H 'content-type: application/json' -H 'x-client-type: native' \
@@ -4407,16 +5064,22 @@ The refresh lives **here**, not in the web app, because the app needs exactly th
 **Files:**
 - Create: `packages/sdk/src/tokens.ts`
 - Modify: `packages/sdk/src/http.ts`
-- Modify: `packages/sdk/src/index.ts`
 - Modify: `packages/sdk/test/http.test.ts`
 
+(`packages/sdk/src/index.ts` is untouched here — Task 17 rewrites it when the clients land.)
+
 **Interfaces:**
-- Produces: `interface TokenStore { getAccessToken(); setAccessToken(t); getSessionToken(); setSessionToken(t); getCompanyId(); setCompanyId(id) }`; `createMemoryTokenStore(): TokenStore`; `SdkConfig` becomes `{ baseUrl: string; tokens?: TokenStore; clientType?: 'web' | 'native' }`.
+- Produces: `interface TokenStore { getAccessToken(); setAccessToken(t); getSessionToken(); setSessionToken(t); getCompanyId(); setCompanyId(id) }`; `createMemoryTokenStore(): TokenStore`; `SdkConfig` becomes `{ baseUrl: string; tokens?: TokenStore; clientType?: 'web' | 'native'; onSessionDead?: () => void }`. Credential selection is BY PATH: requests under `/v1/auth` carry the session token, everything else the access token — mirroring the server's two guards.
 
 - [ ] **Step 1: Write the failing test**
 
+Rewrite `packages/sdk/test/http.test.ts`. The old file exercises `put`/`patch`/`delete` (removed in
+this task — reduce any `BODY_METHODS` table to `post` and delete their cases) and constructs the SDK
+with the old `{ token }` config. Keep the JSON/error-parsing cases, port their construction to
+`{ baseUrl, tokens }`, and ADD:
+
 ```ts
-// packages/sdk/test/http.test.ts — REPLACE the "sends no cookies" case with these
+// packages/sdk/test/http.test.ts — the new cases
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHttp } from '../src/http'
 import { createMemoryTokenStore } from '../src/tokens'
@@ -4531,6 +5194,111 @@ describe('transparent refresh', () => {
     ).rejects.toMatchObject({ status: 401 })
     expect(fetchSpy).toHaveBeenCalledTimes(1)
   })
+
+  it('authenticates the refresh with the SESSION token — never the expired access token', async () => {
+    // On native there is no cookie: if the refresh carried the (expired) access token, requireSession
+    // would hash a JWT, find no session row, and the user would be bounced once every 15 minutes.
+    const tokens = createMemoryTokenStore()
+    tokens.setAccessToken('stale')
+    tokens.setSessionToken('opaque-session')
+    tokens.setCompanyId('01890a5d-ac96-774b-bcce-b302099a8001')
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ message: 'expired' }, 401))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          access_token: 'fresh',
+          expires_in: 900,
+          company_id: '01890a5d-ac96-774b-bcce-b302099a8001',
+          roles: ['admin'],
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+
+    const http = createHttp({ baseUrl: 'http://api.test', tokens, clientType: 'native' })
+    await http.get('/v1/catalog/localities', undefined, schema)
+
+    const refreshHeaders = fetchSpy.mock.calls[1][1]?.headers as Record<string, string>
+    expect(refreshHeaders.authorization).toBe('Bearer opaque-session')
+  })
+
+  it('coalesces concurrent refreshes — many 401s, ONE issue-access-token call', async () => {
+    const tokens = createMemoryTokenStore()
+    tokens.setAccessToken('stale')
+    tokens.setCompanyId('01890a5d-ac96-774b-bcce-b302099a8001')
+
+    let refreshCalls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (String(url).includes('/v1/auth/issue-access-token')) {
+        refreshCalls++
+        return jsonResponse({
+          access_token: 'fresh',
+          expires_in: 900,
+          company_id: '01890a5d-ac96-774b-bcce-b302099a8001',
+          roles: ['admin'],
+        })
+      }
+      const headers = init?.headers as Record<string, string>
+      return headers.authorization === 'Bearer fresh'
+        ? jsonResponse({ ok: true })
+        : jsonResponse({ message: 'expired' }, 401)
+    })
+
+    const http = createHttp({ baseUrl: 'http://api.test', tokens })
+    await Promise.all([
+      http.get('/v1/catalog/localities', undefined, schema),
+      http.get('/v1/catalog/producers', undefined, schema),
+      http.get('/v1/access/members', undefined, schema),
+    ])
+
+    expect(refreshCalls).toBe(1)
+  })
+
+  it('discards a refresh that raced a company switch — a stale token must not cross tenants', async () => {
+    const tokens = createMemoryTokenStore()
+    tokens.setAccessToken('stale')
+    tokens.setCompanyId('01890a5d-ac96-774b-bcce-b302099a8001')
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).includes('/v1/auth/issue-access-token')) {
+        // The user switched company while this refresh was in flight.
+        tokens.setCompanyId('01890a5d-ac96-774b-bcce-b302099a8002')
+        return jsonResponse({
+          access_token: 'token-for-the-OLD-company',
+          expires_in: 900,
+          company_id: '01890a5d-ac96-774b-bcce-b302099a8001',
+          roles: ['admin'],
+        })
+      }
+      return jsonResponse({ message: 'expired' }, 401)
+    })
+
+    const http = createHttp({ baseUrl: 'http://api.test', tokens })
+    await expect(http.get('/v1/catalog/localities', undefined, schema)).rejects.toMatchObject({
+      status: 401,
+    })
+    // Accepting it would silently render company A's data inside company B's UI.
+    expect(tokens.getAccessToken()).not.toBe('token-for-the-OLD-company')
+  })
+
+  it('signals session death exactly when the refresh itself is refused', async () => {
+    const tokens = createMemoryTokenStore()
+    tokens.setAccessToken('stale')
+    tokens.setCompanyId('01890a5d-ac96-774b-bcce-b302099a8001')
+    const onSessionDead = vi.fn()
+
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ message: 'expired' }, 401))
+      .mockResolvedValueOnce(jsonResponse({ message: 'no session' }, 401))
+
+    const http = createHttp({ baseUrl: 'http://api.test', tokens, onSessionDead })
+    await expect(http.get('/v1/catalog/localities', undefined, schema)).rejects.toMatchObject({
+      status: 401,
+    })
+
+    expect(onSessionDead).toHaveBeenCalledTimes(1)
+  })
 })
 ```
 
@@ -4600,6 +5368,12 @@ export interface SdkConfig {
   tokens?: TokenStore
   /** 'web' gets the refresh token as an httpOnly cookie; 'native' gets it in the body. Defaults to web. */
   clientType?: 'web' | 'native'
+  /**
+   * Fired exactly when a refresh is REFUSED by the server (401 from issue-access-token): the session
+   * is dead and no retry will fix it. The app uses this to fall back to the login screen — without it,
+   * a session that dies mid-use leaves the UI "signed in" over queries that all fail.
+   */
+  onSessionDead?: () => void
 }
 
 export class SdkError extends Error {
@@ -4644,11 +5418,16 @@ export function createHttp(config: SdkConfig): Http {
   const tokens = config.tokens ?? createMemoryTokenStore()
   const clientType = config.clientType ?? 'web'
 
-  const headers = (): Record<string, string> => {
-    const access = tokens.getAccessToken()
-    // On a cross-company call the session is the credential; on native it rides in this same header.
-    const session = tokens.getSessionToken()
-    const bearer = access ?? session
+  /**
+   * The credential is selected BY PATH, mirroring the server's two guards: routes under /v1/auth are
+   * session-authenticated; everything else wants the access token. `access ?? session` would be a bug —
+   * an EXPIRED access token in the store would outrank the perfectly valid session on native, and the
+   * refresh itself would 401 forever.
+   */
+  const headers = (path: string): Record<string, string> => {
+    const bearer = path.startsWith('/v1/auth')
+      ? tokens.getSessionToken() // undefined on the web — the httpOnly cookie rides along instead
+      : tokens.getAccessToken()
     return {
       'content-type': 'application/json',
       'x-client-type': clientType,
@@ -4670,16 +5449,22 @@ export function createHttp(config: SdkConfig): Http {
    * session itself is dead — in which case the caller lets the original 401 through and the app sends the
    * user back to the login screen.
    */
-  async function refresh(): Promise<boolean> {
+  async function doRefresh(): Promise<boolean> {
     const companyId = tokens.getCompanyId()
     if (!companyId) return false
 
     const res = await fetch(`${config.baseUrl}${REFRESH_PATH}`, {
       method: 'POST',
-      headers: headers(),
+      headers: headers(REFRESH_PATH), // the SESSION credential — see headers()
       credentials: 'include',
       body: JSON.stringify({ id: uuidV7(), company_id: companyId }),
     })
+    if (res.status === 401) {
+      // The server refused the SESSION itself. No retry will fix this; the app must re-login.
+      tokens.setAccessToken(undefined)
+      config.onSessionDead?.()
+      return false
+    }
     if (!res.ok) {
       tokens.setAccessToken(undefined)
       return false
@@ -4689,8 +5474,24 @@ export function createHttp(config: SdkConfig): Http {
       tokens.setAccessToken(undefined)
       return false
     }
+    // The user may have switched company while this refresh was in flight. A token minted for the OLD
+    // company must be discarded, or every subsequent query would silently render another tenant's data
+    // under the new company's UI.
+    if (tokens.getCompanyId() !== companyId) return false
     tokens.setAccessToken(body.access_token)
     return true
+  }
+
+  /**
+   * Single-flight: N concurrent 401s (a page full of queries expiring together) must produce ONE
+   * issue-access-token call that everyone awaits, not N parallel mints.
+   */
+  let refreshInFlight: Promise<boolean> | null = null
+  function refresh(): Promise<boolean> {
+    refreshInFlight ??= doRefresh().finally(() => {
+      refreshInFlight = null
+    })
+    return refreshInFlight
   }
 
   /**
@@ -4702,7 +5503,7 @@ export function createHttp(config: SdkConfig): Http {
   async function send(path: string, init: RequestInit, retry = true): Promise<Response> {
     const res = await fetch(`${config.baseUrl}${path}`, {
       ...init,
-      headers: headers(),
+      headers: headers(path),
       credentials: 'include',
     })
     if (res.status === 401 && retry && path !== REFRESH_PATH && (await refresh())) {
@@ -4759,7 +5560,7 @@ git commit -m "feat(sdk): add the token store and transparent refresh-on-401"
 - Create: `packages/sdk/test/auth.test.ts`
 
 **Interfaces:**
-- Produces: `createSdk(config)` returns `{ catalog, auth, access, tokens }`. `sdk.auth` = `{ requestOtp, confirmOtp, issueAccessToken, endSession, profile }`; `sdk.access` = `{ createInvite, resendInvite, setRoles, setMembershipStatus, members, member, myCompanies }`.
+- Produces: `createSdk(config)` returns `{ catalog, auth, access, tokens }`. `sdk.auth` = `{ requestOtp, confirmOtp, issueAccessToken, endSession, profile, myCompanies }`; `sdk.access` = `{ createInvite, resendInvite, setRoles, setMembershipStatus, members, member }`. (`myCompanies` is an AUTH method: session-authenticated, served from `/v1/auth/my-companies`.)
 
 - [ ] **Step 1: Write the failing test**
 
@@ -4840,6 +5641,22 @@ describe('sdk.auth', () => {
     expect(sdk.tokens.getAccessToken()).toBeUndefined()
     expect(sdk.tokens.getSessionToken()).toBeUndefined()
   })
+
+  it('clears the tokens even when end-session fails on the wire — logout must never be refused', async () => {
+    // Another tab may have revoked the session first (the server answers 401), or the network may be
+    // down. Locally, the user asked to leave: the client-side state is dropped no matter what.
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ message: 'no session' }, 401))
+    const sdk = createSdk({ baseUrl: 'http://api.test' })
+    sdk.tokens.setAccessToken('a')
+    sdk.tokens.setSessionToken('s')
+
+    await expect(sdk.auth.endSession({ id: ID, scope: 'current' })).rejects.toMatchObject({
+      status: 401,
+    })
+
+    expect(sdk.tokens.getAccessToken()).toBeUndefined()
+    expect(sdk.tokens.getSessionToken()).toBeUndefined()
+  })
 })
 ```
 
@@ -4861,6 +5678,7 @@ import {
   endSession,
   type IssueAccessToken,
   issueAccessToken,
+  myCompaniesResult,
   profileResult,
   type RequestOtp,
   requestOtp,
@@ -4912,14 +5730,21 @@ export function createAuthClient(http: Http) {
     },
 
     async endSession(cmd: EndSession) {
-      const result = await http.post('/v1/auth/end-session', endSession.parse(cmd), commandOutcome)
-      http.tokens.setAccessToken(undefined)
-      http.tokens.setSessionToken(undefined)
-      http.tokens.setCompanyId(undefined)
-      return result
+      // finally, not then: the request may fail (network down, or another tab already revoked the
+      // session and the server 401s). The user asked to leave — locally, they always do.
+      try {
+        return await http.post('/v1/auth/end-session', endSession.parse(cmd), commandOutcome)
+      } finally {
+        http.tokens.setAccessToken(undefined)
+        http.tokens.setSessionToken(undefined)
+        http.tokens.setCompanyId(undefined)
+      }
     },
 
     profile: () => http.get('/v1/auth/profile', undefined, profileResult),
+
+    /** Session-authenticated and cross-tenant — the Admin Web's entire silent refresh on boot. */
+    myCompanies: () => http.get('/v1/auth/my-companies', undefined, myCompaniesResult),
   }
 }
 ```
@@ -4936,7 +5761,6 @@ import {
   type MembersQuery,
   membersQuery,
   membersResult,
-  myCompaniesResult,
   type ResendInvite,
   resendInvite,
   type SetMembershipStatus,
@@ -4964,7 +5788,6 @@ export function createAccessClient(http: Http) {
       http.get('/v1/access/members', membersQuery.parse(query), membersResult),
     member: (membershipId: string) =>
       http.get('/v1/access/member', { membership_id: membershipId }, memberDetail),
-    myCompanies: () => http.get('/v1/access/my-companies', undefined, myCompaniesResult),
   }
 }
 ```
@@ -4997,7 +5820,7 @@ export { createMemoryTokenStore, type TokenStore } from './tokens'
 - [ ] **Step 6: Run the tests**
 
 Run: `pnpm --filter @coleta/sdk test`
-Expected: PASS — 6 new auth cases plus the existing catalog/http ones.
+Expected: PASS — 7 new auth cases plus the existing catalog/http ones.
 
 - [ ] **Step 7: Commit**
 
@@ -5028,25 +5851,31 @@ git commit -m "feat(sdk): add the auth and access clients"
 
 ```tsx
 // apps/web/src/features/auth/AuthProvider.test.tsx
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SdkProvider } from '../../providers/app'
 import { AuthProvider, useAuth } from './AuthProvider'
 
 const COMPANY = '01890a5d-ac96-774b-bcce-b302099a8001'
+const OTHER = '01890a5d-ac96-774b-bcce-b302099a8002'
+
+const TWO_COMPANIES = [
+  { company_id: COMPANY, name: 'Boa Vista', roles: ['admin'], active: true },
+  { company_id: OTHER, name: 'Rival', roles: ['driver'], active: true },
+]
 
 const fakeSdk = (over: Record<string, unknown> = {}) =>
   ({
     tokens: { getCompanyId: () => undefined, setCompanyId: vi.fn(), getAccessToken: () => undefined },
     auth: {
+      // my-companies is an AUTH method: session-authenticated, mounted under /v1/auth.
+      myCompanies: vi.fn().mockResolvedValue({ companies: [] }),
       issueAccessToken: vi.fn(),
       endSession: vi.fn().mockResolvedValue({ status: 'accepted' }),
       ...(over.auth as object),
     },
-    access: {
-      myCompanies: vi.fn().mockResolvedValue({ companies: [] }),
-      ...(over.access as object),
-    },
+    access: {},
   }) as never
 
 function Probe() {
@@ -5061,22 +5890,24 @@ function Probe() {
 
 const renderWith = (sdk: never) =>
   render(
-    <SdkProvider sdk={sdk}>
-      <AuthProvider>
-        <Probe />
-      </AuthProvider>
-    </SdkProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <SdkProvider sdk={sdk}>
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      </SdkProvider>
+    </QueryClientProvider>,
   )
 
 describe('AuthProvider', () => {
+  beforeEach(() => localStorage.clear())
+
   it('silently refreshes on boot: the cookie survives a reload even though the access token does not', async () => {
     const sdk = fakeSdk({
-      access: {
+      auth: {
         myCompanies: vi
           .fn()
           .mockResolvedValue({ companies: [{ company_id: COMPANY, name: 'Boa Vista', roles: ['admin'], active: true }] }),
-      },
-      auth: {
         issueAccessToken: vi
           .fn()
           .mockResolvedValue({ access_token: 'fresh', expires_in: 900, company_id: COMPANY, roles: ['admin'] }),
@@ -5091,7 +5922,7 @@ describe('AuthProvider', () => {
 
   it('is signed-out when the session cookie is gone', async () => {
     const sdk = fakeSdk({
-      access: { myCompanies: vi.fn().mockRejectedValue({ status: 401 }) },
+      auth: { myCompanies: vi.fn().mockRejectedValue({ status: 401 }) },
     })
 
     renderWith(sdk)
@@ -5101,20 +5932,31 @@ describe('AuthProvider', () => {
 
   it('asks which company when the user belongs to more than one', async () => {
     const sdk = fakeSdk({
-      access: {
-        myCompanies: vi.fn().mockResolvedValue({
-          companies: [
-            { company_id: COMPANY, name: 'Boa Vista', roles: ['admin'], active: true },
-            { company_id: '01890a5d-ac96-774b-bcce-b302099a8002', name: 'Rival', roles: ['driver'], active: true },
-          ],
-        }),
-      },
+      auth: { myCompanies: vi.fn().mockResolvedValue({ companies: TWO_COMPANIES }) },
     })
 
     renderWith(sdk)
 
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('choosing-company'))
     expect(screen.getByTestId('count')).toHaveTextContent('2')
+  })
+
+  it('returns straight to the LAST chosen company on reload — no re-picking on every F5', async () => {
+    // The company id is not a secret (it is in every URL the admin sees); ADR-0005 forbids persisting
+    // TOKENS, not this. Without it, a multi-company user re-picks on every reload.
+    localStorage.setItem('coleta:company', OTHER)
+    const sdk = fakeSdk({
+      auth: {
+        myCompanies: vi.fn().mockResolvedValue({ companies: TWO_COMPANIES }),
+        issueAccessToken: vi
+          .fn()
+          .mockResolvedValue({ access_token: 'fresh', expires_in: 900, company_id: OTHER, roles: ['driver'] }),
+      },
+    })
+
+    renderWith(sdk)
+
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('signed-in'))
   })
 
   it('a user with NO membership is signed-in-nowhere, not crashed', async () => {
@@ -5125,11 +5967,34 @@ describe('AuthProvider', () => {
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('choosing-company'))
     expect(screen.getByTestId('count')).toHaveTextContent('0')
   })
+
+  it('falls back to signed-out when the session dies mid-use', async () => {
+    // The http layer fires this when a refresh is refused. Without it, a session that dies with the
+    // page open leaves the UI "signed in" over queries that all fail.
+    const sdk = fakeSdk({
+      auth: {
+        myCompanies: vi
+          .fn()
+          .mockResolvedValue({ companies: [{ company_id: COMPANY, name: 'Boa Vista', roles: ['admin'], active: true }] }),
+        issueAccessToken: vi
+          .fn()
+          .mockResolvedValue({ access_token: 'fresh', expires_in: 900, company_id: COMPANY, roles: ['admin'] }),
+      },
+    })
+
+    renderWith(sdk)
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('signed-in'))
+
+    window.dispatchEvent(new Event('coleta:session-dead'))
+
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('signed-out'))
+  })
 })
 ```
 
 ```tsx
 // apps/web/src/features/auth/LoginPage.test.tsx
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -5140,17 +6005,24 @@ import { LoginPage } from './LoginPage'
 const sdkWith = (requestOtp: unknown, confirmOtp: unknown) =>
   ({
     tokens: { getCompanyId: () => undefined, setCompanyId: vi.fn() },
-    auth: { requestOtp, confirmOtp, issueAccessToken: vi.fn() },
-    access: { myCompanies: vi.fn().mockRejectedValue({ status: 401 }) },
+    auth: {
+      requestOtp,
+      confirmOtp,
+      issueAccessToken: vi.fn(),
+      myCompanies: vi.fn().mockRejectedValue({ status: 401 }),
+    },
+    access: {},
   }) as never
 
 const renderLogin = (sdk: never) =>
   render(
-    <SdkProvider sdk={sdk}>
-      <AuthProvider>
-        <LoginPage />
-      </AuthProvider>
-    </SdkProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <SdkProvider sdk={sdk}>
+        <AuthProvider>
+          <LoginPage />
+        </AuthProvider>
+      </SdkProvider>
+    </QueryClientProvider>,
   )
 
 describe('LoginPage', () => {
@@ -5207,9 +6079,17 @@ Expected: FAIL — cannot resolve `./AuthProvider`.
 ```tsx
 // apps/web/src/features/auth/AuthProvider.tsx
 import type { CompanySummary, Role } from '@coleta/contracts'
+import { useQueryClient } from '@tanstack/react-query'
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react'
 import { useSdk } from '../../providers/app'
-import { newId } from '../../lib/ids'
+import { uuidv7 } from '../../lib/ids'
+
+/**
+ * The chosen company id persists across reloads. It is NOT a secret — it appears in every screen the
+ * admin sees — and ADR-0005 forbids persisting TOKENS, not this. Without it, a multi-company user
+ * re-picks a company on every F5.
+ */
+const COMPANY_STORAGE_KEY = 'coleta:company'
 
 /**
  * The access token lives in RAM and nowhere else, so a reload throws it away — and that is the design,
@@ -5239,53 +6119,73 @@ export function useAuth(): AuthState {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const sdk = useSdk()
+  const queryClient = useQueryClient()
   const [status, setStatus] = useState<AuthStatus>('loading')
   const [companies, setCompanies] = useState<CompanySummary[]>([])
   const [company, setCompany] = useState<CompanySummary>()
 
   const chooseCompany = useCallback(
     async (companyId: string) => {
-      const result = await sdk.auth.issueAccessToken({ id: newId(), company_id: companyId })
+      const result = await sdk.auth.issueAccessToken({ id: uuidv7(), company_id: companyId })
       if (!('access_token' in result)) {
         setStatus('choosing-company')
         return
       }
+      localStorage.setItem(COMPANY_STORAGE_KEY, companyId)
+      // Cached queries belong to the PREVIOUS company. Serving them under the new one would silently
+      // show another tenant's data until the refetch lands.
+      queryClient.clear()
       setCompany(companies.find((c) => c.company_id === companyId))
       setStatus('signed-in')
     },
-    [sdk, companies],
+    [sdk, companies, queryClient],
   )
 
-  /** After confirm-otp. One company is chosen for the user; zero or many need a decision. */
+  /**
+   * After confirm-otp or the boot refresh. One company is chosen for the user; a remembered one is
+   * chosen again; zero or several-without-memory need a decision.
+   */
   const signIn = useCallback(
     async (list: CompanySummary[]) => {
       setCompanies(list)
-      if (list.length !== 1) {
+      const remembered = localStorage.getItem(COMPANY_STORAGE_KEY)
+      const target =
+        list.length === 1
+          ? list[0]
+          : list.find((c) => c.company_id === remembered)
+      if (!target) {
         setStatus('choosing-company')
         return
       }
-      const only = list[0]
-      const result = await sdk.auth.issueAccessToken({ id: newId(), company_id: only.company_id })
+      const result = await sdk.auth.issueAccessToken({ id: uuidv7(), company_id: target.company_id })
       if (!('access_token' in result)) {
         setStatus('choosing-company')
         return
       }
-      setCompany(only)
+      localStorage.setItem(COMPANY_STORAGE_KEY, target.company_id)
+      setCompany(target)
       setStatus('signed-in')
     },
     [sdk],
   )
 
   const signOut = useCallback(async () => {
-    await sdk.auth.endSession({ id: newId(), scope: 'current' })
-    setCompanies([])
-    setCompany(undefined)
-    setStatus('signed-out')
-  }, [sdk])
+    // finally, not then: the server call is best-effort (network down, session already revoked by
+    // another tab) — locally, the user who asked to leave ALWAYS leaves.
+    try {
+      await sdk.auth.endSession({ id: uuidv7(), scope: 'current' })
+    } finally {
+      localStorage.removeItem(COMPANY_STORAGE_KEY)
+      queryClient.clear()
+      setCompanies([])
+      setCompany(undefined)
+      setStatus('signed-out')
+    }
+  }, [sdk, queryClient])
 
   useEffect(() => {
     let cancelled = false
-    sdk.access
+    sdk.auth
       .myCompanies()
       .then(({ companies: list }) => {
         if (cancelled) return
@@ -5298,6 +6198,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cancelled = true
     }
   }, [sdk, signIn])
+
+  useEffect(() => {
+    // Fired by the http layer when a refresh is REFUSED (see SdkConfig.onSessionDead): the session
+    // died mid-use, and every screen must fall back to the login without knowing about auth.
+    const onDead = () => {
+      queryClient.clear()
+      setCompanies([])
+      setCompany(undefined)
+      setStatus('signed-out')
+    }
+    window.addEventListener('coleta:session-dead', onDead)
+    return () => window.removeEventListener('coleta:session-dead', onDead)
+  }, [queryClient])
 
   const value: AuthState = {
     status,
@@ -5317,7 +6230,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 ```tsx
 // apps/web/src/features/auth/LoginPage.tsx
 import { type FormEvent, useState } from 'react'
-import { newId } from '../../lib/ids'
+import { uuidv7 } from '../../lib/ids'
 import { useSdk } from '../../providers/app'
 import { useAuth } from './AuthProvider'
 
@@ -5351,7 +6264,7 @@ export function LoginPage() {
     setBusy(true)
     setError(undefined)
     try {
-      const result = await sdk.auth.requestOtp({ id: newId(), phone })
+      const result = await sdk.auth.requestOtp({ id: uuidv7(), phone })
       if (result.status === 'rejected') return setError(humanise(result.reason))
       setStep('code')
     } finally {
@@ -5364,7 +6277,7 @@ export function LoginPage() {
     setBusy(true)
     setError(undefined)
     try {
-      const result = await sdk.auth.confirmOtp({ id: newId(), phone, code })
+      const result = await sdk.auth.confirmOtp({ id: uuidv7(), phone, code })
       if ('status' in result && result.status === 'rejected') return setError(humanise(result.reason))
       if ('companies' in result) await signIn(result.companies)
     } finally {
@@ -5421,7 +6334,14 @@ export function LoginPage() {
 // The access token never leaves RAM; the refresh token is a cookie the browser owns.
 export function AppProviders({ config, children }: { config: AppConfig; children: ReactNode }) {
   const sdk = useMemo(
-    () => createSdk({ baseUrl: config.api.baseUrl, clientType: 'web' }),
+    () =>
+      createSdk({
+        baseUrl: config.api.baseUrl,
+        clientType: 'web',
+        // The http layer learns the session died (a refresh was refused) below the AuthProvider in
+        // the tree; a DOM event carries the news up without a circular dependency.
+        onSessionDead: () => window.dispatchEvent(new Event('coleta:session-dead')),
+      }),
     [config.api.baseUrl],
   )
   return <SdkProvider sdk={sdk}>{children}</SdkProvider>
@@ -5431,7 +6351,7 @@ export function AppProviders({ config, children }: { config: AppConfig; children
 - [ ] **Step 6: Run the tests**
 
 Run: `pnpm --filter @coleta/web test auth`
-Expected: PASS — 7 tests.
+Expected: PASS — 9 AuthProvider/LoginPage tests.
 
 - [ ] **Step 7: Commit**
 
@@ -5450,15 +6370,19 @@ git commit -m "feat(web): add the auth provider and the login screen"
 - Create: `apps/web/src/features/auth/CompanyPicker.tsx`
 - Create: `apps/web/src/features/auth/RequireAuth.tsx`
 - Create: `apps/web/src/features/auth/RequireAuth.test.tsx`
-- Modify: `apps/web/src/router.tsx`
 - Modify: `apps/web/src/App.tsx`
+- Modify: `apps/web/test/App.test.tsx`
+
+(The `/team` routes land in Task 20, WITH their screens — a route to a component that does not exist
+yet does not compile.)
 
 - [ ] **Step 1: Write the failing test**
 
 ```tsx
 // apps/web/src/features/auth/RequireAuth.test.tsx
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SdkProvider } from '../../providers/app'
 import { AuthProvider } from './AuthProvider'
 import { RequireAuth } from './RequireAuth'
@@ -5469,31 +6393,36 @@ const sdkWithCompanies = (companies: unknown[]) =>
   ({
     tokens: { getCompanyId: () => undefined, setCompanyId: vi.fn() },
     auth: {
+      myCompanies: vi.fn().mockResolvedValue({ companies }),
       issueAccessToken: vi
         .fn()
         .mockResolvedValue({ access_token: 'x', expires_in: 900, company_id: COMPANY, roles: ['admin'] }),
       endSession: vi.fn(),
     },
-    access: { myCompanies: vi.fn().mockResolvedValue({ companies }) },
+    access: {},
   }) as never
 
 const renderGuarded = (sdk: never) =>
   render(
-    <SdkProvider sdk={sdk}>
-      <AuthProvider>
-        <RequireAuth>
-          <p>protected content</p>
-        </RequireAuth>
-      </AuthProvider>
-    </SdkProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <SdkProvider sdk={sdk}>
+        <AuthProvider>
+          <RequireAuth>
+            <p>protected content</p>
+          </RequireAuth>
+        </AuthProvider>
+      </SdkProvider>
+    </QueryClientProvider>,
   )
 
 describe('RequireAuth', () => {
+  beforeEach(() => localStorage.clear())
+
   it('shows the login screen when signed out', async () => {
     const sdk = {
       tokens: { getCompanyId: () => undefined, setCompanyId: vi.fn() },
-      auth: {},
-      access: { myCompanies: vi.fn().mockRejectedValue({ status: 401 }) },
+      auth: { myCompanies: vi.fn().mockRejectedValue({ status: 401 }) },
+      access: {},
     } as never
 
     renderGuarded(sdk)
@@ -5601,65 +6530,77 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 }
 ```
 
-- [ ] **Step 4: Wrap the router**
+- [ ] **Step 4: Put the gate around the Shell — inside the providers**
+
+The gate CANNOT be a route element wrapping `<App />`: it is `App` that renders the router
+(`AppProviders → QueryClientProvider → BrowserRouter → Shell`), and `AuthProvider` needs `useSdk` and
+`useQueryClient`, which only exist inside those providers. The gate wraps the `Shell`:
 
 ```tsx
-// apps/web/src/router.tsx — wrap the existing element tree
+// apps/web/src/App.tsx — only the composition inside <BrowserRouter> changes.
 // The whole app is behind the gate; there is no public page in the Admin Web.
 import { AuthProvider } from './features/auth/AuthProvider'
 import { RequireAuth } from './features/auth/RequireAuth'
 
-// The route element for the layout becomes:
-element: (
-  <AuthProvider>
-    <RequireAuth>
-      <App />
-    </RequireAuth>
-  </AuthProvider>
-),
+export function App({ config }: { config: AppConfig }) {
+  return (
+    <AppProviders config={config}>
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <AuthProvider>
+            <RequireAuth>
+              <Shell />
+            </RequireAuth>
+          </AuthProvider>
+        </BrowserRouter>
+      </QueryClientProvider>
+    </AppProviders>
+  )
+}
 ```
 
-Add the team route alongside the existing ones (its screen lands in Task 20):
+- [ ] **Step 5: Add the sign-out affordance to the Shell**
+
+In the `Shell`'s nav, show the current company name and a sign-out button, via `useAuth()`:
 
 ```tsx
-{ path: '/team', element: <TeamList /> },
-{ path: '/team/new', element: <InviteForm /> },
-{ path: '/team/:membershipId', element: <MemberDetail /> },
+// apps/web/src/App.tsx — inside Shell's <nav>, after the existing links
+const { company, signOut } = useAuth()
+// ...
+<span className="ml-auto">{company?.name}</span>
+<button type="button" onClick={signOut}>
+  Sair
+</button>
 ```
 
-- [ ] **Step 5: Add the nav link and the sign-out button**
-
-```tsx
-// apps/web/src/App.tsx — add "Equipe" to the existing nav, and a sign-out affordance
-// in the header, using useAuth() for the company name and signOut.
-```
-
-Show the current company name next to the links, and a `<button type="button" onClick={signOut}>Sair</button>`. The nav currently has two `<Link>`s; add a third to `/team`.
+(The "Equipe" nav link arrives with its screen in Task 20.)
 
 - [ ] **Step 6: Run the tests**
 
 Run: `pnpm --filter @coleta/web test`
-Expected: PASS — including the existing catalog screens, now rendered inside the gate. `App.test.tsx` will need its fake SDK to answer `access.myCompanies()`; add that to the fake it already builds.
+Expected: PASS — including the existing catalog screens, now rendered inside the gate.
+`apps/web/test/App.test.tsx` builds a fake SDK: it must now answer `auth.myCompanies()` (resolve one
+company) and `auth.issueAccessToken(...)`, or every screen test dies at the gate showing the login.
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add apps/web/src/features/auth apps/web/src/router.tsx apps/web/src/App.tsx apps/web/test
+git add apps/web/src/features/auth apps/web/src/App.tsx apps/web/test/App.test.tsx
 git commit -m "feat(web): gate the app behind auth and add the company picker"
 ```
 
 ---
 
-### Task 20: The team screens
+### Task 20: The team hooks and roster
 
-**Depends on:** Task 19.
+**Depends on:** Task 19. (The invite form, the member detail and the routes follow in Task 20b — split
+so no task exceeds five files.)
 
 **Files:**
 - Create: `apps/web/src/features/team/hooks.ts`
 - Create: `apps/web/src/features/team/TeamList.tsx`
-- Create: `apps/web/src/features/team/InviteForm.tsx`
-- Create: `apps/web/src/features/team/MemberDetail.tsx`
 - Create: `apps/web/src/features/team/TeamList.test.tsx`
+- Modify: `apps/web/test/render.tsx`
 
 - [ ] **Step 1: Write the failing test**
 
@@ -5726,7 +6667,11 @@ describe('TeamList', () => {
 
 > `renderWithProviders` is the existing helper in `apps/web/test/render.tsx`. If it does not yet accept a
 > partial `sdk` override, extend it to merge the given object over a default fake — the catalog screens'
-> tests already need something equivalent, so follow whatever shape it has.
+> tests already need something equivalent, so follow whatever shape it has. Two things it MUST now do:
+> wrap the tree in `<AuthProvider>` (the team hooks call `useAuth()` for the cache key), and give the
+> default fake an `auth.myCompanies` resolving one company plus an `auth.issueAccessToken` — without
+> them the provider rejects on boot and pollutes the test output. Count `render.tsx` as this task's
+> fifth file.
 
 - [ ] **Step 2: Run it — it fails**
 
@@ -5739,23 +6684,28 @@ Expected: FAIL — cannot resolve `./TeamList`.
 // apps/web/src/features/team/hooks.ts
 import type { MembersQuery } from '@coleta/contracts'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { newId } from '../../lib/ids'
+import { uuidv7 } from '../../lib/ids'
 import { useSdk } from '../../providers/app'
+import { useAuth } from '../auth/AuthProvider'
 
 const KEY = ['team'] as const
 
 export function useMembers(query: MembersQuery) {
   const sdk = useSdk()
+  // The company id is part of the key: the AuthProvider clears the cache on switch/logout, and this
+  // is the second line of defence — a cache entry can never be served across tenants by key collision.
+  const { company } = useAuth()
   return useQuery({
-    queryKey: [...KEY, query],
+    queryKey: [...KEY, company?.company_id, query],
     queryFn: () => sdk.access.members(query),
   })
 }
 
 export function useMember(membershipId: string) {
   const sdk = useSdk()
+  const { company } = useAuth()
   return useQuery({
-    queryKey: [...KEY, 'member', membershipId],
+    queryKey: [...KEY, company?.company_id, 'member', membershipId],
     queryFn: () => sdk.access.member(membershipId),
   })
 }
@@ -5775,14 +6725,14 @@ function useTeamCommand<TInput>(run: (input: TInput) => Promise<unknown>) {
 export function useCreateInvite() {
   const sdk = useSdk()
   return useTeamCommand((input: { phone: { country_code: string; number: string }; name?: string; roles: ['admin' | 'driver', ...('admin' | 'driver')[]] }) =>
-    sdk.access.createInvite({ id: newId(), ...input }),
+    sdk.access.createInvite({ id: uuidv7(), ...input }),
   )
 }
 
 export function useResendInvite() {
   const sdk = useSdk()
   return useTeamCommand((inviteId: string) =>
-    sdk.access.resendInvite({ id: newId(), invite_id: inviteId }),
+    sdk.access.resendInvite({ id: uuidv7(), invite_id: inviteId }),
   )
 }
 
@@ -5790,7 +6740,7 @@ export function useSetRoles() {
   const sdk = useSdk()
   return useTeamCommand(
     (input: { membershipId: string; roles: ['admin' | 'driver', ...('admin' | 'driver')[]] }) =>
-      sdk.access.setRoles({ id: newId(), membership_id: input.membershipId, roles: input.roles }),
+      sdk.access.setRoles({ id: uuidv7(), membership_id: input.membershipId, roles: input.roles }),
   )
 }
 
@@ -5798,7 +6748,7 @@ export function useSetMembershipStatus() {
   const sdk = useSdk()
   return useTeamCommand((input: { membershipId: string; active: boolean }) =>
     sdk.access.setMembershipStatus({
-      id: newId(),
+      id: uuidv7(),
       membership_id: input.membershipId,
       active: input.active,
     }),
@@ -5875,7 +6825,31 @@ export function TeamList() {
 }
 ```
 
-- [ ] **Step 5: Write the invite form (screen 19) and the member detail (screen 20)**
+- [ ] **Step 5: Run the tests**
+
+Run: `pnpm --filter @coleta/web test TeamList`
+Expected: PASS — 3 tests.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add apps/web/src/features/team apps/web/test/render.tsx
+git commit -m "feat(web): add the team hooks and the roster screen"
+```
+
+---
+
+### Task 20b: The invite form, the member detail, and the routes
+
+**Depends on:** Task 20.
+
+**Files:**
+- Create: `apps/web/src/features/team/InviteForm.tsx`
+- Create: `apps/web/src/features/team/MemberDetail.tsx`
+- Modify: `apps/web/src/router.tsx`
+- Modify: `apps/web/src/App.tsx`
+
+- [ ] **Step 1: Write the invite form (screen 19) and the member detail (screen 20)**
 
 ```tsx
 // apps/web/src/features/team/InviteForm.tsx
@@ -6044,32 +7018,55 @@ export function MemberDetail() {
 }
 ```
 
-- [ ] **Step 6: Run the tests**
+- [ ] **Step 2: Register the routes and the nav link**
+
+```tsx
+// apps/web/src/router.tsx — add alongside the existing catalog routes
+import { InviteForm } from './features/team/InviteForm'
+import { MemberDetail } from './features/team/MemberDetail'
+import { TeamList } from './features/team/TeamList'
+
+  { path: '/team', element: <TeamList /> },
+  { path: '/team/new', element: <InviteForm /> },
+  { path: '/team/:membershipId', element: <MemberDetail /> },
+```
+
+```tsx
+// apps/web/src/App.tsx — a third <Link> in the Shell's nav, next to Produtores and Localidades
+<Link to="/team" className="font-medium text-primary">
+  Equipe
+</Link>
+```
+
+- [ ] **Step 3: Run the whole web suite**
 
 Run: `pnpm --filter @coleta/web test`
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 4: Commit**
 
 ```bash
-git add apps/web/src/features/team
-git commit -m "feat(web): add the team roster, the invite form and the member detail"
+git add apps/web/src/features/team apps/web/src/router.tsx apps/web/src/App.tsx
+git commit -m "feat(web): add the invite form, the member detail and the team routes"
 ```
 
 ---
 
-### Task 21: The app signs in
+### Task 21: The secure token store
 
-**Depends on:** Task 17.
+**Depends on:** Task 17. (The login screen and the session gate follow in Task 21b — split so no task
+exceeds five files.)
 
-The app is one read-only screen today and the API now demands a token. It gets a real login — reusing the SDK, so the only new code is *where the token is kept*.
+The app keeps the refresh token in the Keychain/Keystore and — just as important — the chosen
+`company_id` next to it: `issue-access-token` requires a company ("there is no implicit emission"),
+so a session restored WITHOUT its company cannot mint anything, and a signed-in app would be 100%
+broken.
 
 **Files:**
 - Modify: `apps/mobile/package.json` (add `expo-secure-store`, `expo-device`)
 - Create: `apps/mobile/lib/tokenStore.ts`
-- Create: `apps/mobile/app/login.tsx`
-- Modify: `apps/mobile/providers/app.tsx`
-- Create: `apps/mobile/__tests__/login.test.tsx`
+- Create: `apps/mobile/lib/ids.ts`
+- Create: `apps/mobile/__tests__/tokenStore.test.ts`
 
 - [ ] **Step 1: Add the dependencies**
 
@@ -6078,22 +7075,229 @@ Run: `pnpm --filter @coleta/mobile exec expo install expo-secure-store expo-devi
 - [ ] **Step 2: Write the failing test**
 
 ```tsx
+// apps/mobile/__tests__/tokenStore.test.ts
+jest.mock('expo-secure-store', () => {
+  const items = new Map<string, string>()
+  return {
+    __items: items,
+    setItemAsync: jest.fn(async (key: string, value: string) => void items.set(key, value)),
+    deleteItemAsync: jest.fn(async (key: string) => void items.delete(key)),
+    getItemAsync: jest.fn(async (key: string) => items.get(key) ?? null),
+  }
+})
+import * as SecureStore from 'expo-secure-store'
+import { createSecureTokenStore, restoreSession } from '../lib/tokenStore'
+
+const items = (SecureStore as unknown as { __items: Map<string, string> }).__items
+
+describe('createSecureTokenStore', () => {
+  beforeEach(() => {
+    items.clear()
+    jest.clearAllMocks()
+    ;(SecureStore.setItemAsync as jest.Mock).mockImplementation(
+      async (key: string, value: string) => void items.set(key, value),
+    )
+    ;(SecureStore.getItemAsync as jest.Mock).mockImplementation(
+      async (key: string) => items.get(key) ?? null,
+    )
+  })
+
+  it('persists the session token AND the chosen company — the pair a cold start needs', async () => {
+    const store = createSecureTokenStore()
+    store.setSessionToken('opaque')
+    store.setCompanyId('company-1')
+
+    const coldStart = createSecureTokenStore()
+    expect(await restoreSession(coldStart)).toBe(true)
+    expect(coldStart.getSessionToken()).toBe('opaque')
+    expect(coldStart.getCompanyId()).toBe('company-1')
+  })
+
+  it('never persists the ACCESS token — RAM only, exactly like the web', () => {
+    const store = createSecureTokenStore()
+    store.setAccessToken('jwt')
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalled()
+  })
+
+  it('clears the persisted pair on sign-out', async () => {
+    const store = createSecureTokenStore()
+    store.setSessionToken('opaque')
+    store.setCompanyId('company-1')
+    store.setSessionToken(undefined)
+    store.setCompanyId(undefined)
+
+    expect(await restoreSession(createSecureTokenStore())).toBe(false)
+  })
+
+  it('survives a broken keystore: writes are swallowed and restore reports no session', async () => {
+    // A passcode change or a restore-from-backup can make the keystore unreadable. The cost must be
+    // "sign in again", never a crash or an unhandled rejection.
+    ;(SecureStore.setItemAsync as jest.Mock).mockRejectedValue(new Error('keystore corrupted'))
+    ;(SecureStore.getItemAsync as jest.Mock).mockRejectedValue(new Error('keystore corrupted'))
+
+    const store = createSecureTokenStore()
+    expect(() => store.setSessionToken('opaque')).not.toThrow()
+    expect(await restoreSession(store)).toBe(false)
+  })
+})
+```
+
+- [ ] **Step 3: Run it — it fails**
+
+Run: `pnpm --filter @coleta/mobile test tokenStore`
+Expected: FAIL — cannot resolve `../lib/tokenStore`.
+
+- [ ] **Step 4: Write the secure token store**
+
+```ts
+// apps/mobile/lib/tokenStore.ts
+import { createMemoryTokenStore, type TokenStore } from '@coleta/sdk'
+import * as Device from 'expo-device'
+import * as SecureStore from 'expo-secure-store'
+
+const SESSION_KEY = 'coleta.session'
+const COMPANY_KEY = 'coleta.company'
+
+/**
+ * The app keeps the refresh token in the Keychain (iOS) / Keystore (Android), NOT in a cookie.
+ *
+ * httpOnly defends against XSS, which is a browser problem — there is none here. What the app needs is
+ * storage the operating system protects on a lost or rooted device, and one it can READ: the offline
+ * slice will have to answer "do I still have a session?" without a network round trip, which an opaque
+ * cookie jar cannot do. See ADR-0005.
+ *
+ * The chosen company persists NEXT TO the session, because the pair is what a cold start needs:
+ * `issue-access-token` requires a company (no implicit emission), so a session without one cannot mint
+ * anything. The access token itself stays in RAM, exactly as on the web.
+ */
+export function createSecureTokenStore(): TokenStore {
+  const memory = createMemoryTokenStore()
+
+  // Fire-and-forget with the rejection SWALLOWED — `void promise` alone does not absorb one, and a
+  // broken keystore must cost only "sign in again after a restart", never a crash. The in-memory copy
+  // still carries the running session.
+  const persist = (key: string, value: string | undefined) => {
+    const write = value ? SecureStore.setItemAsync(key, value) : SecureStore.deleteItemAsync(key)
+    write.catch(() => {})
+  }
+
+  return {
+    ...memory,
+    setSessionToken(token) {
+      memory.setSessionToken(token)
+      persist(SESSION_KEY, token)
+    },
+    setCompanyId(companyId) {
+      memory.setCompanyId(companyId)
+      persist(COMPANY_KEY, companyId)
+    },
+  }
+}
+
+/**
+ * Called once at boot. Returns whether a session was there — the session GATE decides what to render,
+ * so the result must be observable, not fire-and-forget.
+ */
+export async function restoreSession(store: TokenStore): Promise<boolean> {
+  try {
+    const [token, companyId] = await Promise.all([
+      SecureStore.getItemAsync(SESSION_KEY),
+      SecureStore.getItemAsync(COMPANY_KEY),
+    ])
+    if (!token) return false
+    store.setSessionToken(token)
+    if (companyId) store.setCompanyId(companyId)
+    return true
+  } catch {
+    // Unreadable keystore (passcode change, restore from backup): there is no session. Sign in again.
+    return false
+  }
+}
+
+/** The same shape the web fills from the Sec-CH-UA-* headers — built here from the device itself. */
+export const clientHints = () => ({
+  platform: Device.osName ?? undefined,
+  platform_version: Device.osVersion ?? undefined,
+  model: Device.modelName ?? undefined,
+  brand: Device.brand ?? undefined,
+  mobile: true,
+})
+```
+
+- [ ] **Step 5: Copy the id helper**
+
+Copy `apps/web/src/lib/ids.ts` VERBATIM to `apps/mobile/lib/ids.ts` (it exports `uuidv7()`).
+Duplicating ~20 lines beats making a package for it; when a third caller appears, extract.
+
+- [ ] **Step 6: Run the tests**
+
+Run: `pnpm --filter @coleta/mobile test tokenStore`
+Expected: PASS — 4 tests.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add apps/mobile/package.json apps/mobile/lib/tokenStore.ts apps/mobile/lib/ids.ts apps/mobile/__tests__/tokenStore.test.ts pnpm-lock.yaml
+git commit -m "feat(mobile): add the secure token store — session and company survive a restart"
+```
+
+---
+
+### Task 21b: The app signs in, and the layout reacts
+
+**Depends on:** Task 21.
+
+Three things have to be true, and each one has bitten a real app:
+
+1. **After the OTP, an access token must be minted.** Every screen is behind `requireCompany`; a
+   session alone reads nothing. One company auto-enters; several ask; zero explains itself.
+2. **The gate must be REACTIVE.** The TokenStore is a closure — invisible to React. The session state
+   lives in a `useState` inside the provider, or the user confirms the OTP and stays stuck on the
+   login forever.
+3. **A cold start must self-recover.** Restore session + company from the Keychain, mint an access
+   token, and only then decide which tree to render.
+
+**Files:**
+- Create: `apps/mobile/app/login.tsx`
+- Modify: `apps/mobile/providers/app.tsx`
+- Modify: `apps/mobile/app/_layout.tsx`
+- Create: `apps/mobile/__tests__/login.test.tsx`
+
+- [ ] **Step 1: Write the failing test**
+
+```tsx
 // apps/mobile/__tests__/login.test.tsx
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native'
-import { SdkProvider } from '../providers/app'
 import LoginScreen from '../app/login'
+import { SdkProvider, SessionProvider } from '../providers/app'
+
+const ID = '01890a5d-ac96-774b-bcce-b302099a8001'
+const COMPANY = (name: string, company_id = ID) => ({ company_id, name, roles: ['driver'], active: true })
 
 const sdkWith = (auth: object) =>
   ({ auth, access: {}, tokens: { setSessionToken: jest.fn() } }) as never
 
+const session = () => ({
+  status: 'signed-out' as const,
+  markSignedIn: jest.fn(),
+  markSignedOut: jest.fn(),
+})
+
+const renderLogin = (sdk: never, s = session()) => {
+  render(
+    <SdkProvider sdk={sdk}>
+      <SessionProvider value={s}>
+        <LoginScreen />
+      </SessionProvider>
+    </SdkProvider>,
+  )
+  return s
+}
+
 describe('LoginScreen', () => {
   it('requests a code for the typed phone', async () => {
     const requestOtp = jest.fn().mockResolvedValue({ status: 'accepted' })
-    render(
-      <SdkProvider sdk={sdkWith({ requestOtp })}>
-        <LoginScreen />
-      </SdkProvider>,
-    )
+    renderLogin(sdkWith({ requestOtp }))
 
     fireEvent.changeText(screen.getByPlaceholderText(/telefone/i), '11987654321')
     fireEvent.press(screen.getByText(/enviar código/i))
@@ -6107,11 +7311,7 @@ describe('LoginScreen', () => {
 
   it('shows the code field only after the code was sent', async () => {
     const requestOtp = jest.fn().mockResolvedValue({ status: 'accepted' })
-    render(
-      <SdkProvider sdk={sdkWith({ requestOtp })}>
-        <LoginScreen />
-      </SdkProvider>,
-    )
+    renderLogin(sdkWith({ requestOtp }))
 
     expect(screen.queryByPlaceholderText(/código/i)).toBeNull()
 
@@ -6123,85 +7323,103 @@ describe('LoginScreen', () => {
 
   it('surfaces the cooldown rejection', async () => {
     const requestOtp = jest.fn().mockResolvedValue({ status: 'rejected', reason: 'cooldown' })
-    render(
-      <SdkProvider sdk={sdkWith({ requestOtp })}>
-        <LoginScreen />
-      </SdkProvider>,
-    )
+    renderLogin(sdkWith({ requestOtp }))
 
     fireEvent.changeText(screen.getByPlaceholderText(/telefone/i), '11987654321')
     fireEvent.press(screen.getByText(/enviar código/i))
 
     await waitFor(() => expect(screen.getByText(/aguarde/i)).toBeTruthy())
   })
+
+  it('with ONE company: issues the access token and enters', async () => {
+    // A session alone reads nothing — every screen is behind requireCompany. Skipping this call
+    // would leave the app "signed in" and 100% broken.
+    const requestOtp = jest.fn().mockResolvedValue({ status: 'accepted' })
+    const confirmOtp = jest.fn().mockResolvedValue({
+      session_token: 'opaque',
+      companies: [COMPANY('Boa Vista')],
+    })
+    const issueAccessToken = jest.fn().mockResolvedValue({
+      access_token: 'jwt',
+      expires_in: 900,
+      company_id: ID,
+      roles: ['driver'],
+    })
+    const s = renderLogin(sdkWith({ requestOtp, confirmOtp, issueAccessToken }))
+
+    fireEvent.changeText(screen.getByPlaceholderText(/telefone/i), '11987654321')
+    fireEvent.press(screen.getByText(/enviar código/i))
+    await waitFor(() => screen.getByPlaceholderText(/código/i))
+    fireEvent.changeText(screen.getByPlaceholderText(/código/i), '123456')
+    fireEvent.press(screen.getByText(/confirmar/i))
+
+    await waitFor(() =>
+      expect(issueAccessToken).toHaveBeenCalledWith(expect.objectContaining({ company_id: ID })),
+    )
+    expect(s.markSignedIn).toHaveBeenCalled()
+  })
+
+  it('with SEVERAL companies: asks which one before entering', async () => {
+    const OTHER = '01890a5d-ac96-774b-bcce-b302099a8002'
+    const requestOtp = jest.fn().mockResolvedValue({ status: 'accepted' })
+    const confirmOtp = jest.fn().mockResolvedValue({
+      session_token: 'opaque',
+      companies: [COMPANY('Boa Vista'), COMPANY('Rival', OTHER)],
+    })
+    const issueAccessToken = jest.fn().mockResolvedValue({
+      access_token: 'jwt',
+      expires_in: 900,
+      company_id: OTHER,
+      roles: ['driver'],
+    })
+    const s = renderLogin(sdkWith({ requestOtp, confirmOtp, issueAccessToken }))
+
+    fireEvent.changeText(screen.getByPlaceholderText(/telefone/i), '11987654321')
+    fireEvent.press(screen.getByText(/enviar código/i))
+    await waitFor(() => screen.getByPlaceholderText(/código/i))
+    fireEvent.changeText(screen.getByPlaceholderText(/código/i), '123456')
+    fireEvent.press(screen.getByText(/confirmar/i))
+
+    fireEvent.press(await screen.findByText('Rival'))
+
+    await waitFor(() =>
+      expect(issueAccessToken).toHaveBeenCalledWith(expect.objectContaining({ company_id: OTHER })),
+    )
+    expect(s.markSignedIn).toHaveBeenCalled()
+  })
+
+  it('a phone with NO company gets a sentence, not a broken sign-in', async () => {
+    const requestOtp = jest.fn().mockResolvedValue({ status: 'accepted' })
+    const confirmOtp = jest.fn().mockResolvedValue({ session_token: 'opaque', companies: [] })
+    const s = renderLogin(sdkWith({ requestOtp, confirmOtp }))
+
+    fireEvent.changeText(screen.getByPlaceholderText(/telefone/i), '11987654321')
+    fireEvent.press(screen.getByText(/enviar código/i))
+    await waitFor(() => screen.getByPlaceholderText(/código/i))
+    fireEvent.changeText(screen.getByPlaceholderText(/código/i), '123456')
+    fireEvent.press(screen.getByText(/confirmar/i))
+
+    await waitFor(() => expect(screen.getByText(/nenhuma empresa/i)).toBeTruthy())
+    expect(s.markSignedIn).not.toHaveBeenCalled()
+  })
 })
 ```
 
-- [ ] **Step 3: Run it — it fails**
+- [ ] **Step 2: Run it — it fails**
 
 Run: `pnpm --filter @coleta/mobile test login`
-Expected: FAIL — cannot resolve `../app/login`.
+Expected: FAIL — cannot resolve `../app/login` (and `SessionProvider` does not exist).
 
-- [ ] **Step 4: Write the secure token store**
-
-```ts
-// apps/mobile/lib/tokenStore.ts
-import { createMemoryTokenStore, type TokenStore } from '@coleta/sdk'
-import * as Device from 'expo-device'
-import * as SecureStore from 'expo-secure-store'
-
-const SESSION_KEY = 'coleta.session'
-
-/**
- * The app keeps the refresh token in the Keychain (iOS) / Keystore (Android), NOT in a cookie.
- *
- * httpOnly defends against XSS, which is a browser problem — there is none here. What the app needs is
- * storage the operating system protects on a lost or rooted device, and one it can READ: the offline
- * slice will have to answer "do I still have a session?" without a network round trip, which an opaque
- * cookie jar cannot do. See ADR-0005.
- *
- * The access token stays in RAM, exactly as on the web.
- */
-export function createSecureTokenStore(): TokenStore {
-  const memory = createMemoryTokenStore()
-
-  return {
-    ...memory,
-    setSessionToken(token) {
-      memory.setSessionToken(token)
-      // Fire-and-forget: a failed write must not fail the login. The in-memory copy carries this session;
-      // only the "still signed in after a restart" property is lost, and the user simply signs in again.
-      if (token) void SecureStore.setItemAsync(SESSION_KEY, token)
-      else void SecureStore.deleteItemAsync(SESSION_KEY)
-    },
-  }
-}
-
-/** Called once at boot, before the SDK is built, so a returning user is not asked to sign in again. */
-export async function restoreSession(store: TokenStore): Promise<void> {
-  const token = await SecureStore.getItemAsync(SESSION_KEY)
-  if (token) store.setSessionToken(token)
-}
-
-/** The same shape the web fills from the Sec-CH-UA-* headers — built here from the device itself. */
-export const clientHints = () => ({
-  platform: Device.osName ?? undefined,
-  platform_version: Device.osVersion ?? undefined,
-  model: Device.modelName ?? undefined,
-  brand: Device.brand ?? undefined,
-  mobile: true,
-})
-```
-
-- [ ] **Step 5: Write the login screen**
+- [ ] **Step 3: Write the login screen**
 
 ```tsx
 // apps/mobile/app/login.tsx
+import type { CompanySummary } from '@coleta/contracts'
 import { useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
+import { uuidv7 } from '../lib/ids'
 import { clientHints } from '../lib/tokenStore'
-import { newId } from '../lib/ids'
-import { useSdk } from '../providers/app'
+import { useSdk, useSession } from '../providers/app'
 
 const COUNTRY_CODE = '+55'
 
@@ -6212,13 +7430,16 @@ const MESSAGES: Record<string, string> = {
   consumed: 'Esse código já foi usado. Peça um novo.',
   'too-many-attempts': 'Código bloqueado. Peça um novo.',
   'invalid code': 'Código incorreto.',
+  messaging_unavailable: 'Envio de código indisponível no momento.',
 }
 
 export default function LoginScreen() {
   const sdk = useSdk()
-  const [step, setStep] = useState<'phone' | 'code'>('phone')
+  const { markSignedIn } = useSession()
+  const [step, setStep] = useState<'phone' | 'code' | 'company'>('phone')
   const [number, setNumber] = useState('')
   const [code, setCode] = useState('')
+  const [companies, setCompanies] = useState<CompanySummary[]>([])
   const [error, setError] = useState<string>()
 
   const phone = { country_code: COUNTRY_CODE, number }
@@ -6226,21 +7447,39 @@ export default function LoginScreen() {
 
   async function sendCode() {
     setError(undefined)
-    const result = await sdk.auth.requestOtp({ id: newId(), phone })
+    const result = await sdk.auth.requestOtp({ id: uuidv7(), phone })
     if (result.status === 'rejected') return say(result.reason)
     setStep('code')
+  }
+
+  /** issueAccessToken stores the token AND the company; the secure store persists the pair. */
+  async function enter(companyId: string) {
+    setError(undefined)
+    const result = await sdk.auth.issueAccessToken({ id: uuidv7(), company_id: companyId })
+    if (!('access_token' in result)) return say(result.reason)
+    markSignedIn()
   }
 
   async function confirm() {
     setError(undefined)
     const result = await sdk.auth.confirmOtp({
-      id: newId(),
+      id: uuidv7(),
       phone,
       code,
       client_hints: clientHints(),
     })
     if ('status' in result && result.status === 'rejected') return say(result.reason)
-    // The SDK has stored the session token; the app's root layout reacts to it.
+    if (!('companies' in result)) return
+    // The session is open, but every screen is behind requireCompany: WITHOUT an access token the
+    // app would be signed in and 100% broken. The company is chosen (or auto-chosen) before entering.
+    if (result.companies.length === 0) {
+      return setError(
+        'Você ainda não faz parte de nenhuma empresa. Peça a um administrador para convidar o seu telefone.',
+      )
+    }
+    if (result.companies.length === 1) return enter(result.companies[0].company_id)
+    setCompanies(result.companies)
+    setStep('company')
   }
 
   return (
@@ -6248,7 +7487,7 @@ export default function LoginScreen() {
       <Text className="text-2xl font-bold text-foreground">Entrar</Text>
       {error ? <Text className="text-danger">{error}</Text> : null}
 
-      {step === 'phone' ? (
+      {step === 'phone' && (
         <>
           <TextInput
             placeholder="Telefone"
@@ -6261,7 +7500,9 @@ export default function LoginScreen() {
             <Text className="text-lg font-semibold text-white">Enviar código</Text>
           </Pressable>
         </>
-      ) : (
+      )}
+
+      {step === 'code' && (
         <>
           <TextInput
             placeholder="Código"
@@ -6271,8 +7512,23 @@ export default function LoginScreen() {
             className="h-tap rounded-lg border border-border px-4 text-2xl tracking-widest"
           />
           <Pressable onPress={confirm} className="h-tap items-center justify-center rounded-full bg-primary">
-            <Text className="text-lg font-semibold text-white">Entrar</Text>
+            <Text className="text-lg font-semibold text-white">Confirmar</Text>
           </Pressable>
+        </>
+      )}
+
+      {step === 'company' && (
+        <>
+          <Text className="text-lg text-foreground">Escolha a empresa</Text>
+          {companies.map((company) => (
+            <Pressable
+              key={company.company_id}
+              onPress={() => enter(company.company_id)}
+              className="h-tap items-center justify-center rounded-lg border border-border"
+            >
+              <Text className="text-lg text-foreground">{company.name}</Text>
+            </Pressable>
+          ))}
         </>
       )}
     </View>
@@ -6280,34 +7536,143 @@ export default function LoginScreen() {
 }
 ```
 
-> `newId()` does not exist in the app yet — copy `apps/web/src/lib/ids.ts` to `apps/mobile/lib/ids.ts`.
-> It is four lines and duplicating them beats making a package for it; when a third caller appears, extract.
-
-- [ ] **Step 6: Wire it into the provider tree**
-
-`apps/mobile/providers/app.tsx` builds the SDK. It now builds it with the secure store, and `app/_layout.tsx` calls `restoreSession` before rendering:
+- [ ] **Step 4: Make the provider own the session state**
 
 ```tsx
-// apps/mobile/providers/app.tsx — build the SDK with the secure store and clientType 'native'
-const store = useMemo(() => createSecureTokenStore(), [])
-const sdk = useMemo(
-  () => createSdk({ baseUrl: config.api.baseUrl, tokens: store, clientType: 'native' }),
-  [config.api.baseUrl, store],
-)
+// apps/mobile/providers/app.tsx — ADD alongside the existing Sdk context (which stays as-is)
+import { createSdk, type Sdk } from '@coleta/sdk'
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react'
+import type { AppConfig } from '../config'
+import { uuidv7 } from '../lib/ids'
+import { createSecureTokenStore, restoreSession } from '../lib/tokenStore'
+
+export type SessionStatus = 'restoring' | 'signed-out' | 'signed-in'
+
+export interface SessionState {
+  status: SessionStatus
+  markSignedIn: () => void
+  markSignedOut: () => void
+}
+
+const SessionContext = createContext<SessionState | null>(null)
+
+export function useSession(): SessionState {
+  const session = useContext(SessionContext)
+  if (!session) throw new Error('useSession must be used inside <AppProviders> or <SessionProvider>')
+  return session
+}
+
+/** Test seam: inject any session state without SecureStore or a network. */
+export function SessionProvider({ value, children }: { value: SessionState; children: ReactNode }) {
+  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
+}
+
+export function AppProviders({ config, children }: { config: AppConfig; children: ReactNode }) {
+  const store = useMemo(() => createSecureTokenStore(), [])
+  /**
+   * The TokenStore is a closure — INVISIBLE to React. The gate re-renders because this status lives
+   * in useState; reading store.getSessionToken() during render would never update, and the user
+   * would confirm the OTP and stay stuck on the login forever.
+   */
+  const [status, setStatus] = useState<SessionStatus>('restoring')
+
+  const sdk = useMemo(
+    () =>
+      createSdk({
+        baseUrl: config.api.baseUrl,
+        tokens: store,
+        clientType: 'native',
+        // A refused refresh = the 90-day session expired or was revoked. Back to the login.
+        onSessionDead: () => setStatus('signed-out'),
+      }),
+    [config.api.baseUrl, store],
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async (): Promise<SessionStatus> => {
+      // Cold start: restore the session + company pair, then mint the first access token HERE — a
+      // dead session is discovered now, not as a failed query on the first screen.
+      if (!(await restoreSession(store))) return 'signed-out'
+      const companyId = store.getCompanyId()
+      if (!companyId) return 'signed-out'
+      const result = await sdk.auth.issueAccessToken({ id: uuidv7(), company_id: companyId })
+      return 'access_token' in result ? 'signed-in' : 'signed-out'
+    })()
+      .catch((): SessionStatus => 'signed-out')
+      .then((next) => {
+        if (!cancelled) setStatus(next)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [sdk, store])
+
+  const session = useMemo<SessionState>(
+    () => ({
+      status,
+      markSignedIn: () => setStatus('signed-in'),
+      markSignedOut: () => setStatus('signed-out'),
+    }),
+    [status],
+  )
+
+  return (
+    <SdkProvider sdk={sdk}>
+      <SessionContext.Provider value={session}>{children}</SessionContext.Provider>
+    </SdkProvider>
+  )
+}
 ```
 
-In `app/_layout.tsx`, add `login` to the `<Stack>` and render it while `sdk.tokens.getSessionToken()` is undefined. The existing localities screen stays as the signed-in destination.
+- [ ] **Step 5: Gate the layout**
 
-- [ ] **Step 7: Run the tests**
+```tsx
+// apps/mobile/app/_layout.tsx — the Stack renders only for a live session
+import { AppProviders, useSession } from '../providers/app'
+import LoginScreen from './login'
+
+/** Inside AppProviders, so useSession works. Reactive: login flips the status, the tree swaps. */
+function Gate() {
+  const { status } = useSession()
+  if (status === 'restoring') return null // the splash screen is still up
+  if (status === 'signed-out') return <LoginScreen />
+  return <Stack screenOptions={{ headerShown: false }} />
+}
+
+export default function RootLayout() {
+  return (
+    <AppProviders config={config}>
+      <QueryClientProvider client={queryClient}>
+        <SafeAreaProvider>
+          <StatusBar style="auto" />
+          <Gate />
+        </SafeAreaProvider>
+      </QueryClientProvider>
+    </AppProviders>
+  )
+}
+```
+
+- [ ] **Step 6: Run the tests**
 
 Run: `pnpm --filter @coleta/mobile test`
-Expected: PASS — 3 new tests plus the existing 8.
+Expected: PASS — 6 login tests, 4 tokenStore tests, plus the existing suite. The existing
+`layout.test.tsx` renders the gate now: give its fake tree a `SessionProvider` with
+`status: 'signed-in'` (or adapt whatever it asserts — the layout's contract changed on purpose).
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
 git add apps/mobile
-git commit -m "feat(mobile): sign in with phone and OTP, keeping the session in secure storage"
+git commit -m "feat(mobile): sign in with phone and OTP; gate the app on a reactive session"
 ```
 
 ---
@@ -6328,5 +7693,10 @@ NODE_ENV=production CORS_ORIGINS=https://app.coleta.com pnpm --filter @coleta/ap
 ```
 
 Expected: it boots. That single fact is the deliverable of this slice.
+
+- [ ] **Production leaks no OTP** — against that same production process, POST `/v1/auth/request-otp`
+with a valid body. Expected: `{"status":"rejected","reason":"messaging_unavailable"}`, and NOT ONE
+line in the log containing `code=`. The dev stub must not exist in production (ADR-0006); this is the
+check that it does not.
 
 
