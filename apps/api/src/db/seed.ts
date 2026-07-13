@@ -41,42 +41,46 @@ async function seed() {
       .limit(1)
 
     const userId = existingUser?.id ?? newUuidV7(now)
-    if (!existingUser) {
-      await db.insert(users).values({
-        id: userId,
-        name: adminName,
-        phoneCountryCode: phone.country_code,
-        phoneNumber: phone.number,
+
+    // The whole write path is one transaction so a crash between the company and membership inserts
+    // cannot leave an orphan company behind (companies.name has no unique constraint, so a re-run would
+    // otherwise mint a second one). The idempotency check joins inside the transaction too.
+    await db.transaction(async (tx) => {
+      if (!existingUser) {
+        await tx.insert(users).values({
+          id: userId,
+          name: adminName,
+          phoneCountryCode: phone.country_code,
+          phoneNumber: phone.number,
+        })
+      }
+
+      // Re-running must not mint a second company: an existing membership in a company of this name
+      // means the bootstrap already happened.
+      const [alreadySeeded] = await tx
+        .select({ companyId: companies.id })
+        .from(memberships)
+        .innerJoin(companies, eq(companies.id, memberships.companyId))
+        .where(and(eq(memberships.userId, userId), eq(companies.name, companyName)))
+        .limit(1)
+      if (alreadySeeded) {
+        console.log(
+          `already seeded: company ${alreadySeeded.companyId}, admin ${phone.country_code}${phone.number}`,
+        )
+        return
+      }
+
+      const companyId = newUuidV7(now)
+      await tx.insert(companies).values({ id: companyId, name: companyName })
+      await tx.insert(memberships).values({
+        id: newUuidV7(now),
+        userId,
+        companyId,
+        roles: ['admin'],
       })
-    }
 
-    // Re-running must not mint a second company: an existing membership in a company of this name
-    // means the bootstrap already happened.
-    const [alreadySeeded] = await db
-      .select({ companyId: companies.id })
-      .from(memberships)
-      .innerJoin(companies, eq(companies.id, memberships.companyId))
-      .where(and(eq(memberships.userId, userId), eq(companies.name, companyName)))
-      .limit(1)
-    if (alreadySeeded) {
-      // eslint-disable-next-line no-console
-      console.log(
-        `already seeded: company ${alreadySeeded.companyId}, admin ${phone.country_code}${phone.number}`,
-      )
-      return
-    }
-
-    const companyId = newUuidV7(now)
-    await db.insert(companies).values({ id: companyId, name: companyName })
-    await db.insert(memberships).values({
-      id: newUuidV7(now),
-      userId,
-      companyId,
-      roles: ['admin'],
+      console.log(`seeded company ${companyId} with admin ${phone.country_code}${phone.number}`)
     })
-
-    // eslint-disable-next-line no-console
-    console.log(`seeded company ${companyId} with admin ${phone.country_code}${phone.number}`)
   } finally {
     await close()
   }
