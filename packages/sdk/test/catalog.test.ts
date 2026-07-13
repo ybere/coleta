@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSdk, SdkError } from '../src'
+import { createMemoryTokenStore } from '../src/tokens'
 
 const V7 = '018f3e2a-7c3a-7b4e-89ab-1c2d3e4f5a6b'
 const V7B = '018f3e2a-7c3a-7b4e-89ab-2c2d3e4f5a6c'
@@ -25,7 +26,9 @@ describe('sdk catalog', () => {
   it('createLocality POSTs to the right path with auth header and parses commandResult', async () => {
     const fetchMock = mockFetch(200, { status: 'accepted', id: V7 })
     vi.stubGlobal('fetch', fetchMock)
-    const sdk = createSdk({ baseUrl: 'http://api', token: 'tok' })
+    const tokens = createMemoryTokenStore()
+    tokens.setAccessToken('tok')
+    const sdk = createSdk({ baseUrl: 'http://api', tokens })
     const res = await sdk.catalog.createLocality({ id: V7, name: 'Vale' })
     expect(res.status).toBe('accepted')
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
