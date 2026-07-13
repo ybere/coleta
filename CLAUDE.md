@@ -5,6 +5,35 @@
 - All conversation in this project's sessions must be in **Brazilian Portuguese (pt-BR)**.
 - All code you write must always be in **English** — identifiers, comments, commit messages, docstrings, and any other text inside source files.
 
+## Code graph
+
+**This repo is indexed by CodeGraph. The graph is the first place you look for code — grep and file reads
+are the fallback, not the entry point.**
+
+The index lives in `.codegraph/` (git-ignored, local to each machine) and models the monorepo as symbols and
+edges: who calls what, who imports what, which routes exist, what a change ripples into. A monorepo with
+three apps and shared packages is exactly the shape where "grep for the name" is worst — the same identifier
+recurs across `api`, `web`, `mobile` and `packages/`, and grep cannot tell a definition from a re-export from
+a coincidence. The graph can.
+
+**Freshness is enforced by a hook, not by discipline.** A `UserPromptSubmit` hook in `.claude/settings.json`
+runs `codegraph sync --quiet` before every prompt, so the index is current by the time the model reads it.
+This is deliberate: an instruction in a doc is a convention the model may drop under context pressure, while
+a hook is executed by the harness every single turn. Never hand-roll a "remember to sync" step — if the hook
+is failing, fix the hook. It is `async` and swallows its own errors, so a broken or slow index degrades to a
+stale graph, never to a blocked prompt.
+
+**Reach for the graph before grep** whenever the question is *where is this*, *who calls this*, or *what
+breaks if I change this*. The tool reference — `codegraph_explore`, `codegraph_node`, `codegraph_impact` and
+friends, plus their shell equivalents — is maintained by the installer in `.claude/CLAUDE.md`, between the
+`CODEGRAPH_START`/`CODEGRAPH_END` markers. **Do not restate or edit that block here or there:** `codegraph
+install` and `codegraph upgrade` rewrite it wholesale, so anything you add inside it is lost on the next
+upgrade. This section carries the project's policy; that block carries the vendor's API.
+
+Two habits the graph does not replace. It indexes **symbols**, so prose — `DESIGN.md`, `CONTEXT.md`, the
+contracts under `prototype/ref/` — still needs reading. And a symbol the graph has never seen is a symbol you
+are about to write: for new code, the graph tells you where it *should* attach, not that it exists.
+
 ## Configuration
 
 **Every app reads the environment in exactly one file, and only its top-level entry points may call the
