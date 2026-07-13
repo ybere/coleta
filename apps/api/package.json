@@ -15,6 +15,7 @@
   "dependencies": {
     "@coleta/contracts": "workspace:*",
     "@coleta/core": "workspace:*",
+    "@fastify/cookie": "^11.1.1",
     "@fastify/cors": "^11.3.0",
     "drizzle-orm": "^0.45.2",
     "fastify": "^5.10.0",

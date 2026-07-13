@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url'
+import cookie from '@fastify/cookie'
 import cors from '@fastify/cors'
 import Fastify from 'fastify'
 import {
@@ -6,11 +7,12 @@ import {
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod'
-import { type DevAuthConfig, loadConfig } from './config'
+import { createTokens } from './auth/tokens'
+import { loadConfig } from './config'
 import { createDb } from './db/client'
 import { catalogPlugin } from './modules/catalog'
 import type { Db } from './modules/catalog/repository'
-import { devAuth } from './plugins/dev-auth'
+import { authPlugin } from './plugins/auth'
 
 /**
  * Builds the app from values passed in — it never reads the environment, so tests can construct any
@@ -18,9 +20,10 @@ import { devAuth } from './plugins/dev-auth'
  */
 export function buildApp(opts: {
   db?: Db
-  devAuth: DevAuthConfig
-  isProduction?: boolean
+  authSecret: string
+  cookieSecure?: boolean
   corsOrigins?: string[]
+  isProduction?: boolean
 }) {
   const app = Fastify({ logger: false }).withTypeProvider<ZodTypeProvider>()
   app.setValidatorCompiler(validatorCompiler)
@@ -41,15 +44,25 @@ export function buildApp(opts: {
     // Let the browser cache the preflight for a day instead of re-asking before every command.
     maxAge: 86_400,
   })
-  app.register(devAuth, opts.devAuth)
+  // Parses the `coleta_session` cookie the web sends; the app carries the same token as a Bearer instead.
+  app.register(cookie)
   app.get('/health', async () => ({ status: 'ok' }))
-  if (!opts.isProduction) {
-    app.get('/dev/context', async (req) => ({ company_id: req.company_id, roles: req.roles }))
-  }
-  // Mount the Catalog slice only when a db is provided (after dev-auth, so req.company_id is set). A
-  // health-only app stays db-free. `createDb` is called in `start()`/tests, never at import.
+  // The guards and the Catalog slice both need a database. A health-only app (used by the boot and CORS
+  // suites) stays db-free — and free of auth, which has nothing to authenticate against without it.
   if (opts.db) {
-    app.register(catalogPlugin, { prefix: '/v1/catalog', db: opts.db })
+    const db = opts.db
+    const tokens = createTokens(opts.authSecret)
+    app.register(authPlugin, { db, tokens })
+    // requireCompany is what replaces dev-auth's injection: it reads the tenant from the access token and
+    // sets req.company_id for every Catalog route. Per-route role enforcement (requireRole) is a later
+    // slice; the guard is wired here at the slice boundary so the routes stay unaware of authentication.
+    app.register(
+      async (scope) => {
+        scope.addHook('preHandler', scope.requireCompany)
+        await scope.register(catalogPlugin, { db })
+      },
+      { prefix: '/v1/catalog' },
+    )
   }
   return app
 }
@@ -57,19 +70,13 @@ export function buildApp(opts: {
 // A top-level script: it reads the config once and passes the values down.
 export async function start() {
   const config = loadConfig()
-  // dev-auth injects a fixed tenant on every request, so booting it in production would serve every caller
-  // as the same company. The config withholds it there, and there is no real auth slice yet: refuse to run.
-  if (!config.devAuth) {
-    throw new Error(
-      'No authentication strategy: dev-auth is withheld in production and the real auth slice does not exist yet.',
-    )
-  }
   const { db } = createDb(config.database)
   const app = buildApp({
     db,
-    devAuth: config.devAuth,
-    isProduction: config.server.isProduction,
+    authSecret: config.auth.tokenSecret,
+    cookieSecure: config.auth.cookieSecure,
     corsOrigins: config.server.corsOrigins,
+    isProduction: config.server.isProduction,
   })
   await app.listen({ port: config.server.port, host: '0.0.0.0' })
   // eslint-disable-next-line no-console

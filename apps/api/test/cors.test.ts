@@ -4,14 +4,12 @@ import { buildApp } from '../src/server'
 
 const ALLOWED = 'http://localhost:5173'
 const DENIED = 'https://evil.example'
+const SECRET = 'a-secret-long-enough-for-hs256-signing-0123456789'
 
 describe('CORS', () => {
   let app: FastifyInstance
   beforeAll(async () => {
-    app = buildApp({
-      devAuth: { companyId: '01890000-0000-7000-8000-000000000000', roles: ['admin'] },
-      corsOrigins: [ALLOWED],
-    })
+    app = buildApp({ authSecret: SECRET, corsOrigins: [ALLOWED] })
     await app.ready()
   })
   afterAll(async () => {

@@ -3,13 +3,17 @@ import type { FastifyInstance } from 'fastify'
 import type { Response as InjectResponse } from 'light-my-request'
 import type postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createTokens } from '../src/auth/tokens'
 import { createDb } from '../src/db/client'
 import { runMigrations } from '../src/db/migrate'
 import { companies } from '../src/modules/identity/schema'
 import { buildApp } from '../src/server'
 import { databaseConfigOf } from './support/database-config'
 
-// Fixed tenant injected by dev-auth for this suite. Valid UUIDv7 literal.
+const SECRET = 'a-secret-long-enough-for-hs256-signing-0123456789'
+
+// The tenant this suite acts as. It arrives on every request inside the access token (requireCompany),
+// exactly as it will in production — never in the body or query. Valid UUIDv7 literal.
 const TENANT = '01890000-0000-7000-8000-000000000099'
 
 // Catalog ids (valid UUIDv7: version nibble 7, variant 8-b).
@@ -26,6 +30,7 @@ describe('catalog routes (full stack)', () => {
   let container: StartedPostgreSqlContainer
   let sql: ReturnType<typeof postgres>
   let app: FastifyInstance
+  let auth: { authorization: string }
 
   beforeAll(async () => {
     container = await new PostgreSqlContainer('postgres:16-alpine').start()
@@ -33,10 +38,23 @@ describe('catalog routes (full stack)', () => {
     await runMigrations(database)
     const handle = createDb(database)
     sql = handle.sql
-    // Seed the tenant dev-auth injects so catalog rows satisfy the company_id FK.
+    // Seed the tenant the access token is scoped to, so catalog rows satisfy the company_id FK.
     await handle.db.insert(companies).values({ id: TENANT, name: 'Test Dairy' })
-    app = buildApp({ db: handle.db, devAuth: { companyId: TENANT, roles: ['admin'] } })
+    app = buildApp({ db: handle.db, authSecret: SECRET })
     await app.ready()
+
+    // An admin access token scoped to TENANT — requireCompany reads the tenant from it (signature only,
+    // no db lookup), so session_id/user_id can be any valid uuids.
+    const token = await createTokens(SECRET).signAccessToken(
+      {
+        session_id: '01890000-0000-7000-8000-0000000000a1',
+        user_id: '01890000-0000-7000-8000-0000000000a2',
+        company_id: TENANT,
+        roles: ['admin'],
+      },
+      new Date(),
+    )
+    auth = { authorization: `Bearer ${token}` }
   }, 180_000)
 
   afterAll(async () => {
@@ -46,9 +64,9 @@ describe('catalog routes (full stack)', () => {
   })
 
   const post = (path: string, payload: Record<string, unknown>): Promise<InjectResponse> =>
-    app.inject({ method: 'POST', url: `/v1/catalog/${path}`, payload })
+    app.inject({ method: 'POST', url: `/v1/catalog/${path}`, payload, headers: auth })
   const get = (path: string): Promise<InjectResponse> =>
-    app.inject({ method: 'GET', url: `/v1/catalog/${path}` })
+    app.inject({ method: 'GET', url: `/v1/catalog/${path}`, headers: auth })
 
   const producerIds = (res: InjectResponse): string[] =>
     res.json().items.map((i: { producer_id: string }) => i.producer_id)
