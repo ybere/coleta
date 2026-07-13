@@ -6,6 +6,7 @@ import { createDb } from '../../db/client'
 import { runMigrations } from '../../db/migrate'
 import { companies, invites, memberships, users } from '../identity/schema'
 import { createDevMessaging } from '../messaging/dev-stub'
+import { accessQueries } from './queries'
 import { createAccessService } from './service'
 
 const COMPANY = '01890a5d-ac96-774b-bcce-b302099a8001'
@@ -290,5 +291,41 @@ describe('setMembershipStatus', () => {
       active: false,
     })
     expect(result).toMatchObject({ status: 'rejected', reason: 'membership not found' })
+  })
+})
+
+describe('members query — the role filter spans the whole roster, invites included', () => {
+  const queries = () => accessQueries(db, () => NOW)
+
+  /** A pending, admin-only invite alongside the seeded admin (Ana) and driver (Bruno) members. */
+  const seedAdminInvite = () =>
+    db.insert(invites).values({
+      id: id('8040'),
+      companyId: COMPANY,
+      phoneCountryCode: '+55',
+      phoneNumber: '11933333333',
+      name: 'Diana',
+      roles: ['admin'],
+      status: 'pending',
+      tokenHash: 'hash-diana-invite',
+      expiresAt: new Date(NOW.getTime() + 7 * 86_400_000),
+    })
+
+  it("role='driver' returns the driver member and NOT the admin-only invite", async () => {
+    await seedAdminInvite()
+    const result = await queries().members(COMPANY, { role: 'driver' })
+    expect(result.items.some((i) => i.type === 'invite')).toBe(false)
+    expect(
+      result.items.some((i) => i.type === 'membership' && i.membership_id === DRIVER_MEMBERSHIP),
+    ).toBe(true)
+  })
+
+  it("role='admin' returns the admin-only invite and NOT the driver member", async () => {
+    await seedAdminInvite()
+    const result = await queries().members(COMPANY, { role: 'admin' })
+    expect(result.items.some((i) => i.type === 'invite' && i.invite_id === id('8040'))).toBe(true)
+    expect(
+      result.items.some((i) => i.type === 'membership' && i.membership_id === DRIVER_MEMBERSHIP),
+    ).toBe(false)
   })
 })

@@ -65,14 +65,16 @@ export function accessQueries(db: Db, now: () => Date) {
         : []
 
       const items: MembersResult['items'] = [
-        ...inviteRows.map((i) => ({
-          type: 'invite' as const,
-          invite_id: i.id,
-          name: i.name ?? '',
-          phone: { country_code: i.phoneCountryCode, number: i.phoneNumber },
-          roles: i.roles as Role[],
-          status: 'pending' as const,
-        })),
+        ...inviteRows
+          .filter((i) => !q.role || (i.roles as Role[]).includes(q.role))
+          .map((i) => ({
+            type: 'invite' as const,
+            invite_id: i.id,
+            name: i.name ?? '',
+            phone: { country_code: i.phoneCountryCode, number: i.phoneNumber },
+            roles: i.roles as Role[],
+            status: 'pending' as const,
+          })),
         ...membershipRows
           .filter((m) => !q.role || (m.roles as Role[]).includes(q.role))
           .map((m) => ({

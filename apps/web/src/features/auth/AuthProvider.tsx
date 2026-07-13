@@ -46,7 +46,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const chooseCompany = useCallback(
     async (companyId: string) => {
-      const result = await sdk.auth.issueAccessToken({ id: uuidv7(), company_id: companyId })
+      // issueAccessToken THROWS SdkError on 401/500/network (only the HTTP-200 domain rejection
+      // resolves). Either way the pick did not complete: stay on the picker, leave company state as is.
+      let result: Awaited<ReturnType<typeof sdk.auth.issueAccessToken>>
+      try {
+        result = await sdk.auth.issueAccessToken({ id: uuidv7(), company_id: companyId })
+      } catch {
+        setStatus('choosing-company')
+        return
+      }
       if (!('access_token' in result)) {
         setStatus('choosing-company')
         return
@@ -74,10 +82,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setStatus('choosing-company')
         return
       }
-      const result = await sdk.auth.issueAccessToken({
-        id: uuidv7(),
-        company_id: target.company_id,
-      })
+      // A THROW here (dead/revoked cookie, 500, network) must NOT leave the boot effect hanging on
+      // 'loading' forever — a failed silent-refresh lands on the login screen, like any signed-out user.
+      let result: Awaited<ReturnType<typeof sdk.auth.issueAccessToken>>
+      try {
+        result = await sdk.auth.issueAccessToken({
+          id: uuidv7(),
+          company_id: target.company_id,
+        })
+      } catch {
+        setStatus('signed-out')
+        return
+      }
       if (!('access_token' in result)) {
         setStatus('choosing-company')
         return

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SdkProvider } from '../../providers/app'
 import { AuthProvider, useAuth } from './AuthProvider'
@@ -35,6 +36,18 @@ function Probe() {
     <div>
       <span data-testid="status">{status}</span>
       <span data-testid="count">{companies.length}</span>
+    </div>
+  )
+}
+
+function ChooseProbe({ companyId }: { companyId: string }) {
+  const { status, chooseCompany } = useAuth()
+  return (
+    <div>
+      <span data-testid="status">{status}</span>
+      <button type="button" data-testid="choose" onClick={() => void chooseCompany(companyId)}>
+        choose
+      </button>
     </div>
   )
 }
@@ -123,6 +136,56 @@ describe('AuthProvider', () => {
 
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('choosing-company'))
     expect(screen.getByTestId('count')).toHaveTextContent('0')
+  })
+
+  it('boot: a REJECTED issue-access-token lands on the login screen, not a forever spinner', async () => {
+    // my-companies answers (cookie good), but the mint THROWS (dead/revoked session, 500, network).
+    // Without a catch, the boot effect swallows the rejection and status stays 'loading' forever.
+    const sdk = fakeSdk({
+      auth: {
+        myCompanies: vi.fn().mockResolvedValue({
+          companies: [{ company_id: COMPANY, name: 'Boa Vista', roles: ['admin'], active: true }],
+        }),
+        issueAccessToken: vi
+          .fn()
+          .mockRejectedValue(Object.assign(new Error('boom'), { status: 500 })),
+      },
+    })
+
+    renderWith(sdk)
+
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('signed-out'))
+  })
+
+  it('chooseCompany: a REJECTED mint keeps the picker rendered (status stays choosing-company)', async () => {
+    // Two companies with no remembered pick → the gate stops at choosing-company. Choosing one whose
+    // mint throws must not crash or advance: the picker stays up so the user can retry.
+    const issueAccessToken = vi
+      .fn()
+      .mockRejectedValue(Object.assign(new Error('boom'), { status: 500 }))
+    const sdk = fakeSdk({
+      auth: {
+        myCompanies: vi.fn().mockResolvedValue({ companies: TWO_COMPANIES }),
+        issueAccessToken,
+      },
+    })
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SdkProvider sdk={sdk}>
+          <AuthProvider>
+            <ChooseProbe companyId={COMPANY} />
+          </AuthProvider>
+        </SdkProvider>
+      </QueryClientProvider>,
+    )
+
+    const user = userEvent.setup()
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('choosing-company'))
+    await user.click(screen.getByTestId('choose'))
+    // The mint rejected; the picker is still up.
+    await waitFor(() => expect(issueAccessToken).toHaveBeenCalled())
+    expect(screen.getByTestId('status')).toHaveTextContent('choosing-company')
   })
 
   it('falls back to signed-out when the session dies mid-use', async () => {

@@ -17,7 +17,7 @@ pnpm --filter @coleta/api dev        # tsx watch — http://localhost:3000
 The `dev`, `start` and `migrate` scripts auto-load the repo-root `.env` (`--env-file-if-exists=../../.env`),
 so no manual `export` is needed. A variable already set in the shell (or by CI/production) wins over the
 file, and a missing `.env` is a no-op. The `test` script does NOT load it — the integration suites connect to
-an ephemeral Testcontainers Postgres, whose connection string is passed explicitly. The same root `.env` also
+an ephemeral Testcontainers Postgres, whose connection options are passed explicitly. The same root `.env` also
 feeds the web (Vite) and mobile (Expo) apps, which each expose only their `VITE_`/`EXPO_PUBLIC_`-prefixed vars.
 
 ## Environment (`.env.example` at the repo root)
