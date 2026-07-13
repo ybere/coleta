@@ -15,6 +15,13 @@
       "when": 1782782733972,
       "tag": "0001_stale_mandrill",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1783938965351,
+      "tag": "0002_smooth_nekra",
+      "breakpoints": true
     }
   ]
 }
