@@ -120,24 +120,18 @@ ser deliberada — não faz parte desta fatia definir a política, mas o ponto f
 
 ## 3. Os dois tokens
 
-### Refresh token (sessão)
-Opaco: 32 bytes aleatórios, guardado **hasheado** em `sessions.token_hash`. Longo (~90 dias),
-deslizante, revogável. **Cross-company** — não carrega `company_id`.
+> **Decisão e justificativa:** [ADR-0004 — Sessão opaca longa + access token JWT escopado por
+> empresa](../../adr/0004-sessao-opaca-e-access-token-jwt.md). Esta seção diz **o que construir**.
 
-> Isto é o que permite `auth/confirm-otp` devolver `{ session, companies[] }` **antes** de qualquer
-> empresa ser escolhida, e o que faz "trocar de empresa = novo access token sobre a **mesma** sessão"
-> funcionar sem novo OTP. `access/my-companies` é cross-tenant por definição e é servido pela sessão.
+- **Refresh token (sessão):** opaco, 32 bytes aleatórios, guardado **hasheado** em
+  `sessions.token_hash`. ~90 dias, deslizante, revogável. **Cross-company** — não carrega
+  `company_id`.
+- **Access token:** **JWT (HS256)**, TTL ~15 min, com `session_id`, `user_id`, `company_id`,
+  `roles[]`. Autenticar um request **não toca o banco**.
+- **O banco é consultado no refresh** — é ali que se verifica se a sessão ainda vale antes de forjar
+  um access token novo.
 
-### Access token
-**JWT assinado (HS256)**, TTL ~15 min, com `session_id`, `user_id`, `company_id`, `roles[]`.
-Self-contained: **autenticar um request não toca o banco**.
-
-### O ponto de checagem
-O banco é consultado **no refresh**, não a cada request — que é onde a validade da sessão de fato
-importa. Uma sessão revogada não consegue forjar um access token novo; a janela de exposição é o TTL
-do access token.
-
-E o endpoint de refresh **já existe na spec**: é o mesmo da troca de empresa.
+O endpoint de refresh **já existe no contrato**: é o mesmo da troca de empresa.
 
 ```
 confirm-otp  → { companies[] }  + refresh token (cookie ou corpo, ver §4)
@@ -172,74 +166,37 @@ Cada rota declara o seu guard.
 
 ---
 
-## 4. Transporte do refresh token: cookie **e** header
+## 4. Transporte do refresh token
 
-O servidor aceita os dois. Na resolução do token, isto é uma linha:
+> **Decisão e justificativa:** [ADR-0005 — Refresh token: cookie httpOnly na web, SecureStore no
+> app](../../adr/0005-transporte-do-refresh-token-por-superficie.md).
 
-```ts
-const token = req.cookies.coleta_session ?? bearerFrom(req.headers.authorization)
-```
+O que construir:
 
-O resto do servidor não sabe nem se importa de onde o token veio.
-
-| Superfície | Transporte | Por quê |
-| --- | --- | --- |
-| **Admin Web** | Cookie `HttpOnly; Secure; SameSite=Strict; Path=/v1/auth` | `httpOnly` defende de XSS — que é um ataque de **browser**. O JS nunca vê o token. |
-| **App** | `expo-secure-store` + header `Authorization` | No RN não há XSS, então `httpOnly` não protegeria de nada. O SecureStore usa Keychain/Keystore — respaldado por hardware. O cookie jar do RN, além de opaco ao JS (o app não consegue nem perguntar "tenho sessão?" offline sem tentar um request), tem histórico de perder cookies entre restarts no iOS. |
-
-**O access token nunca é persistido.** Vive só em memória (RAM). No reload da página ele some, e a
-Admin Web se recupera sozinha chamando `issue-access-token` — o cookie vai junto, automaticamente.
-É o padrão *silent refresh*.
-
-### Consequências em CORS e CSRF
-
-**CORS muda.** Cookie cross-origin exige `credentials: true` no servidor e `credentials: 'include'` no
-fetch. Isso **contraria dois testes existentes**, que passam a afirmar o contrário:
-- `apps/api/test/cors.test.ts` — hoje afirma `credentials: false`.
-- `packages/sdk/test/http.test.ts` — hoje afirma que o SDK **não** envia cookies.
-
-A allowlist explícita de origens (que já existe) torna-se obrigatória: com credenciais, `*` é proibido
-pelo próprio browser.
-
-**CSRF entra em cena**, porque o browser envia o cookie automaticamente. A defesa é dupla e
-deliberada:
-1. `SameSite=Strict` no cookie.
-2. Todo request do SDK é `application/json`, o que força um **preflight**, que a allowlist de CORS
-   barra para origens não autorizadas.
-
-**Regra explícita que sustenta (2):** a API **não pode aceitar `application/x-www-form-urlencoded`,
-`multipart/form-data` nem `text/plain`** nos endpoints autenticados por cookie. Esses content-types
-são "simples" e **não disparam preflight** — um `<form>` cross-site postaria sem que o CORS jamais
-fosse consultado. Isto é uma regra de segurança, não um acidente de configuração, e precisa de teste.
+- **Servidor aceita os dois transportes:**
+  `req.cookies.coleta_session ?? bearerFrom(req.headers.authorization)`.
+- **Admin Web:** cookie `HttpOnly; Secure; SameSite=Strict; Path=/v1/auth`.
+- **App:** `expo-secure-store` + header `Authorization`.
+- **Access token nunca é persistido** — só RAM, com *silent refresh* no boot da página.
+- **CORS passa a `credentials: true`**, e a allowlist de origens torna-se obrigatória.
+- **Regra de segurança com teste:** os endpoints autenticados por cookie **rejeitam**
+  `application/x-www-form-urlencoded`, `multipart/form-data` e `text/plain` — content-types simples
+  não disparam preflight, e é o preflight que sustenta a defesa anti-CSRF.
+- **Dois testes existentes invertem de sinal:** `apps/api/test/cors.test.ts` e
+  `packages/sdk/test/http.test.ts`.
 
 ---
 
 ## 5. Mensageria como porta
 
-Uma interface, **um** método:
+> **Decisão e justificativa:** [ADR-0006 — Mensageria é uma porta, não uma
+> integração](../../adr/0006-mensageria-como-porta.md).
 
-```ts
-interface MessagingPort {
-  deliver(input: {
-    requester_key: string        // 'otp:<id>' | 'invite:<id>' — idempotência
-    template: 'otp' | 'invite'   // as duas com que a spec manda começar
-    phone: { country_code: string; number: string }
-    params: Record<string, string>
-  }): Promise<void>
-}
-```
+O que construir: a interface `MessagingPort` (um método, `deliver`, idempotente por `requester_key`,
+com as templates `otp` e `invite`), e **apenas o stub de dev**, que escreve no logger do Fastify.
+Injetada **como parâmetro** nos serviços de `auth` e `access`.
 
-Implementação desta fatia: **stub de dev**, que escreve no logger do Fastify. Em desenvolvimento o
-código do OTP aparece no log — é assim que se loga manualmente e é assim que o teste E2E loga.
-
-Injetada **como parâmetro** nos serviços de `auth` e `access`, seguindo a regra que já rege o projeto:
-quem constrói decide, quem usa recebe.
-
-**Deliberadamente fora da fatia:** a tabela de entregas, `messaging/delivery-status` e o webhook de
-callback. Eles existem porque um provedor real é assíncrono e falível; com um stub síncrono seriam
-cerimônia. A fatia do provedor os traz — e **nenhum caller muda**, que é o ponto inteiro de ter a
-porta. O canal (WhatsApp prioritário → fallback SMS) é decisão do servidor, nunca do admin nem do
-usuário.
+Fora da fatia: tabela de entregas, `messaging/delivery-status`, webhook de callback.
 
 ---
 
@@ -430,19 +387,25 @@ Cobre o que de fato importa:
 
 ---
 
-## 13. Decisões tomadas nesta spec (não herdadas da spec de produto)
+## 13. Onde moram as decisões
 
-1. **Access token é JWT; refresh token é opaco.** O banco é consultado no refresh, não a cada request.
-2. **`company_id` fica só no access token.** A sessão é cross-company — é o que faz troca de empresa e
-   `my-companies` funcionarem sem novo OTP.
-3. **Dois guards** (`requireSession` / `requireCompany`), não um.
-4. **Servidor aceita o refresh token por cookie e por header.** Web usa cookie `httpOnly`; app usa
-   SecureStore + header. Cada superfície recebe a defesa que faz sentido para ela.
-5. **Access token nunca é persistido** — só RAM, com silent refresh no boot.
-6. **Content-types simples são proibidos** nos endpoints autenticados por cookie (defesa anti-CSRF).
-7. **Mensageria é uma porta com stub de dev** nesta fatia; sem tabela de entregas nem webhook.
-8. **`ip_location` não é resolvida** nesta fatia; só o IP é gravado.
-9. **Convite pendente no novo número de um `confirm-phone-change`** é convertido em membership pelo
-   mesmo caminho idempotente do primeiro login. (Resolve uma pendência "a grilar" da spec de produto.)
-10. **`admin-invariant` e `otp-rate-limit` são funções puras** em `packages/core`, com relógio
-    injetado.
+As decisões arquiteturais desta fatia **não vivem nesta spec** — elas sobrevivem a ela, e estão nos
+ADRs:
+
+| Decisão | Onde |
+| --- | --- |
+| Refresh token opaco + access token JWT; `company_id` só no access token; dois guards; morte do `dev-auth` | [ADR-0004](../../adr/0004-sessao-opaca-e-access-token-jwt.md) |
+| Cookie `httpOnly` na web, SecureStore no app; access token só em RAM; CORS com credenciais; regra anti-CSRF de content-type | [ADR-0005](../../adr/0005-transporte-do-refresh-token-por-superficie.md) |
+| Mensageria como porta, com stub de dev; provedor real adiado | [ADR-0006](../../adr/0006-mensageria-como-porta.md) |
+
+Decisões de **escopo** — que valem só para esta fatia e morrem com ela — ficam aqui mesmo:
+
+- **`ip_location` não é resolvida** nesta fatia; só `created_ip` é gravado (§2).
+- **8 endpoints são adiados** por não terem consumidor nesta fatia (§6). A *função* de conversão
+  convite → membership é construída agora.
+- **`admin-invariant` e `otp-rate-limit` como funções puras** em `packages/core`, com relógio injetado
+  (§12) — que é a aplicação do padrão que `catalog/composition.ts` já estabeleceu, não uma decisão
+  nova.
+- **Pendência herdada** (`autenticacao.md:51`): convite pendente no novo número de um
+  `confirm-phone-change` converte pelo mesmo caminho idempotente do primeiro login. Vale quando a tela
+  15 chegar.
