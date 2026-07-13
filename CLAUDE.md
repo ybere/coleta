@@ -45,7 +45,7 @@ startup rather than at first use.
 
 | App | Parser | Shape | May call `loadConfig()` |
 | --- | --- | --- | --- |
-| `api` | `src/config.ts` | `server`, `database`, `devAuth?` | `start()` in `src/server.ts`, the migration CLI in `src/db/migrate.ts` |
+| `api` | `src/config.ts` | `server`, `database`, `auth` | `start()` in `src/server.ts`, the migration CLI in `src/db/migrate.ts`, the seed CLI in `src/db/seed.ts` |
 | `web` | `src/config.ts` | `api` | `src/main.tsx` |
 | `mobile` | `config.ts` | `api` | `app/_layout.tsx` (the expo-router entry) |
 
@@ -74,11 +74,22 @@ are read by `docker-compose.yml` today, and the slice that first uploads a file 
 secrets for a subsystem the process never opens a socket to is ceremony, and ceremony is what gets
 `.optional()`-ed away later.
 
-**dev-auth is not a production strategy, and that is enforced in the config, not in a comment.** It injects
-one fixed tenant into every request, so in production it would serve every caller as the same company.
-`loadConfig` therefore **withholds `devAuth` when `NODE_ENV=production`** (and stops requiring `DEV_COMPANY_ID`
-there), and `start()` refuses to boot without an authentication strategy. Until the real auth slice lands,
-this API has no production mode — by construction.
+**Authentication is real, and the API has a production mode.** Identity is a phone plus a 6-digit OTP;
+a login opens an opaque, hashed, cross-company session (90 days, FIXED — after that, a new OTP), which
+is exchanged at `auth/issue-access-token` for a short-lived JWT scoped to ONE company and its roles.
+The database is consulted at that exchange, not on every request — so a revoked session cannot mint a
+new access token, while an already-issued one dies within 15 minutes. Two Fastify guards enforce the
+split: `requireSession` for cross-company endpoints (all mounted under `/v1/auth`, where the web
+session cookie's `Path` reaches), `requireCompany` for company-scoped ones. In production, messaging is
+deliberately absent until the provider slice lands: the API boots, and `request-otp` answers
+`rejected('messaging_unavailable')` — the dev stub that logs OTP codes never runs there. See
+[ADR-0004](docs/adr/0004-sessao-opaca-e-access-token-jwt.md),
+[ADR-0005](docs/adr/0005-transporte-do-refresh-token-por-superficie.md) and
+[ADR-0006](docs/adr/0006-mensageria-como-porta.md).
+
+The first company and its first admin are created by `pnpm --filter @coleta/api seed` — until the
+super-admin console exists, that script IS company creation, and the first admin cannot be invited
+because inviting requires an admin.
 
 One root `.env` feeds all three apps, and the bundlers' prefixes are what keep it safe: only `VITE_`-prefixed
 vars reach the browser bundle and only `EXPO_PUBLIC_`-prefixed vars reach the app bundle, so the server
