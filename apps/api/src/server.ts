@@ -10,8 +10,12 @@ import {
 import { createTokens } from './auth/tokens'
 import { loadConfig } from './config'
 import { createDb } from './db/client'
+import { accessModule } from './modules/access'
+import { authModule } from './modules/auth'
 import { catalogPlugin } from './modules/catalog'
 import type { Db } from './modules/catalog/repository'
+import { createDevMessaging } from './modules/messaging/dev-stub'
+import type { MessagingPort } from './modules/messaging/port'
 import { authPlugin } from './plugins/auth'
 
 /**
@@ -21,48 +25,65 @@ import { authPlugin } from './plugins/auth'
 export function buildApp(opts: {
   db?: Db
   authSecret: string
-  cookieSecure?: boolean
+  cookieSecure: boolean
   corsOrigins?: string[]
-  isProduction?: boolean
+  /**
+   * Omitted/null means "no way to reach a phone": request-otp and create-invite answer
+   * rejected('messaging_unavailable') and no code is generated or logged. `start()` wires the dev
+   * stub outside production and NOTHING in production — the OTP-in-the-log stub must not exist
+   * there (ADR-0006).
+   */
+  messaging?: MessagingPort | null
+  /** Hops to trust for X-Forwarded-For. False unless the deployment is behind a known proxy. */
+  trustProxy?: boolean
 }) {
-  const app = Fastify({ logger: false }).withTypeProvider<ZodTypeProvider>()
+  const app = Fastify({
+    logger: false,
+    trustProxy: opts.trustProxy ?? false,
+  }).withTypeProvider<ZodTypeProvider>()
   app.setValidatorCompiler(validatorCompiler)
   app.setSerializerCompiler(serializerCompiler)
-  // Registered first so a preflight is answered before anything else runs. The browser sends no
-  // Authorization on a preflight, which is exactly why CORS must not sit behind an auth check.
+
+  /**
+   * SECURITY, not tidiness. Fastify registers a text/plain parser by default, and text/plain is one of
+   * the three CORS-"simple" content types — a request carrying it is NOT preflighted, so a cross-site
+   * <form> could reach a cookie-authenticated endpoint without the browser ever consulting the CORS
+   * allowlist. Removing the parser makes such a request a 415 before it reaches a handler, which is what
+   * keeps the preflight the real gate. application/x-www-form-urlencoded and multipart have no parser to
+   * begin with. See ADR-0005.
+   */
+  app.removeContentTypeParser('text/plain')
+
+  // Registered first so a preflight is answered before anything else runs. The browser sends neither
+  // Authorization nor the cookie on a preflight, which is exactly why CORS must not sit behind auth.
   app.register(cors, {
-    // An explicit allowlist, never '*': the header is echoed back only for an origin that matches.
+    // An explicit allowlist, never '*' — and with credentials on, the browser would refuse '*' anyway.
     origin: opts.corsOrigins ?? [],
-    // Every verb the SDK can issue (see packages/sdk/src/http.ts) — a method missing here is one the
-    // browser refuses at the preflight, before the route is ever reached.
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    // Exactly what the SDK sends (see packages/sdk/src/http.ts).
-    allowedHeaders: ['Content-Type', 'Authorization'],
-    // Deliberately NOT enabled: the SDK authenticates with a Bearer token, not a cookie, so the browser
-    // has no credentials to attach. Turning this on would also make CSRF a concern we do not have today.
-    credentials: false,
-    // Let the browser cache the preflight for a day instead of re-asking before every command.
+    methods: ['GET', 'POST', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Client-Type'],
+    // The web authenticates with an httpOnly cookie, so the browser must be told it may attach it.
+    credentials: true,
     maxAge: 86_400,
   })
-  // Parses the `coleta_session` cookie the web sends; the app carries the same token as a Bearer instead.
   app.register(cookie)
+
   app.get('/health', async () => ({ status: 'ok' }))
-  // The guards and the Catalog slice both need a database. A health-only app (used by the boot and CORS
-  // suites) stays db-free — and free of auth, which has nothing to authenticate against without it.
+
+  // Everything below needs a database: a health-only app stays db-free.
   if (opts.db) {
-    const db = opts.db
     const tokens = createTokens(opts.authSecret)
-    app.register(authPlugin, { db, tokens })
-    // requireCompany is what replaces dev-auth's injection: it reads the tenant from the access token and
-    // sets req.company_id for every Catalog route. Per-route role enforcement (requireRole) is a later
-    // slice; the guard is wired here at the slice boundary so the routes stay unaware of authentication.
-    app.register(
-      async (scope) => {
-        scope.addHook('preHandler', scope.requireCompany)
-        await scope.register(catalogPlugin, { db })
-      },
-      { prefix: '/v1/catalog' },
-    )
+    const messaging = opts.messaging ?? null
+
+    app.register(authPlugin, { db: opts.db, tokens })
+    app.register(authModule, {
+      prefix: '/v1/auth',
+      db: opts.db,
+      tokens,
+      messaging,
+      cookieSecure: opts.cookieSecure,
+    })
+    app.register(accessModule, { prefix: '/v1/access', db: opts.db, tokens, messaging })
+    app.register(catalogPlugin, { prefix: '/v1/catalog', db: opts.db })
   }
   return app
 }
@@ -76,7 +97,11 @@ export async function start() {
     authSecret: config.auth.tokenSecret,
     cookieSecure: config.auth.cookieSecure,
     corsOrigins: config.server.corsOrigins,
-    isProduction: config.server.isProduction,
+    trustProxy: config.server.trustProxy,
+    // The dev stub writes OTP codes to the log — anyone reading aggregated logs could sign in as
+    // anyone, so it is wired ONLY outside production. In production messaging stays null until the
+    // provider slice lands: the API boots, and login answers messaging_unavailable (ADR-0006).
+    messaging: config.server.isProduction ? null : createDevMessaging((msg) => console.log(msg)),
   })
   await app.listen({ port: config.server.port, host: '0.0.0.0' })
   // eslint-disable-next-line no-console

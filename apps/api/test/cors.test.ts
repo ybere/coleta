@@ -9,7 +9,11 @@ const SECRET = 'a-secret-long-enough-for-hs256-signing-0123456789'
 describe('CORS', () => {
   let app: FastifyInstance
   beforeAll(async () => {
-    app = buildApp({ authSecret: SECRET, corsOrigins: [ALLOWED] })
+    app = buildApp({
+      authSecret: SECRET,
+      cookieSecure: false,
+      corsOrigins: [ALLOWED],
+    })
     await app.ready()
   })
   afterAll(async () => {
@@ -34,15 +38,7 @@ describe('CORS', () => {
     expect(allowedHeaders).toContain('authorization')
   })
 
-  // A verb the SDK can issue but the preflight does not advertise is refused by the browser before the
-  // route is ever reached — so the allowlist has to track packages/sdk/src/http.ts.
-  it.each([
-    'GET',
-    'POST',
-    'PUT',
-    'PATCH',
-    'DELETE',
-  ])('permits %s, which the SDK can issue', async (verb) => {
+  it.each(['GET', 'POST'])('permits %s, which the SDK can issue', async (verb) => {
     const res = await app.inject({
       method: 'OPTIONS',
       url: '/v1/catalog/create-locality',
@@ -53,6 +49,44 @@ describe('CORS', () => {
       },
     })
     expect(String(res.headers['access-control-allow-methods'])).toContain(verb)
+  })
+
+  it('does not advertise verbs no client sends — a smaller preflight surface', async () => {
+    const res = await app.inject({
+      method: 'OPTIONS',
+      url: '/v1/catalog/create-locality',
+      headers: {
+        origin: ALLOWED,
+        'access-control-request-method': 'PUT',
+        'access-control-request-headers': 'content-type',
+      },
+    })
+    expect(String(res.headers['access-control-allow-methods'])).not.toContain('PUT')
+  })
+
+  it('allows credentials, because the web authenticates with an httpOnly cookie', async () => {
+    const res = await app.inject({
+      method: 'OPTIONS',
+      url: '/v1/auth/confirm-otp',
+      headers: {
+        origin: 'http://localhost:5173',
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'content-type',
+      },
+    })
+    expect(res.headers['access-control-allow-credentials']).toBe('true')
+  })
+
+  it('never answers a preflight from an origin outside the allowlist', async () => {
+    const res = await app.inject({
+      method: 'OPTIONS',
+      url: '/v1/auth/confirm-otp',
+      headers: {
+        origin: 'https://evil.example.com',
+        'access-control-request-method': 'POST',
+      },
+    })
+    expect(res.headers['access-control-allow-origin']).toBeUndefined()
   })
 
   it('echoes the allowed origin on the actual response, not just on the preflight', async () => {
