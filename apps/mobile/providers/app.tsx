@@ -1,6 +1,8 @@
 import { createSdk, type Sdk } from '@coleta/sdk'
-import { createContext, type ReactNode, useContext, useMemo } from 'react'
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react'
 import type { AppConfig } from '../config'
+import { uuidv7 } from '../lib/ids'
+import { createSecureTokenStore, restoreSession } from '../lib/tokenStore'
 
 /**
  * Injects the SDK client built from the config. The root layout parses the environment once and hands the
@@ -21,7 +23,81 @@ export function SdkProvider({ sdk, children }: { sdk: Sdk; children: ReactNode }
   return <SdkContext.Provider value={sdk}>{children}</SdkContext.Provider>
 }
 
+export type SessionStatus = 'restoring' | 'signed-out' | 'signed-in'
+
+export interface SessionState {
+  status: SessionStatus
+  markSignedIn: () => void
+  markSignedOut: () => void
+}
+
+const SessionContext = createContext<SessionState | null>(null)
+
+export function useSession(): SessionState {
+  const session = useContext(SessionContext)
+  if (!session)
+    throw new Error('useSession must be used inside <AppProviders> or <SessionProvider>')
+  return session
+}
+
+/** Test seam: inject any session state without SecureStore or a network. */
+export function SessionProvider({ value, children }: { value: SessionState; children: ReactNode }) {
+  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
+}
+
 export function AppProviders({ config, children }: { config: AppConfig; children: ReactNode }) {
-  const sdk = useMemo(() => createSdk({ baseUrl: config.api.baseUrl }), [config.api.baseUrl])
-  return <SdkProvider sdk={sdk}>{children}</SdkProvider>
+  const store = useMemo(() => createSecureTokenStore(), [])
+  /**
+   * The TokenStore is a closure — INVISIBLE to React. The gate re-renders because this status lives
+   * in useState; reading store.getSessionToken() during render would never update, and the user
+   * would confirm the OTP and stay stuck on the login forever.
+   */
+  const [status, setStatus] = useState<SessionStatus>('restoring')
+
+  const sdk = useMemo(
+    () =>
+      createSdk({
+        baseUrl: config.api.baseUrl,
+        tokens: store,
+        clientType: 'native',
+        // A refused refresh = the 90-day session expired or was revoked. Back to the login.
+        onSessionDead: () => setStatus('signed-out'),
+      }),
+    [config.api.baseUrl, store],
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async (): Promise<SessionStatus> => {
+      // Cold start: restore the session + company pair, then mint the first access token HERE — a
+      // dead session is discovered now, not as a failed query on the first screen.
+      if (!(await restoreSession(store))) return 'signed-out'
+      const companyId = store.getCompanyId()
+      if (!companyId) return 'signed-out'
+      const result = await sdk.auth.issueAccessToken({ id: uuidv7(), company_id: companyId })
+      return 'access_token' in result ? 'signed-in' : 'signed-out'
+    })()
+      .catch((): SessionStatus => 'signed-out')
+      .then((next) => {
+        if (!cancelled) setStatus(next)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [sdk, store])
+
+  const session = useMemo<SessionState>(
+    () => ({
+      status,
+      markSignedIn: () => setStatus('signed-in'),
+      markSignedOut: () => setStatus('signed-out'),
+    }),
+    [status],
+  )
+
+  return (
+    <SdkProvider sdk={sdk}>
+      <SessionContext.Provider value={session}>{children}</SessionContext.Provider>
+    </SdkProvider>
+  )
 }
