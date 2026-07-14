@@ -1,3 +1,6 @@
+// MUST stay first: polyfills crypto.getRandomValues, which Hermes lacks natively and the `uuid` package
+// (loaded transitively below, e.g. via lib/ids) needs at import time to mint UUIDv7s on device.
+import 'react-native-get-random-values'
 import '../global.css'
 
 import { QueryClientProvider } from '@tanstack/react-query'

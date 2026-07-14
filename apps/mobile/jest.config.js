@@ -8,9 +8,10 @@
 // so there is nothing to add to setupFilesAfterEnv.
 module.exports = {
   preset: 'jest-expo',
-  // jest-expo's default list, extended to let nativewind + its css-interop runtime transform.
+  // jest-expo's default list, extended to let nativewind + its css-interop runtime transform, plus
+  // `uuid` (ESM-only since v10) so babel can down-compile its `export`/`import` for the CJS jest runtime.
   transformIgnorePatterns: [
-    '/node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|nativewind|react-native-css-interop)',
+    '/node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|nativewind|react-native-css-interop|uuid)',
     '/node_modules/react-native-reanimated/plugin/',
   ],
   moduleNameMapper: {
