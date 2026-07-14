@@ -1,3 +1,4 @@
+import type { MemberSummary } from '@coleta/contracts'
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { databaseConfigOf } from '../../../test/support/database-config'
@@ -6,7 +7,7 @@ import { createDb } from '../../db/client'
 import { runMigrations } from '../../db/migrate'
 import { companies, invites, memberships, users } from '../identity/schema'
 import { createDevMessaging } from '../messaging/dev-stub'
-import { accessQueries } from './queries'
+import { type AccessQueries, accessQueries } from './queries'
 import { createAccessService } from './service'
 
 const COMPANY = '01890a5d-ac96-774b-bcce-b302099a8001'
@@ -327,5 +328,168 @@ describe('members query — the role filter spans the whole roster, invites incl
     expect(
       result.items.some((i) => i.type === 'membership' && i.membership_id === DRIVER_MEMBERSHIP),
     ).toBe(false)
+  })
+})
+
+/** A stable key that survives across pages, so a walk can assert union/uniqueness of the roster. */
+const keyOf = (i: MemberSummary) =>
+  i.type === 'invite' ? `invite:${i.invite_id}` : `member:${i.membership_id}`
+
+describe('members search — parity across invites and memberships', () => {
+  const queries = () => accessQueries(db, () => NOW)
+
+  it('finds a pending invite by phone even when its name is NULL', async () => {
+    await db.insert(invites).values({
+      id: id('8050'),
+      companyId: COMPANY,
+      phoneCountryCode: '+55',
+      phoneNumber: '11955550000',
+      name: null,
+      roles: ['driver'],
+      status: 'pending',
+      tokenHash: 'hash-nameless-invite',
+      expiresAt: new Date(NOW.getTime() + 7 * 86_400_000),
+    })
+
+    const result = await queries().members(COMPANY, { search: '11955550000' })
+
+    expect(result.items.some((i) => i.type === 'invite' && i.invite_id === id('8050'))).toBe(true)
+  })
+})
+
+describe('members — real keyset pagination', () => {
+  const queries = () => accessQueries(db, () => NOW)
+
+  const INV_A = id('8041')
+  const INV_B = id('8042')
+  const INV_C = id('8043')
+  const CARLOS_U = id('8012')
+  const DUDA_U = id('8013')
+  const CARLOS_M = id('8022')
+  const DUDA_M = id('8023')
+
+  /** 3 pending invites (A newest → C oldest) plus two extra active members (Carlos, Duda). */
+  const seedRoster = async () => {
+    await db.insert(users).values([
+      { id: CARLOS_U, name: 'Carlos', phoneCountryCode: '+55', phoneNumber: '11933333333' },
+      { id: DUDA_U, name: 'Duda', phoneCountryCode: '+55', phoneNumber: '11944444444' },
+    ])
+    await db.insert(memberships).values([
+      { id: CARLOS_M, userId: CARLOS_U, companyId: COMPANY, roles: ['driver'] },
+      { id: DUDA_M, userId: DUDA_U, companyId: COMPANY, roles: ['driver'] },
+    ])
+    const expiresAt = new Date(NOW.getTime() + 7 * 86_400_000)
+    await db.insert(invites).values([
+      {
+        id: INV_A,
+        companyId: COMPANY,
+        phoneCountryCode: '+55',
+        phoneNumber: '11950000001',
+        name: 'InvA',
+        roles: ['driver'],
+        status: 'pending',
+        tokenHash: 'hash-inv-a',
+        sentAt: new Date(NOW.getTime()),
+        expiresAt,
+      },
+      {
+        id: INV_B,
+        companyId: COMPANY,
+        phoneCountryCode: '+55',
+        phoneNumber: '11950000002',
+        name: 'InvB',
+        roles: ['driver'],
+        status: 'pending',
+        tokenHash: 'hash-inv-b',
+        sentAt: new Date(NOW.getTime() - 60_000),
+        expiresAt,
+      },
+      {
+        id: INV_C,
+        companyId: COMPANY,
+        phoneCountryCode: '+55',
+        phoneNumber: '11950000003',
+        name: 'InvC',
+        roles: ['driver'],
+        status: 'pending',
+        tokenHash: 'hash-inv-c',
+        sentAt: new Date(NOW.getTime() - 120_000),
+        expiresAt,
+      },
+    ])
+  }
+
+  /** Walks every page via next_cursor, returning one key-list per page. */
+  const walk = async (query: Parameters<AccessQueries['members']>[1]) => {
+    const pages: string[][] = []
+    let cursor: string | undefined
+    for (let guard = 0; guard < 20; guard++) {
+      const res = await queries().members(COMPANY, { ...query, cursor })
+      pages.push(res.items.map(keyOf))
+      if (!res.next_cursor) return pages
+      cursor = res.next_cursor
+    }
+    throw new Error('pagination did not terminate')
+  }
+
+  it('walks the whole roster in pages, crossing the invite→member boundary, with no gaps or dupes', async () => {
+    await seedRoster()
+
+    const pages = await walk({ limit: 3 })
+
+    // Roster order: InvA, InvB, InvC, Ana, Bruno, Carlos, Duda (7 rows) → pages of 3, 3, 1.
+    expect(pages.map((p) => p.length)).toEqual([3, 3, 1])
+    expect(pages[0]).toEqual([`invite:${INV_A}`, `invite:${INV_B}`, `invite:${INV_C}`])
+    expect(pages[1]).toEqual([
+      `member:${ADMIN_MEMBERSHIP}`,
+      `member:${DRIVER_MEMBERSHIP}`,
+      `member:${CARLOS_M}`,
+    ])
+    expect(pages[2]).toEqual([`member:${DUDA_M}`])
+
+    const all = pages.flat()
+    expect(new Set(all).size).toBe(7)
+    expect(all).toHaveLength(7)
+  })
+
+  it('composes a role filter with the cursor across every page', async () => {
+    await seedRoster()
+    // An admin-only invite that role=driver must never surface, on any page.
+    await db.insert(invites).values({
+      id: id('8044'),
+      companyId: COMPANY,
+      phoneCountryCode: '+55',
+      phoneNumber: '11950000009',
+      name: 'AdminInv',
+      roles: ['admin'],
+      status: 'pending',
+      tokenHash: 'hash-inv-admin',
+      sentAt: new Date(NOW.getTime() + 60_000),
+      expiresAt: new Date(NOW.getTime() + 7 * 86_400_000),
+    })
+
+    const pages = await walk({ limit: 2, role: 'driver' })
+    const all = pages.flat()
+
+    // Drivers only: InvA, InvB, InvC (driver invites) + Bruno, Carlos, Duda (driver members) = 6.
+    expect(new Set(all).size).toBe(6)
+    expect(all).toContain(`member:${DRIVER_MEMBERSHIP}`)
+    expect(all).toContain(`member:${CARLOS_M}`)
+    expect(all).toContain(`member:${DUDA_M}`)
+    expect(all).not.toContain(`invite:${id('8044')}`)
+    expect(all).not.toContain(`member:${ADMIN_MEMBERSHIP}`)
+  })
+
+  it('treats a malformed cursor as the first page (never throws)', async () => {
+    await seedRoster()
+
+    const firstPage = (await queries().members(COMPANY, { limit: 3 })).items.map(keyOf)
+
+    const garbage = await queries().members(COMPANY, { limit: 3, cursor: '!!!not-base64!!!' })
+    expect(garbage.items.map(keyOf)).toEqual(firstPage)
+
+    const wrongShape = Buffer.from(JSON.stringify({ foo: 1 })).toString('base64url')
+    const decoded = await queries().members(COMPANY, { limit: 3, cursor: wrongShape })
+    expect(decoded.items.map(keyOf)).toEqual(firstPage)
   })
 })
