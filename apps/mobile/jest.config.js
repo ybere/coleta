@@ -18,4 +18,11 @@ module.exports = {
     '\\.css$': '<rootDir>/jest/style-mock.js',
   },
   testPathIgnorePatterns: ['<rootDir>/node_modules/', '<rootDir>/.expo/'],
+  // Jest's default cache lives under /tmp, which WSL wipes on every reboot — each first run of the day
+  // then re-babelizes all of React Native (~45s of CPU). node_modules/.cache survives reboots and is
+  // invalidated together with the dependencies themselves.
+  cacheDirectory: '<rootDir>/node_modules/.cache/jest',
+  // Half the cores keeps a lone run fast while leaving headroom for concurrent suites (parallel
+  // subagents, turbo running api/web/mobile tests at once).
+  maxWorkers: '50%',
 }
