@@ -11,7 +11,7 @@ import type {
 import { type MembershipSnapshot, wouldOrphanCompany } from '@coleta/core'
 import { and, eq, lte } from 'drizzle-orm'
 import type { Tokens } from '../../auth/tokens'
-import type { Db } from '../catalog/repository'
+import type { Db, Transaction } from '../catalog/repository'
 import { invites, memberships, users } from '../identity/schema'
 import type { MessagingPort } from '../messaging/port'
 
@@ -40,10 +40,7 @@ export interface AccessServiceDeps {
  */
 export function createAccessService({ db, tokens, messaging, now }: AccessServiceDeps) {
   /** The company's memberships, in the shape the pure invariant wants. */
-  const snapshotOf = async (
-    tx: Parameters<Parameters<Db['transaction']>[0]>[0],
-    companyId: string,
-  ): Promise<MembershipSnapshot[]> => {
+  const snapshotOf = async (tx: Transaction, companyId: string): Promise<MembershipSnapshot[]> => {
     const rows = await tx
       .select({
         membershipId: memberships.id,
@@ -53,6 +50,30 @@ export function createAccessService({ db, tokens, messaging, now }: AccessServic
       .from(memberships)
       .where(eq(memberships.companyId, companyId))
     return rows.map((r) => ({ ...r, roles: r.roles as Role[] }))
+  }
+
+  /**
+   * The shared guard of both membership commands: the row must exist in THIS tenant, and applying the
+   * change must not leave the company without an admin. Returns the rejection, or null to proceed.
+   */
+  const membershipChangeRejection = async (
+    tx: Transaction,
+    companyId: string,
+    cmd: { id: string; membership_id: string },
+    change: { nextRoles?: Role[]; nextActive?: boolean },
+  ): Promise<CommandResult | null> => {
+    const [membership] = await tx
+      .select({ id: memberships.id })
+      .from(memberships)
+      .where(and(eq(memberships.id, cmd.membership_id), eq(memberships.companyId, companyId)))
+      .limit(1)
+    if (!membership) return rejected(cmd.id, 'membership not found')
+
+    const snapshot = await snapshotOf(tx, companyId)
+    if (wouldOrphanCompany({ memberships: snapshot, membershipId: cmd.membership_id, ...change })) {
+      return rejected(cmd.id, ORPHAN_REASON)
+    }
+    return null
   }
 
   return {
@@ -202,23 +223,10 @@ export function createAccessService({ db, tokens, messaging, now }: AccessServic
     /** The complete desired set, not a delta. Idempotent. Guarded by the invariant. */
     async setRoles(companyId: string, cmd: SetRoles): Promise<CommandResult> {
       return db.transaction(async (tx) => {
-        const [membership] = await tx
-          .select({ id: memberships.id })
-          .from(memberships)
-          .where(and(eq(memberships.id, cmd.membership_id), eq(memberships.companyId, companyId)))
-          .limit(1)
-        if (!membership) return rejected(cmd.id, 'membership not found')
-
-        const snapshot = await snapshotOf(tx, companyId)
-        if (
-          wouldOrphanCompany({
-            memberships: snapshot,
-            membershipId: cmd.membership_id,
-            nextRoles: cmd.roles,
-          })
-        ) {
-          return rejected(cmd.id, ORPHAN_REASON)
-        }
+        const rejection = await membershipChangeRejection(tx, companyId, cmd, {
+          nextRoles: cmd.roles,
+        })
+        if (rejection) return rejection
 
         await tx
           .update(memberships)
@@ -231,23 +239,10 @@ export function createAccessService({ db, tokens, messaging, now }: AccessServic
     /** Soft delete/restore — ONE parameterised command, though the UI shows two buttons. */
     async setMembershipStatus(companyId: string, cmd: SetMembershipStatus): Promise<CommandResult> {
       return db.transaction(async (tx) => {
-        const [membership] = await tx
-          .select({ id: memberships.id })
-          .from(memberships)
-          .where(and(eq(memberships.id, cmd.membership_id), eq(memberships.companyId, companyId)))
-          .limit(1)
-        if (!membership) return rejected(cmd.id, 'membership not found')
-
-        const snapshot = await snapshotOf(tx, companyId)
-        if (
-          wouldOrphanCompany({
-            memberships: snapshot,
-            membershipId: cmd.membership_id,
-            nextActive: cmd.active,
-          })
-        ) {
-          return rejected(cmd.id, ORPHAN_REASON)
-        }
+        const rejection = await membershipChangeRejection(tx, companyId, cmd, {
+          nextActive: cmd.active,
+        })
+        if (rejection) return rejection
 
         await tx
           .update(memberships)

@@ -1,13 +1,12 @@
 import type { ClientHints, CompanySummary, Phone, Role } from '@coleta/contracts'
 import { checkOtpAttempt, checkOtpSend, OTP_POLICY } from '@coleta/core'
-import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, isNull, type SQL, sql } from 'drizzle-orm'
 import { SESSION_TTL_DAYS, type Tokens } from '../../auth/tokens'
 import { newUuidV7 } from '../../lib/ids'
-import type { Db } from '../catalog/repository'
+import type { Db, Transaction } from '../catalog/repository'
+import { ensureUserByPhone } from '../identity/repository'
 import { companies, invites, memberships, otpCodes, sessions, users } from '../identity/schema'
 import type { MessagingPort } from '../messaging/port'
-
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 
 export type AuthResult =
   | { status: 'accepted' }
@@ -30,7 +29,7 @@ const rejected = (reason: string) => ({ status: 'rejected' as const, reason })
  * slice) both call this, so they cannot drift. Idempotent — an already-accepted invite is not re-applied.
  */
 export async function convertPendingInvites(
-  tx: Tx,
+  tx: Transaction,
   userId: string,
   phone: Phone,
   now: Date,
@@ -87,7 +86,7 @@ export interface AuthServiceDeps {
 
 export function createAuthService({ db, tokens, messaging, now }: AuthServiceDeps) {
   /** The companies a user may act in, with the roles they hold there. Inactive memberships grant nothing. */
-  async function companiesOf(tx: Tx, userId: string): Promise<CompanySummary[]> {
+  async function companiesOf(tx: Transaction, userId: string): Promise<CompanySummary[]> {
     const rows = await tx
       .select({
         company_id: companies.id,
@@ -100,6 +99,43 @@ export function createAuthService({ db, tokens, messaging, now }: AuthServiceDep
       .innerJoin(companies, eq(companies.id, memberships.companyId))
       .where(and(eq(memberships.userId, userId), eq(memberships.active, true)))
     return rows.map((r) => ({ ...r, roles: r.roles as Role[] }))
+  }
+
+  /**
+   * The shared body of both issue methods: a live session (however the caller identified it), an
+   * ACTIVE membership in the requested company, and only then a signed access token.
+   */
+  async function mintAccessToken(
+    sessionFilter: SQL,
+    companyId: string,
+    at: Date,
+  ): Promise<TokenResult> {
+    const [session] = await db
+      .select({ id: sessions.id, userId: sessions.userId })
+      .from(sessions)
+      .where(and(sessionFilter, isNull(sessions.revokedAt), gt(sessions.expiresAt, at)))
+      .limit(1)
+    if (!session) return rejected('invalid or expired session')
+
+    const [membership] = await db
+      .select({ roles: memberships.roles })
+      .from(memberships)
+      .where(
+        and(
+          eq(memberships.userId, session.userId),
+          eq(memberships.companyId, companyId),
+          eq(memberships.active, true),
+        ),
+      )
+      .limit(1)
+    if (!membership) return rejected('no membership in this company')
+
+    const roles = membership.roles as Role[]
+    const access_token = await tokens.signAccessToken(
+      { session_id: session.id, user_id: session.userId, company_id: companyId, roles },
+      at,
+    )
+    return { status: 'accepted', access_token, company_id: companyId, roles }
   }
 
   return {
@@ -240,27 +276,8 @@ export function createAuthService({ db, tokens, messaging, now }: AuthServiceDep
 
         await tx.update(otpCodes).set({ consumedAt: at }).where(eq(otpCodes.id, candidate.id))
 
-        const [existing] = await tx
-          .select()
-          .from(users)
-          .where(
-            and(
-              eq(users.phoneCountryCode, phone.country_code),
-              eq(users.phoneNumber, phone.number),
-            ),
-          )
-          .limit(1)
-
-        const userId = existing?.id ?? newUuidV7(at)
-        if (!existing) {
-          await tx.insert(users).values({
-            id: userId,
-            // The invite carries a name; a self-serve first login does not. The user fills it in later.
-            name: '',
-            phoneCountryCode: phone.country_code,
-            phoneNumber: phone.number,
-          })
-        }
+        // The invite carries a name; a self-serve first login does not. The user fills it in later.
+        const userId = await ensureUserByPhone(tx, phone, '', at)
 
         await convertPendingInvites(tx, userId, phone, at)
 
@@ -288,40 +305,11 @@ export function createAuthService({ db, tokens, messaging, now }: AuthServiceDep
      * cannot forge a new access token, which is the whole security model of the short-lived JWT.
      */
     async issueAccessToken(sessionToken: string, companyId: string): Promise<TokenResult> {
-      const at = now()
-
-      const [session] = await db
-        .select({ id: sessions.id, userId: sessions.userId })
-        .from(sessions)
-        .where(
-          and(
-            eq(sessions.tokenHash, tokens.hashToken(sessionToken)),
-            isNull(sessions.revokedAt),
-            gt(sessions.expiresAt, at),
-          ),
-        )
-        .limit(1)
-      if (!session) return rejected('invalid or expired session')
-
-      const [membership] = await db
-        .select({ roles: memberships.roles })
-        .from(memberships)
-        .where(
-          and(
-            eq(memberships.userId, session.userId),
-            eq(memberships.companyId, companyId),
-            eq(memberships.active, true),
-          ),
-        )
-        .limit(1)
-      if (!membership) return rejected('no membership in this company')
-
-      const roles = membership.roles as Role[]
-      const access_token = await tokens.signAccessToken(
-        { session_id: session.id, user_id: session.userId, company_id: companyId, roles },
-        at,
+      return mintAccessToken(
+        eq(sessions.tokenHash, tokens.hashToken(sessionToken)),
+        companyId,
+        now(),
       )
-      return { status: 'accepted', access_token, company_id: companyId, roles }
     },
 
     /**
@@ -330,35 +318,7 @@ export function createAuthService({ db, tokens, messaging, now }: AuthServiceDep
      * issueAccessToken, keyed by id.
      */
     async issueAccessTokenForSession(sessionId: string, companyId: string): Promise<TokenResult> {
-      const at = now()
-      const [session] = await db
-        .select({ id: sessions.id, userId: sessions.userId })
-        .from(sessions)
-        .where(
-          and(eq(sessions.id, sessionId), isNull(sessions.revokedAt), gt(sessions.expiresAt, at)),
-        )
-        .limit(1)
-      if (!session) return rejected('invalid or expired session')
-
-      const [membership] = await db
-        .select({ roles: memberships.roles })
-        .from(memberships)
-        .where(
-          and(
-            eq(memberships.userId, session.userId),
-            eq(memberships.companyId, companyId),
-            eq(memberships.active, true),
-          ),
-        )
-        .limit(1)
-      if (!membership) return rejected('no membership in this company')
-
-      const roles = membership.roles as Role[]
-      const access_token = await tokens.signAccessToken(
-        { session_id: session.id, user_id: session.userId, company_id: companyId, roles },
-        at,
-      )
-      return { status: 'accepted', access_token, company_id: companyId, roles }
+      return mintAccessToken(eq(sessions.id, sessionId), companyId, now())
     },
 
     /** endSession, keyed by the id the guard resolved. */

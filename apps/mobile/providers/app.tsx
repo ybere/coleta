@@ -1,4 +1,5 @@
-import { createSdk, type Sdk } from '@coleta/sdk'
+import { createSdk } from '@coleta/sdk'
+import { SdkProvider } from '@coleta/sdk/react'
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react'
 import type { AppConfig } from '../config'
 import { uuidv7 } from '../lib/ids'
@@ -7,21 +8,10 @@ import { createSecureTokenStore, restoreSession } from '../lib/tokenStore'
 /**
  * Injects the SDK client built from the config. The root layout parses the environment once and hands the
  * result to AppProviders; every screen below reaches the API through useSdk() and never touches
- * process.env (see CLAUDE.md).
+ * process.env (see CLAUDE.md). The context itself lives in @coleta/sdk/react — the one seam both clients
+ * share — and is re-exported here so screens keep importing from their own providers.
  */
-
-const SdkContext = createContext<Sdk | null>(null)
-
-export function useSdk(): Sdk {
-  const sdk = useContext(SdkContext)
-  if (!sdk) throw new Error('useSdk must be used inside <AppProviders> or <SdkProvider>')
-  return sdk
-}
-
-/** Injects an SDK directly. The seam tests use to supply a fake client with no config and no network. */
-export function SdkProvider({ sdk, children }: { sdk: Sdk; children: ReactNode }) {
-  return <SdkContext.Provider value={sdk}>{children}</SdkContext.Provider>
-}
+export { SdkProvider, useSdk } from '@coleta/sdk/react'
 
 export type SessionStatus = 'restoring' | 'signed-out' | 'signed-in'
 

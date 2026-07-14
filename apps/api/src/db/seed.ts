@@ -2,7 +2,8 @@ import { phone as phoneSchema } from '@coleta/contracts'
 import { and, eq } from 'drizzle-orm'
 import { loadConfig } from '../config'
 import { newUuidV7 } from '../lib/ids'
-import { companies, memberships, users } from '../modules/identity/schema'
+import { ensureUserByPhone } from '../modules/identity/repository'
+import { companies, memberships } from '../modules/identity/schema'
 import { createDb } from './client'
 
 /**
@@ -32,28 +33,11 @@ async function seed() {
   const now = new Date()
 
   try {
-    const [existingUser] = await db
-      .select()
-      .from(users)
-      .where(
-        and(eq(users.phoneCountryCode, phone.country_code), eq(users.phoneNumber, phone.number)),
-      )
-      .limit(1)
-
-    const userId = existingUser?.id ?? newUuidV7(now)
-
     // The whole write path is one transaction so a crash between the company and membership inserts
     // cannot leave an orphan company behind (companies.name has no unique constraint, so a re-run would
     // otherwise mint a second one). The idempotency check joins inside the transaction too.
     await db.transaction(async (tx) => {
-      if (!existingUser) {
-        await tx.insert(users).values({
-          id: userId,
-          name: adminName,
-          phoneCountryCode: phone.country_code,
-          phoneNumber: phone.number,
-        })
-      }
+      const userId = await ensureUserByPhone(tx, phone, adminName, now)
 
       // Re-running must not mint a second company: an existing membership in a company of this name
       // means the bootstrap already happened.

@@ -42,6 +42,21 @@ const decodeCursor = (raw: string | undefined): RosterCursor | null => {
   }
 }
 
+/** The one projection a membership means on screen — the roster page and the detail read it identically. */
+const membershipRows = (db: Db) =>
+  db
+    .select({
+      membership_id: memberships.id,
+      user_id: memberships.userId,
+      name: users.name,
+      country_code: users.phoneCountryCode,
+      number: users.phoneNumber,
+      roles: memberships.roles,
+      active: memberships.active,
+    })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+
 /**
  * Reads for screens 18 and 20.
  *
@@ -122,18 +137,7 @@ export function accessQueries(db: Db, now: () => Date) {
           cursor?.s === 'member'
             ? sql`(${memberships.active} < ${cursor.active} OR (${memberships.active} = ${cursor.active} AND ${users.name} > ${cursor.name}) OR (${memberships.active} = ${cursor.active} AND ${users.name} = ${cursor.name} AND ${memberships.id} > ${cursor.id}))`
             : undefined
-        const rows = await db
-          .select({
-            membership_id: memberships.id,
-            user_id: memberships.userId,
-            name: users.name,
-            country_code: users.phoneCountryCode,
-            number: users.phoneNumber,
-            roles: memberships.roles,
-            active: memberships.active,
-          })
-          .from(memberships)
-          .innerJoin(users, eq(users.id, memberships.userId))
+        const rows = await membershipRows(db)
           .where(
             and(
               eq(memberships.companyId, companyId),
@@ -180,18 +184,7 @@ export function accessQueries(db: Db, now: () => Date) {
 
     async member(companyId: string, membershipId: string): Promise<MemberDetail | null> {
       const at = now()
-      const [row] = await db
-        .select({
-          membership_id: memberships.id,
-          user_id: memberships.userId,
-          name: users.name,
-          country_code: users.phoneCountryCode,
-          number: users.phoneNumber,
-          roles: memberships.roles,
-          active: memberships.active,
-        })
-        .from(memberships)
-        .innerJoin(users, eq(users.id, memberships.userId))
+      const [row] = await membershipRows(db)
         .where(and(eq(memberships.id, membershipId), eq(memberships.companyId, companyId)))
         .limit(1)
       if (!row) return null

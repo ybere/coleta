@@ -1,3 +1,4 @@
+import type { CommandResult } from '@coleta/contracts'
 import { useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useState } from 'react'
 import { uuidv7 } from '../../lib/ids'
@@ -32,6 +33,18 @@ export function LocalityModal({ localityId, onClose, onSaved }: LocalityModalPro
   const hasCoordinates = detail?.lat !== undefined && detail?.lng !== undefined
   const linkedProducers = detail?.linked_producers ?? []
 
+  /** The shared tail of create and describe: an accepted/duplicate outcome closes the modal over fresh queries. */
+  async function settleCommand(result: CommandResult, queryKeys: readonly unknown[][]) {
+    setSaving(false)
+    if (result.status === 'accepted' || result.status === 'duplicate') {
+      for (const queryKey of queryKeys) await queryClient.invalidateQueries({ queryKey })
+      onSaved?.()
+      onClose()
+      return
+    }
+    setError(result.status === 'rejected' ? result.reason : 'Não foi possível salvar')
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     setError(null)
@@ -53,16 +66,7 @@ export function LocalityModal({ localityId, onClose, onSaved }: LocalityModalPro
         name,
         ...(trimmedAddress ? { address: trimmedAddress } : {}),
       })
-      setSaving(false)
-      if (result.status === 'accepted' || result.status === 'duplicate') {
-        await queryClient.invalidateQueries({ queryKey: ['localities'] })
-        await queryClient.invalidateQueries({ queryKey: ['locality', localityId] })
-        onSaved?.()
-        onClose()
-        return
-      }
-      setError(result.status === 'rejected' ? result.reason : 'Não foi possível salvar')
-      return
+      return settleCommand(result, [['localities'], ['locality', localityId]])
     }
 
     const result = await sdk.catalog.createLocality({
@@ -70,14 +74,7 @@ export function LocalityModal({ localityId, onClose, onSaved }: LocalityModalPro
       name,
       ...(trimmedAddress ? { address: trimmedAddress } : {}),
     })
-    setSaving(false)
-    if (result.status === 'accepted' || result.status === 'duplicate') {
-      await queryClient.invalidateQueries({ queryKey: ['localities'] })
-      onSaved?.()
-      onClose()
-      return
-    }
-    setError(result.status === 'rejected' ? result.reason : 'Não foi possível salvar')
+    return settleCommand(result, [['localities']])
   }
 
   return (
