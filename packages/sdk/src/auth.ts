@@ -15,10 +15,17 @@ import {
 import { z } from 'zod'
 import type { Http } from './http'
 
-const commandOutcome = z.union([
-  z.object({ status: z.literal('accepted') }),
-  z.object({ status: z.literal('rejected'), reason: z.string() }),
-])
+/** A domain rejection resolved by the API at HTTP 200 — distinct from the thrown SdkError of a 4xx/5xx. */
+const rejected = z.object({ status: z.literal('rejected'), reason: z.string() })
+
+const commandOutcome = z.union([z.object({ status: z.literal('accepted') }), rejected])
+type CommandOutcome = z.infer<typeof commandOutcome>
+
+const confirmOtpOutcome = z.union([confirmOtpResult, rejected])
+type ConfirmOtpOutcome = z.infer<typeof confirmOtpOutcome>
+
+const issueAccessTokenOutcome = z.union([accessTokenResult, rejected])
+type IssueAccessTokenOutcome = z.infer<typeof issueAccessTokenOutcome>
 
 /**
  * The auth client owns the token store's lifecycle: it is the only place tokens are written, so no caller
@@ -27,17 +34,14 @@ const commandOutcome = z.union([
  */
 export function createAuthClient(http: Http) {
   return {
-    requestOtp: (cmd: RequestOtp) =>
+    requestOtp: (cmd: RequestOtp): Promise<CommandOutcome> =>
       http.post('/v1/auth/request-otp', requestOtp.parse(cmd), commandOutcome),
 
-    async confirmOtp(cmd: ConfirmOtp) {
+    async confirmOtp(cmd: ConfirmOtp): Promise<ConfirmOtpOutcome> {
       const result = await http.post(
         '/v1/auth/confirm-otp',
         confirmOtp.parse(cmd),
-        z.union([
-          confirmOtpResult,
-          z.object({ status: z.literal('rejected'), reason: z.string() }),
-        ]),
+        confirmOtpOutcome,
       )
       // Present only for native. On the web the refresh token came back as an httpOnly cookie and is,
       // by design, invisible here.
@@ -47,14 +51,11 @@ export function createAuthClient(http: Http) {
       return result
     },
 
-    async issueAccessToken(cmd: IssueAccessToken) {
+    async issueAccessToken(cmd: IssueAccessToken): Promise<IssueAccessTokenOutcome> {
       const result = await http.post(
         '/v1/auth/issue-access-token',
         issueAccessToken.parse(cmd),
-        z.union([
-          accessTokenResult,
-          z.object({ status: z.literal('rejected'), reason: z.string() }),
-        ]),
+        issueAccessTokenOutcome,
       )
       if ('access_token' in result) {
         http.tokens.setAccessToken(result.access_token)
@@ -64,7 +65,7 @@ export function createAuthClient(http: Http) {
       return result
     },
 
-    async endSession(cmd: EndSession) {
+    async endSession(cmd: EndSession): Promise<CommandOutcome> {
       // finally, not then: the request may fail (network down, or another tab already revoked the
       // session and the server 401s). The user asked to leave — locally, they always do.
       try {

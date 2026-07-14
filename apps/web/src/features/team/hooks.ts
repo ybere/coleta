@@ -30,7 +30,7 @@ export function useMember(membershipId: string) {
  * Every team command invalidates the roster, because every one of them changes it — an invite adds a row,
  * a role change rewrites one, a deactivation moves one to the bottom of the ordering.
  */
-function useTeamCommand<TInput>(run: (input: TInput) => Promise<unknown>) {
+function useTeamCommand<TInput, TOutput>(run: (input: TInput) => Promise<TOutput>) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: run,

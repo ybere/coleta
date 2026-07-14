@@ -30,14 +30,8 @@ export function InviteForm() {
       name: name || undefined,
       roles: roles as [Role, ...Role[]],
     })
-    if (
-      result &&
-      typeof result === 'object' &&
-      'status' in result &&
-      result.status === 'rejected'
-    ) {
-      const { reason } = result as unknown as { reason: string }
-      return setError(REASONS[reason] ?? reason)
+    if (result.status === 'rejected') {
+      return setError(REASONS[result.reason] ?? result.reason)
     }
     navigate('/team')
   }

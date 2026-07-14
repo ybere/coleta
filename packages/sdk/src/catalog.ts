@@ -1,4 +1,5 @@
 import {
+  type CommandResult,
   type CreateLocality,
   type CreateProducer,
   commandResult,
@@ -35,19 +36,19 @@ export function createCatalogClient(http: Http) {
   return {
     // commands — validate input with the schema BEFORE sending; async so validation errors
     // become rejected Promises (not synchronous throws) for consistent error handling
-    createProducer: async (input: CreateProducer) =>
+    createProducer: async (input: CreateProducer): Promise<CommandResult> =>
       http.post('/v1/catalog/create-producer', createProducer.parse(input), commandResult),
-    describeProducer: async (input: DescribeProducer) =>
+    describeProducer: async (input: DescribeProducer): Promise<CommandResult> =>
       http.post('/v1/catalog/describe-producer', describeProducer.parse(input), commandResult),
-    moveProducer: async (input: MoveProducer) =>
+    moveProducer: async (input: MoveProducer): Promise<CommandResult> =>
       http.post('/v1/catalog/move-producer', moveProducer.parse(input), commandResult),
-    setProducerActive: async (input: SetProducerActive) =>
+    setProducerActive: async (input: SetProducerActive): Promise<CommandResult> =>
       http.post('/v1/catalog/set-producer-active', setProducerActive.parse(input), commandResult),
-    createLocality: async (input: CreateLocality) =>
+    createLocality: async (input: CreateLocality): Promise<CommandResult> =>
       http.post('/v1/catalog/create-locality', createLocality.parse(input), commandResult),
-    describeLocality: async (input: DescribeLocality) =>
+    describeLocality: async (input: DescribeLocality): Promise<CommandResult> =>
       http.post('/v1/catalog/describe-locality', describeLocality.parse(input), commandResult),
-    setLocalityActive: async (input: SetLocalityActive) =>
+    setLocalityActive: async (input: SetLocalityActive): Promise<CommandResult> =>
       http.post('/v1/catalog/set-locality-active', setLocalityActive.parse(input), commandResult),
     // queries — async + validate input with the client-input schema (native booleans) BEFORE sending,
     // so a bad uuid/limit is a rejected Promise locally; the http layer stringifies booleans for the URL.

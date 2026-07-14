@@ -1,4 +1,4 @@
-import type { Role } from '@coleta/contracts'
+import type { CommandResult, Role } from '@coleta/contracts'
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useMember, useResendInvite, useSetMembershipStatus, useSetRoles } from './hooks'
@@ -20,20 +20,14 @@ export function MemberDetail() {
 
   if (isPending || !member) return <p>Carregando…</p>
 
-  const run = async (action: Promise<unknown>) => {
+  const run = async (action: Promise<CommandResult>) => {
     setError(undefined)
     const result = await action
-    if (
-      result &&
-      typeof result === 'object' &&
-      'status' in result &&
-      result.status === 'rejected'
-    ) {
-      const { reason } = result as unknown as { reason: string }
+    if (result.status === 'rejected') {
       setError(
-        reason === ORPHAN
+        result.reason === ORPHAN
           ? 'A empresa ficaria sem administrador. Promova outra pessoa antes.'
-          : reason,
+          : result.reason,
       )
     }
   }
