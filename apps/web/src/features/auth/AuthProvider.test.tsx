@@ -1,3 +1,4 @@
+import type { CompanySummary } from '@coleta/contracts'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -14,7 +15,9 @@ const TWO_COMPANIES = [
   { company_id: OTHER, name: 'Rival', roles: ['driver'], active: true },
 ]
 
-const ONE_COMPANY = [{ company_id: COMPANY, name: 'Boa Vista', roles: ['admin'], active: true }]
+const ONE_COMPANY: CompanySummary[] = [
+  { company_id: COMPANY, name: 'Boa Vista', roles: ['admin'], active: true },
+]
 
 const PENDING_LOGOUT_KEY = 'coleta:pending-logout'
 
@@ -309,6 +312,76 @@ describe('AuthProvider', () => {
     expect(myCompanies).not.toHaveBeenCalled()
     // Still unreachable: the latch survives so the next boot retries the revocation again.
     expect(localStorage.getItem(PENDING_LOGOUT_KEY)).toBe('1')
+  })
+
+  it('a successful sign-in clears the pending-logout latch — the NEW session must survive the next boot', async () => {
+    // Lifecycle hole: offline signOut latches → network returns → the user re-authenticates in the SPA
+    // (no reload). The mint creates a NEW legitimate session+cookie; a surviving latch would make the
+    // NEXT boot's guard revoke that fresh session and bounce the user back to login. A successful mint
+    // is proof the user wants IN, so it clears the latch.
+    localStorage.setItem(PENDING_LOGOUT_KEY, '1')
+    const sdk = fakeSdk({
+      auth: {
+        issueAccessToken: vi.fn().mockResolvedValue({
+          access_token: 'fresh',
+          expires_in: 900,
+          company_id: COMPANY,
+          roles: ['admin'],
+        }),
+        // The boot guard's retry still fails: the latch survives INTO the re-authentication.
+        endSession: vi.fn().mockRejectedValue(new Error('offline')),
+      },
+    })
+
+    function SignInProbe() {
+      const { status, signIn } = useAuth()
+      return (
+        <div>
+          <span data-testid="status">{status}</span>
+          <button type="button" data-testid="signin" onClick={() => void signIn(ONE_COMPANY)}>
+            signin
+          </button>
+        </div>
+      )
+    }
+
+    const user = userEvent.setup()
+    renderProbe(sdk, <SignInProbe />)
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('signed-out'))
+    expect(localStorage.getItem(PENDING_LOGOUT_KEY)).toBe('1')
+
+    // Re-authenticate as LoginPage does after confirm-otp: signIn with the fresh company list.
+    await user.click(screen.getByTestId('signin'))
+
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('signed-in'))
+    expect(localStorage.getItem(PENDING_LOGOUT_KEY)).toBeNull()
+  })
+
+  it('chooseCompany also clears the pending-logout latch on a successful mint', async () => {
+    // Same hole through the picker path: a multi-company user who re-authenticates lands on
+    // choosing-company, and it is chooseCompany — not signIn — that performs the mint.
+    localStorage.setItem(PENDING_LOGOUT_KEY, '1')
+    const sdk = fakeSdk({
+      auth: {
+        issueAccessToken: vi.fn().mockResolvedValue({
+          access_token: 'fresh',
+          expires_in: 900,
+          company_id: COMPANY,
+          roles: ['admin'],
+        }),
+        endSession: vi.fn().mockRejectedValue(new Error('offline')),
+      },
+    })
+
+    const user = userEvent.setup()
+    renderProbe(sdk, <SignOutProbe companyId={COMPANY} />)
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('signed-out'))
+    expect(localStorage.getItem(PENDING_LOGOUT_KEY)).toBe('1')
+
+    await user.click(screen.getByTestId('choose'))
+
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('signed-in'))
+    expect(localStorage.getItem(PENDING_LOGOUT_KEY)).toBeNull()
   })
 
   it('signOut clears a stale authError so no alert lingers on the login screen', async () => {

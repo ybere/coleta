@@ -79,6 +79,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setStatus('choosing-company')
         return
       }
+      // A successful mint proves the user is IN again on a NEW session: any revocation owed by a prior
+      // offline signOut targeted the OLD session, and honouring it on the next boot would revoke this one.
+      localStorage.removeItem(PENDING_LOGOUT_STORAGE_KEY)
       localStorage.setItem(COMPANY_STORAGE_KEY, companyId)
       // Cached queries belong to the PREVIOUS company. Serving them under the new one would silently
       // show another tenant's data until the refetch lands.
@@ -122,6 +125,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setStatus('choosing-company')
         return
       }
+      // Same as chooseCompany: the fresh mint supersedes any pending revocation of the OLD session.
+      localStorage.removeItem(PENDING_LOGOUT_STORAGE_KEY)
       localStorage.setItem(COMPANY_STORAGE_KEY, target.company_id)
       setCompany(target)
       setStatus('signed-in')
