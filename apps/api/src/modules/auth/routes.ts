@@ -25,6 +25,13 @@ const problem = z.object({ status: z.literal('rejected'), reason: z.string() })
 const result = z.union([ok, dup, problem])
 
 /**
+ * Body returned when a detail query targets a resource absent from the tenant (HTTP 404) — the house
+ * shape shared with catalog and access. Distinct from `problem`: a genuine 404 is a missing resource,
+ * a `rejected` is a domain refusal that still returns HTTP 200.
+ */
+const notFound = z.object({ message: z.string() })
+
+/**
  * The web sends `X-Client-Type: web` and gets the refresh token as an httpOnly cookie; native sends
  * `native` and gets it in the body. Explicit, never sniffed from the User-Agent (ADR-0005). Returning it
  * in the body to a browser would hand JavaScript the very token httpOnly exists to hide.
@@ -96,11 +103,11 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRoutesOptions> = async (
 
   app.get(
     '/profile',
-    { preHandler: app.requireSession, schema: { response: { 200: profileResult, 404: problem } } },
+    { preHandler: app.requireSession, schema: { response: { 200: profileResult, 404: notFound } } },
     async (req, reply) => {
       // On a session there is no company, so no roles: the profile header shows identity, not authority.
       const profile = await service.profile(req.user_id, [])
-      if (!profile) return reply.code(404).send({ status: 'rejected', reason: 'user not found' })
+      if (!profile) return reply.code(404).send({ message: 'user not found' })
       return profile
     },
   )
