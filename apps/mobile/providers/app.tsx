@@ -60,8 +60,14 @@ export function AppProviders({ config, children }: { config: AppConfig; children
         baseUrl: config.api.baseUrl,
         tokens: store,
         clientType: 'native',
-        // A refused refresh = the 90-day session expired or was revoked. Back to the login.
-        onSessionDead: () => setStatus('signed-out'),
+        // A refused refresh = the 90-day session expired or was revoked. Wipe the persisted pair — the
+        // setters piggyback the SecureStore delete, fire-and-forget — so the next cold start goes straight
+        // to the login instead of a doomed restore→refresh round trip. Then back to the login.
+        onSessionDead: () => {
+          store.setSessionToken(undefined)
+          store.setCompanyId(undefined)
+          setStatus('signed-out')
+        },
       }),
     [config.api.baseUrl, store],
   )
