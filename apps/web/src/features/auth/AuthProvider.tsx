@@ -12,6 +12,14 @@ import { useSdk } from '../../providers/app'
 const COMPANY_STORAGE_KEY = 'coleta:company'
 
 /**
+ * A latch that survives a reload: set when a signOut cannot reach the server, so the server session and
+ * its httpOnly cookie are still alive. The next boot retries the revocation BEFORE any silent refresh —
+ * otherwise an F5 would silently sign a "logged-out" user back in ("saí mas não saí"), a real risk on a
+ * shared machine. Cleared only when the server confirms the session is gone.
+ */
+const PENDING_LOGOUT_STORAGE_KEY = 'coleta:pending-logout'
+
+/**
  * The access token lives in RAM and nowhere else, so a reload throws it away — and that is the design,
  * not a bug (ADR-0005). What survives is the httpOnly cookie, which JavaScript cannot see. So on boot we
  * simply ASK the API who we are: if the cookie is still good, `my-companies` answers; if not, it 401s and
@@ -122,13 +130,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const signOut = useCallback(async () => {
-    // finally, not then: the server call is best-effort (network down, session already revoked by
-    // another tab) — locally, the user who asked to leave ALWAYS leaves.
+    // finally, not then: the LOCAL sign-out is unconditional — the user who asked to leave ALWAYS leaves.
+    // But the SERVER session is another matter: if the revocation reaches the server the latch is cleared;
+    // if it THROWS (network down) the server session + cookie survive, so we latch a retry for next boot.
     try {
       await sdk.auth.endSession({ id: uuidv7(), scope: 'current' })
+      localStorage.removeItem(PENDING_LOGOUT_STORAGE_KEY)
+    } catch {
+      localStorage.setItem(PENDING_LOGOUT_STORAGE_KEY, '1')
     } finally {
       localStorage.removeItem(COMPANY_STORAGE_KEY)
       queryClient.clear()
+      // A stale sign-in failure must not haunt the login screen after a clean exit.
+      setAuthError(null)
       setCompanies([])
       setCompany(undefined)
       setStatus('signed-out')
@@ -137,6 +151,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false
+    // A prior signOut whose revocation never reached the server left this latch. It must be honoured
+    // BEFORE the silent refresh: retry the revocation (the httpOnly cookie rides along), then land on
+    // the login screen either way. Silent-refreshing here would sign a bounced-out user right back in.
+    if (localStorage.getItem(PENDING_LOGOUT_STORAGE_KEY) === '1') {
+      sdk.auth
+        .endSession({ id: uuidv7(), scope: 'current' })
+        .then(() => {
+          // The server confirmed the session is gone: the next boot may refresh normally.
+          localStorage.removeItem(PENDING_LOGOUT_STORAGE_KEY)
+        })
+        .catch(() => {
+          // Still unreachable: keep the latch so the next boot retries the revocation again.
+        })
+        .finally(() => {
+          if (!cancelled) setStatus('signed-out')
+        })
+      return () => {
+        cancelled = true
+      }
+    }
     sdk.auth
       .myCompanies()
       .then(({ companies: list }) => {
@@ -156,6 +190,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // died mid-use, and every screen must fall back to the login without knowing about auth.
     const onDead = () => {
       queryClient.clear()
+      // A stale sign-in failure must not linger on the login screen the dead session falls back to.
+      setAuthError(null)
       setCompanies([])
       setCompany(undefined)
       setStatus('signed-out')
