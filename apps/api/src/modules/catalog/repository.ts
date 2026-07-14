@@ -158,5 +158,3 @@ export function catalogRepository(exec: Transaction) {
     },
   }
 }
-
-export type CatalogRepository = ReturnType<typeof catalogRepository>

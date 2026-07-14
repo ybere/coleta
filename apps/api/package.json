@@ -32,6 +32,7 @@
     "@testcontainers/postgresql": "^12.0.4",
     "@types/node": "^26.1.1",
     "drizzle-kit": "^0.31.10",
+    "light-my-request": "^6.6.0",
     "tsx": "^4.19.0",
     "typescript": "^7.0.0",
     "vitest": "^3.0.0"

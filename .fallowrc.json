@@ -5,6 +5,7 @@
     "apps/mobile/jest/*.js"
   ],
   "ignorePatterns": ["prototype/**"],
+  "ignoreDependencies": ["react-native-reanimated"],
   "rules": {
     "private-type-leaks": "warn"
   }

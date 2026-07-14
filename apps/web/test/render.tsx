@@ -7,13 +7,13 @@ import { MemoryRouter } from 'react-router-dom'
 import { AuthProvider } from '../src/features/auth/AuthProvider'
 import { SdkProvider } from '../src/providers/app'
 
-type PartialSdk = {
+export type PartialSdk = {
   catalog?: Partial<Sdk['catalog']>
   access?: Partial<Sdk['access']>
   auth?: Partial<Sdk['auth']>
 }
 
-type RenderOptions = {
+export type RenderOptions = {
   initialEntries?: string[]
   /**
    * The SDK the tree will see. It arrives by context, so a test supplies a fake client instead of mocking

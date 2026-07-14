@@ -22,7 +22,7 @@ declare module 'fastify' {
   }
 }
 
-export interface AuthPluginOptions {
+interface AuthPluginOptions {
   db: Db
   tokens: Tokens
 }

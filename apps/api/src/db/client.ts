@@ -12,4 +12,3 @@ export function createDb(config: DatabaseConfig) {
   const sql = postgres(config)
   return { sql, db: drizzle(sql), close: () => sql.end() }
 }
-export type DbHandle = ReturnType<typeof createDb>

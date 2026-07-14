@@ -14,6 +14,7 @@ export function createSdk(config: SdkConfig) {
   }
 }
 export type Sdk = ReturnType<typeof createSdk>
+export type { CatalogClient } from './catalog'
 export type { SdkConfig } from './http'
 export { SdkError } from './http'
 export { createMemoryTokenStore, type TokenStore } from './tokens'

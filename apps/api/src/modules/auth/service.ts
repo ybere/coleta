@@ -8,16 +8,16 @@ import { ensureUserByPhone } from '../identity/repository'
 import { companies, invites, memberships, otpCodes, sessions, users } from '../identity/schema'
 import type { MessagingPort } from '../messaging/port'
 
-export type AuthResult =
+type AuthResult =
   | { status: 'accepted' }
   | { status: 'duplicate' }
   | { status: 'rejected'; reason: string }
 
-export type ConfirmResult =
+type ConfirmResult =
   | { status: 'accepted'; session_token: string; companies: CompanySummary[] }
   | { status: 'rejected'; reason: string }
 
-export type TokenResult =
+type TokenResult =
   | { status: 'accepted'; access_token: string; company_id: string; roles: Role[] }
   | { status: 'rejected'; reason: string }
 
@@ -28,7 +28,7 @@ const rejected = (reason: string) => ({ status: 'rejected' as const, reason })
  * the automatic route (first OTP login, here) and the explicit route (`access/accept-invite`, a later
  * slice) both call this, so they cannot drift. Idempotent — an already-accepted invite is not re-applied.
  */
-export async function convertPendingInvites(
+async function convertPendingInvites(
   tx: Transaction,
   userId: string,
   phone: Phone,

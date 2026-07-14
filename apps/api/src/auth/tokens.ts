@@ -13,7 +13,7 @@ import { jwtVerify, SignJWT } from 'jose'
 export const ACCESS_TOKEN_TTL_SECONDS = 900 // 15 minutes
 export const SESSION_TTL_DAYS = 90
 
-export interface AccessClaims {
+interface AccessClaims {
   session_id: string
   user_id: string
   company_id: string

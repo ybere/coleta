@@ -23,5 +23,3 @@ export const authModule: FastifyPluginAsyncZod<AuthModuleOptions> = async (app, 
   })
   await app.register(authRoutes, { service, cookieSecure: opts.cookieSecure })
 }
-
-export { convertPendingInvites } from './service'

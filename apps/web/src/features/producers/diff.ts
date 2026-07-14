@@ -5,7 +5,7 @@ import type {
   MoveProducer,
   SetProducerActive,
 } from '@coleta/contracts'
-import type { Sdk } from '@coleta/sdk'
+import type { CatalogClient } from '@coleta/sdk'
 import { uuidv7 } from '../../lib/ids'
 
 /** Flat form state for a producer. `id` is the producer id (existing one when editing, a fresh one when creating). */
@@ -77,8 +77,6 @@ export function planProducerCommands(
 
   return plan
 }
-
-type CatalogClient = Sdk['catalog']
 
 export type PlanOutcome = {
   ok: boolean

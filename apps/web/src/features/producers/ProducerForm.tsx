@@ -3,9 +3,9 @@ import { uuidv7 } from '../../lib/ids'
 import { useSdk } from '../../providers/app'
 import { type ProducerFormValues, planProducerCommands, runProducerPlan } from './diff'
 
-type LocalityOption = { id: string; name: string }
+export type LocalityOption = { id: string; name: string }
 
-type ProducerFormProps = {
+export type ProducerFormProps = {
   producer: ProducerFormValues | null
   localities: LocalityOption[]
   onSaved?: () => void

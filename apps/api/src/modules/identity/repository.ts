@@ -84,5 +84,3 @@ export function identityRepository(db: Db) {
     },
   }
 }
-
-export type IdentityRepository = ReturnType<typeof identityRepository>

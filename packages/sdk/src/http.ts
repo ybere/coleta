@@ -25,7 +25,7 @@ export class SdkError extends Error {
   }
 }
 
-type Write = <T>(path: string, body: unknown, responseSchema: z.ZodType<T>) => Promise<T>
+export type Write = <T>(path: string, body: unknown, responseSchema: z.ZodType<T>) => Promise<T>
 
 export interface Http {
   get<T>(

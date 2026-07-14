@@ -27,7 +27,7 @@ const PENDING_LOGOUT_STORAGE_KEY = 'coleta:pending-logout'
  */
 export type AuthStatus = 'loading' | 'signed-out' | 'choosing-company' | 'signed-in'
 
-interface AuthState {
+export interface AuthState {
   status: AuthStatus
   companies: CompanySummary[]
   company?: CompanySummary

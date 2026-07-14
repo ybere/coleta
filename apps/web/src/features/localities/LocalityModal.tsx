@@ -5,7 +5,7 @@ import { uuidv7 } from '../../lib/ids'
 import { useSdk } from '../../providers/app'
 import { useLocality } from './hooks'
 
-type LocalityModalProps = {
+export type LocalityModalProps = {
   localityId: string | null
   onClose: () => void
   onSaved?: () => void
