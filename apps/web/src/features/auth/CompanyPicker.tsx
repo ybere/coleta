@@ -5,7 +5,7 @@ import { useAuth } from './AuthProvider'
  * invited anywhere. It gets a sentence, not a blank screen or a crash.
  */
 export function CompanyPicker() {
-  const { companies, chooseCompany } = useAuth()
+  const { companies, chooseCompany, authError } = useAuth()
 
   if (companies.length === 0) {
     return (
@@ -22,6 +22,7 @@ export function CompanyPicker() {
   return (
     <main>
       <h1>Escolha a empresa</h1>
+      {authError && <p role="alert">{authError}</p>}
       <ul>
         {companies.map((company) => (
           <li key={company.company_id}>

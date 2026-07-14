@@ -19,7 +19,7 @@ const humanise = (reason: string) => MESSAGES[reason] ?? reason
 
 export function LoginPage() {
   const sdk = useSdk()
-  const { signIn } = useAuth()
+  const { signIn, authError } = useAuth()
   const [step, setStep] = useState<'phone' | 'code'>('phone')
   const [number, setNumber] = useState('')
   const [code, setCode] = useState('')
@@ -58,7 +58,8 @@ export function LoginPage() {
   return (
     <main>
       <h1>Entrar</h1>
-      {error && <p role="alert">{error}</p>}
+      {/* A local rejection (bad code, cooldown) takes precedence; otherwise explain a boot-time bounce. */}
+      {error ? <p role="alert">{error}</p> : authError && <p role="alert">{authError}</p>}
 
       {step === 'phone' ? (
         <form onSubmit={sendCode}>

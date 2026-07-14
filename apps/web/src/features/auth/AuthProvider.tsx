@@ -24,10 +24,17 @@ interface AuthState {
   companies: CompanySummary[]
   company?: CompanySummary
   roles: Role[]
+  authError: string | null
   signIn: (companies: CompanySummary[]) => Promise<void>
   chooseCompany: (companyId: string) => Promise<void>
   signOut: () => Promise<void>
 }
+
+/**
+ * A failed mint is silent otherwise: the picker just stays put or the user is bounced to login with no
+ * word of why. One short sentence, shown wherever the failure lands (picker or login), is the whole fix.
+ */
+const SIGN_IN_ERROR = 'Não foi possível entrar na empresa. Tente novamente.'
 
 const AuthContext = createContext<AuthState | null>(null)
 
@@ -43,19 +50,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading')
   const [companies, setCompanies] = useState<CompanySummary[]>([])
   const [company, setCompany] = useState<CompanySummary>()
+  const [authError, setAuthError] = useState<string | null>(null)
 
   const chooseCompany = useCallback(
     async (companyId: string) => {
+      // A fresh attempt owns the message: clear any prior failure before we know this one's outcome.
+      setAuthError(null)
       // issueAccessToken THROWS SdkError on 401/500/network (only the HTTP-200 domain rejection
       // resolves). Either way the pick did not complete: stay on the picker, leave company state as is.
       let result: Awaited<ReturnType<typeof sdk.auth.issueAccessToken>>
       try {
         result = await sdk.auth.issueAccessToken({ id: uuidv7(), company_id: companyId })
       } catch {
+        setAuthError(SIGN_IN_ERROR)
         setStatus('choosing-company')
         return
       }
       if (!('access_token' in result)) {
+        setAuthError(SIGN_IN_ERROR)
         setStatus('choosing-company')
         return
       }
@@ -75,6 +87,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    */
   const signIn = useCallback(
     async (list: CompanySummary[]) => {
+      // A fresh attempt owns the message: clear any prior failure before we know this one's outcome.
+      setAuthError(null)
       setCompanies(list)
       const remembered = localStorage.getItem(COMPANY_STORAGE_KEY)
       const target = list.length === 1 ? list[0] : list.find((c) => c.company_id === remembered)
@@ -91,6 +105,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           company_id: target.company_id,
         })
       } catch {
+        // The bounce to login is otherwise unexplained: carry a reason so the login screen can show it.
+        setAuthError(SIGN_IN_ERROR)
         setStatus('signed-out')
         return
       }
@@ -153,6 +169,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     companies,
     company,
     roles: company?.roles ?? [],
+    authError,
     signIn,
     chooseCompany,
     signOut,

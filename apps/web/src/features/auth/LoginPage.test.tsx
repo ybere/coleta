@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { SdkProvider } from '../../providers/app'
 import { AuthProvider } from './AuthProvider'
 import { LoginPage } from './LoginPage'
+import { RequireAuth } from './RequireAuth'
+
+const COMPANY = '01890a5d-ac96-774b-bcce-b302099a8001'
 
 const sdkWith = (requestOtp: unknown, confirmOtp: unknown) =>
   ({
@@ -69,5 +72,41 @@ describe('LoginPage', () => {
 
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.getByLabelText(/código/i)).toBeInTheDocument()
+  })
+
+  it('explains the bounce to login when the boot refresh throws', async () => {
+    // my-companies answers (cookie good), but the mint THROWS: signIn lands on signed-out. RequireAuth
+    // routes to the login, which must explain WHY the user was bounced instead of showing a bare form.
+    const sdk = {
+      tokens: { getCompanyId: () => undefined, setCompanyId: vi.fn() },
+      auth: {
+        requestOtp: vi.fn(),
+        confirmOtp: vi.fn(),
+        issueAccessToken: vi
+          .fn()
+          .mockRejectedValue(Object.assign(new Error('boom'), { status: 500 })),
+        myCompanies: vi.fn().mockResolvedValue({
+          companies: [{ company_id: COMPANY, name: 'Boa Vista', roles: ['admin'], active: true }],
+        }),
+      },
+      access: {},
+    } as never
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SdkProvider sdk={sdk}>
+          <AuthProvider>
+            <RequireAuth>
+              <div>signed in</div>
+            </RequireAuth>
+          </AuthProvider>
+        </SdkProvider>
+      </QueryClientProvider>,
+    )
+
+    // Bounced to the login form...
+    expect(await screen.findByLabelText(/telefone/i)).toBeInTheDocument()
+    // ...with an explanation, not silence.
+    expect(await screen.findByRole('alert')).toHaveTextContent(/não foi possível entrar/i)
   })
 })
