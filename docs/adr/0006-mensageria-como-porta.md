@@ -42,6 +42,14 @@ provedor real (WhatsApp prioritário, com fallback automático para SMS) vem num
   equipe de infra lê). A API sobe em produção; o login passa a funcionar no dia em que a fatia do
   provedor substituir o null por uma porta — e nenhum caller muda.
 
+- **Em desenvolvimento, `confirm-otp` também aceita o código-mestre fixo `000000`** (`DEV_OTP_CODE`),
+  então logar localmente não exige ler o log — o código real impresso vira apoio de debug. O
+  código-mestre vive num **módulo próprio** (`devAuthModule`, mesma interface do `authModule` de
+  produção) e segue **o mesmo enforcement por construção do stub**: o único lugar que monta o módulo
+  dev é o `start()`, condicionado a `!isProduction`; o default de `buildApp` é o módulo de produção,
+  onde só um código realmente entregue confirma. Todo o resto do fluxo permanece — `request-otp`
+  antes, rate limits, expiração, cap de tentativas e consumo da linha.
+
 - **`requester_key` é a identidade ESTÁVEL de uma entrega lógica** (`otp:<otpId>`,
   `invite:<inviteId>` — sempre o id do agregado, nunca o id de um comando). Reenviar **reusa a mesma
   chave**: é a mesma entrega lógica, re-disparada — a futura tabela de entregas deduplica a criação

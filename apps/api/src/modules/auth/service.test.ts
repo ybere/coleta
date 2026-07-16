@@ -6,6 +6,7 @@ import { createDb } from '../../db/client'
 import { runMigrations } from '../../db/migrate'
 import { companies, invites, memberships, otpCodes, sessions, users } from '../identity/schema'
 import { createDevMessaging } from '../messaging/dev-stub'
+import { DEV_OTP_CODE } from './dev'
 import { createAuthService } from './service'
 
 const SECRET = 'a-secret-long-enough-for-hs256-signing-0123456789'
@@ -20,12 +21,23 @@ let db: ReturnType<typeof createDb>['db']
 let close: () => Promise<void>
 let logged: string[]
 
-/** Builds the service with the clock frozen wherever the test needs it. */
+/** Builds the service with the clock frozen wherever the test needs it. Production semantics: no dev code. */
 const serviceAt = (now: Date) =>
   createAuthService({
     db,
     tokens,
     messaging: createDevMessaging((m) => logged.push(m)),
+    devOtpCode: null,
+    now: () => now,
+  })
+
+/** The dev wiring `start()` uses outside production: the master code confirms alongside the real one. */
+const devServiceAt = (now: Date) =>
+  createAuthService({
+    db,
+    tokens,
+    messaging: createDevMessaging((m) => logged.push(m)),
+    devOtpCode: DEV_OTP_CODE,
     now: () => now,
   })
 
@@ -96,7 +108,7 @@ describe('requestOtp', () => {
   it('rejects with messaging_unavailable when no port is wired — and generates NO code', async () => {
     // Production runs with messaging: null until the provider slice lands. No code may be created,
     // and none may be logged (ADR-0006: the OTP-in-the-log stub must not exist in production).
-    const svc = createAuthService({ db, tokens, messaging: null, now: () => NOW })
+    const svc = createAuthService({ db, tokens, messaging: null, devOtpCode: null, now: () => NOW })
     const result = await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
     expect(result).toMatchObject({ status: 'rejected', reason: 'messaging_unavailable' })
     expect(await db.select().from(otpCodes)).toHaveLength(0)
@@ -237,7 +249,7 @@ describe('confirmOtp', () => {
   it('rejects a wrong code and counts the attempt', async () => {
     const svc = serviceAt(NOW)
     await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
-    const result = await svc.confirmOtp(id('9002'), PHONE, '000000', {})
+    const result = await svc.confirmOtp(id('9002'), PHONE, '999999', {})
     expect(result).toMatchObject({ status: 'rejected' })
   })
 
@@ -245,7 +257,7 @@ describe('confirmOtp', () => {
     const svc = serviceAt(NOW)
     await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
     const code = lastCode()
-    for (let i = 0; i < 5; i++) await svc.confirmOtp(id(`902${i}`), PHONE, '000000', {})
+    for (let i = 0; i < 5; i++) await svc.confirmOtp(id(`902${i}`), PHONE, '999999', {})
 
     const result = await svc.confirmOtp(id('9029'), PHONE, code, {})
     expect(result).toMatchObject({ status: 'rejected', reason: 'too-many-attempts' })
@@ -266,6 +278,51 @@ describe('confirmOtp', () => {
     await svc.confirmOtp(id('9002'), PHONE, code, {})
     const replay = await svc.confirmOtp(id('9003'), PHONE, code, {})
     expect(replay).toMatchObject({ status: 'rejected', reason: 'consumed' })
+  })
+})
+
+describe('confirmOtp with the dev master code', () => {
+  it('accepts the master code after a real request-otp, consuming the row like any success', async () => {
+    const svc = devServiceAt(NOW)
+    await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
+
+    const result = await svc.confirmOtp(id('9002'), PHONE, DEV_OTP_CODE, {})
+    expect(result.status).toBe('accepted')
+    if (result.status !== 'accepted') return
+    expect(result.session_token).toBeTruthy()
+
+    const replay = await svc.confirmOtp(id('9003'), PHONE, DEV_OTP_CODE, {})
+    expect(replay).toMatchObject({ status: 'rejected', reason: 'consumed' })
+  })
+
+  it('still accepts the real delivered code — the master code is an addition, not a replacement', async () => {
+    const svc = devServiceAt(NOW)
+    await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
+    const result = await svc.confirmOtp(id('9002'), PHONE, lastCode(), {})
+    expect(result.status).toBe('accepted')
+  })
+
+  it('rejects the master code when no code was requested — request-otp is still the front door', async () => {
+    const result = await devServiceAt(NOW).confirmOtp(id('9002'), PHONE, DEV_OTP_CODE, {})
+    expect(result).toMatchObject({ status: 'rejected', reason: 'invalid code' })
+  })
+
+  it('rejects the master code on an expired row — the gates run before the comparison', async () => {
+    await devServiceAt(NOW).requestOtp(id('9001'), PHONE, '10.0.0.1')
+    const tooLate = new Date(NOW.getTime() + 11 * 60_000)
+    const result = await devServiceAt(tooLate).confirmOtp(id('9002'), PHONE, DEV_OTP_CODE, {})
+    expect(result).toMatchObject({ status: 'rejected', reason: 'expired' })
+  })
+
+  it('rejects the master code when devOtpCode is null — the production wiring — and counts the attempt', async () => {
+    const svc = serviceAt(NOW)
+    await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
+
+    const result = await svc.confirmOtp(id('9002'), PHONE, DEV_OTP_CODE, {})
+    expect(result).toMatchObject({ status: 'rejected', reason: 'invalid code' })
+
+    const [row] = await db.select().from(otpCodes)
+    expect(row!.attempts).toBe(1)
   })
 })
 

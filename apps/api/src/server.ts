@@ -3,6 +3,7 @@ import cookie from '@fastify/cookie'
 import cors from '@fastify/cors'
 import Fastify from 'fastify'
 import {
+  type FastifyPluginAsyncZod,
   serializerCompiler,
   validatorCompiler,
   type ZodTypeProvider,
@@ -11,7 +12,8 @@ import { createTokens } from './auth/tokens'
 import { loadConfig } from './config'
 import { createDb } from './db/client'
 import { accessModule } from './modules/access'
-import { authModule } from './modules/auth'
+import { type AuthModuleOptions, authModule } from './modules/auth'
+import { devAuthModule } from './modules/auth/dev'
 import { catalogPlugin } from './modules/catalog'
 import type { Db } from './modules/catalog/repository'
 import { createDevMessaging } from './modules/messaging/dev-stub'
@@ -34,6 +36,12 @@ export function buildApp(opts: {
    * there (ADR-0006).
    */
   messaging?: MessagingPort | null
+  /**
+   * The auth module to mount at /v1/auth. Omitted means the production module — the safe default.
+   * `start()` mounts devAuthModule (which also accepts the dev master code) ONLY outside production,
+   * mirroring the messaging stub.
+   */
+  auth?: FastifyPluginAsyncZod<AuthModuleOptions>
   /** Hops to trust for X-Forwarded-For. False unless the deployment is behind a known proxy. */
   trustProxy?: boolean
 }) {
@@ -75,7 +83,7 @@ export function buildApp(opts: {
     const messaging = opts.messaging ?? null
 
     app.register(authPlugin, { db: opts.db, tokens })
-    app.register(authModule, {
+    app.register(opts.auth ?? authModule, {
       prefix: '/v1/auth',
       db: opts.db,
       tokens,
@@ -102,6 +110,9 @@ export async function start() {
     // anyone, so it is wired ONLY outside production. In production messaging stays null until the
     // provider slice lands: the API boots, and login answers messaging_unavailable (ADR-0006).
     messaging: config.server.isProduction ? null : createDevMessaging((msg) => console.log(msg)),
+    // Same reasoning as the stub: a module that also signs in with the dev master code must not
+    // exist in production, so the ONLY place that ever mounts it is this line, gated on isProduction.
+    auth: config.server.isProduction ? authModule : devAuthModule,
   })
   await app.listen({ port: config.server.port, host: '0.0.0.0' })
   // eslint-disable-next-line no-console

@@ -80,11 +80,17 @@ export interface AuthServiceDeps {
    * With a null port, request-otp rejects up front and no code is ever generated or logged.
    */
   messaging: MessagingPort | null
+  /**
+   * A code that confirm-otp accepts in addition to the real one. Only the dev auth module (dev.ts)
+   * passes a non-null value; the production module always passes null. Independent of `messaging`:
+   * the day a real provider lands, messaging becomes non-null in production and this must not come along.
+   */
+  devOtpCode: string | null
   /** The clock, injected — see the Global Constraints. */
   now: () => Date
 }
 
-export function createAuthService({ db, tokens, messaging, now }: AuthServiceDeps) {
+export function createAuthService({ db, tokens, messaging, devOtpCode, now }: AuthServiceDeps) {
   /** The companies a user may act in, with the roles they hold there. Inactive memberships grant nothing. */
   async function companiesOf(tx: Transaction, userId: string): Promise<CompanySummary[]> {
     const rows = await tx
@@ -266,7 +272,10 @@ export function createAuthService({ db, tokens, messaging, now }: AuthServiceDep
         })
         if (!verdict.allowed) return rejected(verdict.reason)
 
-        if (candidate.codeHash !== tokens.hashToken(code)) {
+        const matches =
+          candidate.codeHash === tokens.hashToken(code) ||
+          (devOtpCode !== null && code === devOtpCode)
+        if (!matches) {
           await tx
             .update(otpCodes)
             .set({ attempts: sql`${otpCodes.attempts} + 1` })

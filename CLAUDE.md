@@ -57,8 +57,9 @@ Adding a file there is a deliberate architectural decision. Note the config file
 silently falls back to its defaults if you put `//` comments in them.
 
 - **Importing the config *types* is fine; calling the loader is not.**
-- **API — pass values down as parameters:** `createDb(config.database)`, `buildApp({ devAuth, isProduction })`,
-  `app.register(devAuth, config.devAuth)`. Modules, plugins, services and repositories take what they need.
+- **API — pass values down as parameters:** `createDb(config.database)`,
+  `buildApp({ db, authSecret, cookieSecure, corsOrigins, messaging, auth })`. Modules, plugins,
+  services and repositories take what they need.
 - **Clients — inject by context:** the entry point parses the config and hands it to `<AppProviders config>`,
   which builds the SDK client from it. Components and hooks reach the API through `useSdk()`. Neither client
   has an SDK module singleton.
@@ -82,7 +83,10 @@ new access token, while an already-issued one dies within 15 minutes. Two Fastif
 split: `requireSession` for cross-company endpoints (all mounted under `/v1/auth`, where the web
 session cookie's `Path` reaches), `requireCompany` for company-scoped ones. In production, messaging is
 deliberately absent until the provider slice lands: the API boots, and `request-otp` answers
-`rejected('messaging_unavailable')` — the dev stub that logs OTP codes never runs there. See
+`rejected('messaging_unavailable')` — the dev stub that logs OTP codes never runs there. Outside
+production, `start()` mounts `devAuthModule` (`src/modules/auth/dev.ts`) — same interface as
+`authModule`, but `confirm-otp` also accepts the fixed dev master code `000000`. `buildApp` defaults
+to the production module, so the master code never exists in production, by construction. See
 [ADR-0004](docs/adr/0004-sessao-opaca-e-access-token-jwt.md),
 [ADR-0005](docs/adr/0005-transporte-do-refresh-token-por-superficie.md) and
 [ADR-0006](docs/adr/0006-mensageria-como-porta.md).

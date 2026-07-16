@@ -25,7 +25,7 @@ feeds the web (Vite) and mobile (Expo) apps, which each expose only their `VITE_
 | Var                 | Purpose                                                                              |
 | ------------------- | ------------------------------------------------------------------------------------ |
 | `PORT`              | API port (default 3000)                                                              |
-| `NODE_ENV`          | `production` disables the dev OTP-in-the-log messaging stub (ADR-0006)               |
+| `NODE_ENV`          | `production` disables the dev OTP-in-the-log messaging stub and the `000000` dev master code (ADR-0006) |
 | `POSTGRES_*`        | `HOST` `PORT` `USER` `PASSWORD` `DB` — the connection options                         |
 | `AUTH_TOKEN_SECRET` | HKDF root for the JWT signing key and stored-hash pepper — at least 32 characters    |
 | `CORS_ORIGINS`      | Comma-separated browser allowlist (bare origins). Required in production             |
@@ -49,19 +49,21 @@ authenticated by the signed access-token JWT). The tenant and roles always come 
 never from the request payload. See ADR-0004 (why the session is opaque and the access token is a JWT) and
 ADR-0005 (the cookie/Bearer split).
 
-To call a guarded route locally, walk the real login flow (in non-production the messaging stub prints the
-OTP to the API log, so no SMS provider is needed):
+To call a guarded route locally, walk the real login flow (no SMS provider is needed):
 
 1. Seed a `user` + a `membership` for a company (the schemas in `src/modules/identity`).
-2. `POST /v1/auth/request-otp` with the phone — the code is printed to the dev log.
-3. `POST /v1/auth/confirm-otp` with that code — returns a session (cookie on web, `session_token` on native).
+2. `POST /v1/auth/request-otp` with the phone.
+3. `POST /v1/auth/confirm-otp` with the fixed dev master code `000000` — returns a session (cookie on
+   web, `session_token` on native). The messaging stub still prints the real code to the API log as a
+   debug aid, and that code works too.
 4. `POST /v1/auth/issue-access-token` with `{ company_id }` on that session — returns the access token.
 5. Send it as `Authorization: Bearer <access_token>` on `/v1/catalog/*`.
 
 Catalog commands (POST) require the `admin` role; queries (GET) are open to any member of the company,
 because the driver reads the catalog. There is no production mode until the real messaging provider lands:
-`start()` wires the OTP-in-the-log stub only outside production, and in production login answers
-`messaging_unavailable` (ADR-0006).
+`start()` wires the OTP-in-the-log stub and mounts `devAuthModule` (the `000000` master code) only
+outside production — in production login answers `messaging_unavailable` and only a really delivered
+code could ever confirm (ADR-0006).
 
 ## Database & migrations
 
