@@ -11,6 +11,7 @@ export type PartialSdk = {
   catalog?: Partial<Sdk['catalog']>
   access?: Partial<Sdk['access']>
   auth?: Partial<Sdk['auth']>
+  routes?: Partial<Sdk['routes']>
 }
 
 export type RenderOptions = {
@@ -55,6 +56,7 @@ function mergeSdk(override: PartialSdk): Sdk {
     auth: { ...defaultAuth(), ...override.auth },
     access: { ...override.access },
     catalog: { ...override.catalog },
+    routes: { ...override.routes },
   } as Sdk
 }
 
