@@ -18,7 +18,7 @@ export function RouteFormPage() {
     navigate('/routes')
   }
 
-  if (id && isLoading) {
+  if (isLoading) {
     return <p className="text-muted">Carregando...</p>
   }
 
