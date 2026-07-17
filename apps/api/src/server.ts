@@ -18,6 +18,7 @@ import { catalogPlugin } from './modules/catalog'
 import type { Db } from './modules/catalog/repository'
 import { createDevMessaging } from './modules/messaging/dev-stub'
 import type { MessagingPort } from './modules/messaging/port'
+import { routesPlugin } from './modules/routes'
 import { authPlugin } from './plugins/auth'
 
 /**
@@ -92,6 +93,7 @@ export function buildApp(opts: {
     })
     app.register(accessModule, { prefix: '/v1/access', db: opts.db, tokens, messaging })
     app.register(catalogPlugin, { prefix: '/v1/catalog', db: opts.db })
+    app.register(routesPlugin, { prefix: '/v1/routes', db: opts.db })
   }
   return app
 }

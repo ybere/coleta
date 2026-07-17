@@ -1,0 +1,202 @@
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
+import type { FastifyInstance } from 'fastify'
+import type { Response as InjectResponse } from 'light-my-request'
+import type postgres from 'postgres'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createTokens } from '../src/auth/tokens'
+import { createDb } from '../src/db/client'
+import { runMigrations } from '../src/db/migrate'
+import { createCatalogService } from '../src/modules/catalog/service'
+import { companies, memberships, users } from '../src/modules/identity/schema'
+import { buildApp } from '../src/server'
+import { databaseConfigOf } from './support/database-config'
+
+const SECRET = 'a-secret-long-enough-for-hs256-signing-0123456789'
+
+// The tenant this suite acts as — it arrives in the access token (requireCompany), never in the body.
+const TENANT = '01890000-0000-7000-8000-000000000099'
+
+// Catalog + identity ids (valid UUIDv7: version nibble 7, variant 8-b).
+const DRIVER_USER = '018f3e2a-cccc-7b4e-89ab-1c2d3e4f5a10'
+const L1 = '018f3e2a-cccc-7b4e-89ab-1c2d3e4f5a11'
+const L2 = '018f3e2a-cccc-7b4e-89ab-1c2d3e4f5a12'
+const P1 = '018f3e2a-cccc-7b4e-89ab-1c2d3e4f5a13'
+const P2 = '018f3e2a-cccc-7b4e-89ab-1c2d3e4f5a14'
+const R1 = '018f3e2a-cccc-7b4e-89ab-1c2d3e4f5a15'
+const UNKNOWN = '018f3e2a-cccc-7b4e-89ab-1c2d3e4f5aff'
+
+// Distinct event ids for the versioning/quality commands (each carries its own id).
+const ev = (n: string) => `018f3e2a-dddd-7b4e-89ab-1c2d3e4f00${n}`
+
+describe('routes routes (full stack)', () => {
+  let container: StartedPostgreSqlContainer
+  let sql: ReturnType<typeof postgres>
+  let app: FastifyInstance
+  let auth: { authorization: string }
+  let driverAuth: { authorization: string }
+
+  beforeAll(async () => {
+    container = await new PostgreSqlContainer('postgres:16-alpine').start()
+    const database = databaseConfigOf(container)
+    await runMigrations(database)
+    const handle = createDb(database)
+    sql = handle.sql
+
+    // Seed the tenant, one driver user and an active driver membership — the route's driver_id must
+    // reference an active driver in the tenant (direct inserts, like the service suite).
+    await handle.db.insert(companies).values({ id: TENANT, name: 'Test Dairy' })
+    await handle.db.insert(users).values({
+      id: DRIVER_USER,
+      name: 'Driver One',
+      phoneCountryCode: '55',
+      phoneNumber: '11900000001',
+    })
+    await handle.db.insert(memberships).values({
+      id: '018f3e2a-cccc-7b4e-89ab-1c2d3e4f5a20',
+      userId: DRIVER_USER,
+      companyId: TENANT,
+      roles: ['driver'],
+      active: true,
+    })
+
+    // Two active localities, each with one active producer — so the roster has members to resolve.
+    const catalog = createCatalogService(handle.db)
+    await catalog.createLocality(TENANT, { id: L1, name: 'Loc One' })
+    await catalog.createLocality(TENANT, { id: L2, name: 'Loc Two' })
+    await catalog.createProducer(TENANT, {
+      id: P1,
+      name: 'Sitio Um',
+      locality_id: L1,
+      active: true,
+    })
+    await catalog.createProducer(TENANT, {
+      id: P2,
+      name: 'Sitio Dois',
+      locality_id: L2,
+      active: true,
+    })
+
+    app = buildApp({
+      db: handle.db,
+      authSecret: SECRET,
+      cookieSecure: false,
+      corsOrigins: ['http://localhost:5173'],
+    })
+    await app.ready()
+
+    // An admin access token scoped to TENANT. requireCompany reads the tenant from the signature only
+    // (no db lookup), so session_id/user_id can be any valid uuids.
+    const adminToken = await createTokens(SECRET).signAccessToken(
+      {
+        session_id: '01890000-0000-7000-8000-0000000000a1',
+        user_id: '01890000-0000-7000-8000-0000000000a2',
+        company_id: TENANT,
+        roles: ['admin'],
+      },
+      new Date(),
+    )
+    auth = { authorization: `Bearer ${adminToken}` }
+
+    // A driver-only token for the guard case: requireRole('admin') must refuse it with a 403.
+    const driverToken = await createTokens(SECRET).signAccessToken(
+      {
+        session_id: '01890000-0000-7000-8000-0000000000b1',
+        user_id: DRIVER_USER,
+        company_id: TENANT,
+        roles: ['driver'],
+      },
+      new Date(),
+    )
+    driverAuth = { authorization: `Bearer ${driverToken}` }
+  }, 180_000)
+
+  afterAll(async () => {
+    await app?.close()
+    await sql?.end()
+    await container?.stop()
+  })
+
+  const post = (
+    path: string,
+    payload: Record<string, unknown>,
+    headers = auth,
+  ): Promise<InjectResponse> =>
+    app.inject({ method: 'POST', url: `/v1/routes/${path}`, payload, headers })
+  const get = (path: string): Promise<InjectResponse> =>
+    app.inject({ method: 'GET', url: `/v1/routes/${path}`, headers: auth })
+
+  it('create → editor → compose → changelog round-trip over HTTP', async () => {
+    const created = await post('create', {
+      id: R1,
+      name: 'Rota Sul',
+      weekday: 'tuesday',
+      driver_id: DRIVER_USER,
+      locality_ids: [L1],
+      quality: { tests: [{ type: 'temperature', enabled: true, evidence: 'photo' }] },
+    })
+    expect(created.statusCode).toBe(200)
+    expect(created.json()).toEqual({ status: 'accepted', id: R1 })
+
+    const editor = await get(`editor?route_id=${R1}`)
+    expect(editor.statusCode).toBe(200)
+    const editorBody = editor.json()
+    expect(editorBody.route.route_id).toBe(R1)
+    expect(editorBody.route.name).toBe('Rota Sul')
+    expect(editorBody.route.locality_ids).toEqual([L1])
+
+    const composed = await post('compose-localities', {
+      id: ev('01'),
+      route_id: R1,
+      locality_ids: [L1, L2],
+    })
+    expect(composed.statusCode).toBe(200)
+    expect(composed.json()).toEqual({ status: 'accepted', id: ev('01') })
+
+    const changelog = await get(`changelog?route_id=${R1}`)
+    expect(changelog.statusCode).toBe(200)
+    const added = changelog.json().items.find((i: { type: string }) => i.type === 'add')
+    expect(added).toMatchObject({ type: 'add', locality_name: 'Loc Two' })
+  })
+
+  it('roster answers the active producers', async () => {
+    const res = await get(`roster?route_id=${R1}&date=2026-07-16`)
+    expect(res.statusCode).toBe(200)
+    const ids = res.json().producers.map((p: { producer_id: string }) => p.producer_id)
+    expect(ids).toContain(P1)
+    expect(ids).toContain(P2)
+  })
+
+  it('a driver token is refused (admin-only)', async () => {
+    const res = await post(
+      'create',
+      {
+        id: ev('02'),
+        name: 'Rota Norte',
+        weekday: 'monday',
+        driver_id: DRIVER_USER,
+        locality_ids: [L1],
+        quality: { tests: [] },
+      },
+      driverAuth,
+    )
+    expect(res.statusCode).toBe(403)
+  })
+
+  it('a malformed body is a 400 validation error', async () => {
+    const res = await post('create', {
+      id: ev('03'),
+      weekday: 'monday',
+      driver_id: DRIVER_USER,
+      locality_ids: [L1],
+      quality: { tests: [] },
+    })
+    expect(res.statusCode).toBe(400)
+  })
+
+  it('unknown route ids are 404 on model/roster/changelog/editor(route_id)', async () => {
+    expect((await get(`model?route_id=${UNKNOWN}`)).statusCode).toBe(404)
+    expect((await get(`roster?route_id=${UNKNOWN}&date=2026-07-16`)).statusCode).toBe(404)
+    expect((await get(`changelog?route_id=${UNKNOWN}`)).statusCode).toBe(404)
+    expect((await get(`editor?route_id=${UNKNOWN}`)).statusCode).toBe(404)
+  })
+})
