@@ -5,7 +5,8 @@ import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { databaseConfigOf } from '../../../test/support/database-config'
 import { runMigrations } from '../../db/migrate'
-import { companies } from '../identity/schema'
+import { companies, users } from '../identity/schema'
+import { routes, routeVersions } from '../routes/schema'
 import { uuidv7 } from './repository'
 import { localities, localityVersions, producers } from './schema'
 import { createCatalogService } from './service'
@@ -13,6 +14,9 @@ import { createCatalogService } from './service'
 // Two isolated tenants. Generated once so every test shares the same owners.
 const TENANT_A = uuidv7()
 const TENANT_B = uuidv7()
+
+// A user seeded in beforeAll to satisfy `routes.driver_id` in the route-reference guard test.
+const DRIVER_USER = uuidv7()
 
 describe('catalog service (#26 versioning, transactional)', () => {
   let container: StartedPostgreSqlContainer
@@ -30,6 +34,13 @@ describe('catalog service (#26 versioning, transactional)', () => {
     // Seed the two tenants that own catalog rows so company_id satisfies its FK.
     await db.insert(companies).values({ id: TENANT_A, name: 'Test Dairy' })
     await db.insert(companies).values({ id: TENANT_B, name: 'Other Dairy' })
+    // A driver for the route-reference guard test (routes.driver_id has a users FK).
+    await db.insert(users).values({
+      id: DRIVER_USER,
+      name: 'Driver One',
+      phoneCountryCode: '55',
+      phoneNumber: '11900000001',
+    })
   }, 180_000)
 
   afterAll(async () => {
@@ -283,6 +294,53 @@ describe('catalog service (#26 versioning, transactional)', () => {
     })
     expect(result.status).toBe('accepted')
     expect((await localityById(TENANT_A, localityId))?.active).toBe(false)
+  })
+
+  it('setLocalityActive(false) is rejected while a route references the locality', async () => {
+    const localityId = uuidv7()
+    await service.createLocality(TENANT_A, { id: localityId, name: 'Referenced' })
+    // Reference it from a route's CURRENT version (direct inserts — the routes service is another module).
+    const routeId = uuidv7()
+    const versionId = uuidv7()
+    await db.insert(routes).values({
+      id: routeId,
+      companyId: TENANT_A,
+      name: 'Rota X',
+      weekday: 'monday',
+      driverId: DRIVER_USER, // a `users` row seeded in this suite's beforeAll (add the insert there)
+    })
+    await db.insert(routeVersions).values({
+      id: versionId,
+      routeId,
+      versionNo: 1,
+      localityIds: [localityId],
+      reason: 'init',
+    })
+    await db.update(routes).set({ currentVersionId: versionId }).where(eq(routes.id, routeId))
+
+    const result = await service.setLocalityActive(TENANT_A, {
+      id: uuidv7(),
+      locality_id: localityId,
+      active: false,
+    })
+    expect(result).toMatchObject({ status: 'rejected', reason: 'locality is referenced by routes' })
+
+    // A locality only in an OLD version is archivable: repoint the route to an empty version.
+    const emptyVersion = uuidv7()
+    await db.insert(routeVersions).values({
+      id: emptyVersion,
+      routeId,
+      versionNo: 2,
+      localityIds: [],
+      reason: 'compose',
+    })
+    await db.update(routes).set({ currentVersionId: emptyVersion }).where(eq(routes.id, routeId))
+    const after = await service.setLocalityActive(TENANT_A, {
+      id: uuidv7(),
+      locality_id: localityId,
+      active: false,
+    })
+    expect(after).toMatchObject({ status: 'accepted' })
   })
 
   it('idempotency: duplicate createLocality / createProducer → duplicate, no extra rows', async () => {
