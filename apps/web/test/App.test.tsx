@@ -43,6 +43,7 @@ describe('App shell', () => {
     render(<App config={config} />)
     expect(await screen.findByRole('link', { name: 'Produtores' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Localidades' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Rotas' })).toBeInTheDocument()
   })
 
   it('provides a QueryClient so useQueryClient does not throw', async () => {

@@ -2,6 +2,9 @@ import { Navigate, type RouteObject } from 'react-router-dom'
 import { LocalitiesList } from './features/localities/LocalitiesList'
 import { ProducerFormPage } from './features/producers/ProducerFormPage'
 import { ProducersList } from './features/producers/ProducersList'
+import { RouteDetail } from './features/routes/RouteDetail'
+import { RouteFormPage } from './features/routes/RouteFormPage'
+import { RoutesList } from './features/routes/RoutesList'
 import { InviteForm } from './features/team/InviteForm'
 import { MemberDetail } from './features/team/MemberDetail'
 import { TeamList } from './features/team/TeamList'
@@ -12,6 +15,10 @@ export const appRoutes: RouteObject[] = [
   { path: '/producers/new', element: <ProducerFormPage /> },
   { path: '/producers/:id', element: <ProducerFormPage /> },
   { path: '/localities', element: <LocalitiesList /> },
+  { path: '/routes', element: <RoutesList /> },
+  { path: '/routes/new', element: <RouteFormPage /> },
+  { path: '/routes/:id', element: <RouteDetail /> },
+  { path: '/routes/:id/edit', element: <RouteFormPage /> },
   { path: '/team', element: <TeamList /> },
   { path: '/team/new', element: <InviteForm /> },
   { path: '/team/:membershipId', element: <MemberDetail /> },

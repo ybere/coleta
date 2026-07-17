@@ -19,6 +19,9 @@ function Shell() {
         <Link to="/localities" className="font-medium text-primary">
           Localidades
         </Link>
+        <Link to="/routes" className="font-medium text-primary">
+          Rotas
+        </Link>
         <Link to="/team" className="font-medium text-primary">
           Equipe
         </Link>
