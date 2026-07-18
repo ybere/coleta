@@ -2,11 +2,9 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { v7 as uuidv7 } from 'uuid'
 import type { Transaction } from '../catalog/repository'
 import { localities } from '../catalog/schema'
-import { memberships, users } from '../identity/schema'
+import { memberships } from '../identity/schema'
 import type { NewRoute, RouteVersion } from './schema'
 import { routeQualityTests, routes, routeVersions } from './schema'
-
-export { uuidv7 }
 
 /** Attributes patchable by routes/describe. `substituteDriverId: null` clears the substitute. */
 export interface RouteAttrs {
@@ -16,11 +14,23 @@ export interface RouteAttrs {
   substituteDriverId?: string | null
 }
 
-export interface QualityTestRow {
+interface QualityTestRow {
   type: 'temperature' | 'alizarol' | 'ph'
   enabled: boolean
   evidence: 'none' | 'photo' | 'video'
 }
+
+/**
+ * The single definition of "a valid driver in this tenant": an ACTIVE membership carrying the
+ * driver role. Shared by the write-side guard (isActiveDriver) and the editor's available_drivers
+ * query, so the two can never disagree.
+ */
+export const activeDriverMembershipWhere = (companyId: string) =>
+  and(
+    eq(memberships.companyId, companyId),
+    eq(memberships.active, true),
+    sql`'driver'::role = ANY(${memberships.roles})`,
+  )
 
 /** Tenant-scoped Routes data access bound to a single executor (transaction). */
 export function routesRepository(exec: Transaction) {
@@ -38,14 +48,12 @@ export function routesRepository(exec: Transaction) {
       await exec.insert(routes).values(values)
     },
 
-    /** Returns the number of rows updated, so the service can detect not-found within the tenant. */
+    /** Patches the sent attributes. Not-found is the service's job (findRoute gates every describe). */
     async updateRouteAttrs(companyId: string, id: string, attrs: RouteAttrs) {
-      const rows = await exec
+      await exec
         .update(routes)
         .set({ ...attrs, updatedAt: new Date() })
         .where(and(eq(routes.id, id), eq(routes.companyId, companyId)))
-        .returning({ id: routes.id })
-      return rows.length
     },
 
     /** The member locality ids of the route's CURRENT version ([] before any version exists). */
@@ -116,15 +124,7 @@ export function routesRepository(exec: Transaction) {
       const rows = await exec
         .select({ id: memberships.id })
         .from(memberships)
-        .innerJoin(users, eq(users.id, memberships.userId))
-        .where(
-          and(
-            eq(memberships.companyId, companyId),
-            eq(memberships.userId, userId),
-            eq(memberships.active, true),
-            sql`'driver'::role = ANY(${memberships.roles})`,
-          ),
-        )
+        .where(and(activeDriverMembershipWhere(companyId), eq(memberships.userId, userId)))
         .limit(1)
       return rows.length > 0
     },

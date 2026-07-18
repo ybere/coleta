@@ -3,7 +3,7 @@ import { type FormEvent, useState } from 'react'
 import { uuidv7 } from '../../lib/ids'
 import { useSdk } from '../../providers/app'
 import { planRouteCommands, type RouteFormValues, runRoutePlan } from './diff'
-import { WEEKDAY_LABEL } from './hooks'
+import { TEST_LABEL, WEEKDAY_LABEL } from './hooks'
 
 export type DriverOption = { id: string; name: string }
 export type LocalityOption = { id: string; name: string; producers_count: number }
@@ -13,12 +13,6 @@ export type RouteFormProps = {
   drivers: DriverOption[]
   localities: LocalityOption[]
   onSaved?: () => void
-}
-
-const TEST_LABEL: Record<QualityTestType, string> = {
-  temperature: 'Temperatura',
-  alizarol: 'Alizarol',
-  ph: 'pH',
 }
 
 const EVIDENCE_OPTIONS: { value: QualityEvidence; label: string }[] = [

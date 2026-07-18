@@ -28,8 +28,12 @@ export type CommandIntent =
   | { kind: 'compose-localities'; payload: ComposeRouteLocalities }
   | { kind: 'configure-quality'; payload: ConfigureRouteQuality }
 
-const sameSet = (a: string[], b: string[]) =>
-  a.length === b.length && [...a].sort().every((value, i) => value === [...b].sort()[i])
+const sameSet = (a: string[], b: string[]) => {
+  if (a.length !== b.length) return false
+  const sortedA = [...a].sort()
+  const sortedB = [...b].sort()
+  return sortedA.every((value, i) => value === sortedB[i])
+}
 
 const sameTests = (a: QualityTest[], b: QualityTest[]) =>
   a.length === b.length &&

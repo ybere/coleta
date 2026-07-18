@@ -11,13 +11,10 @@ import type {
 import { type MembershipSnapshot, wouldOrphanCompany } from '@coleta/core'
 import { and, eq, lte } from 'drizzle-orm'
 import type { Tokens } from '../../auth/tokens'
+import { accepted, duplicate, rejected } from '../../lib/command-result'
 import type { Db, Transaction } from '../catalog/repository'
 import { invites, memberships, users } from '../identity/schema'
 import type { MessagingPort } from '../messaging/port'
-
-const accepted = (id: string): CommandResult => ({ status: 'accepted', id })
-const duplicate = (id: string): CommandResult => ({ status: 'duplicate', id })
-const rejected = (id: string, reason: string): CommandResult => ({ status: 'rejected', id, reason })
 
 const INVITE_TTL_DAYS = 7
 const ORPHAN_REASON = 'the company would be left without an admin'

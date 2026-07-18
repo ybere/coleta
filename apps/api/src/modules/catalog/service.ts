@@ -14,43 +14,10 @@ import {
   applySetProducerActive,
   genesisVersion,
 } from '@coleta/core'
-import { and, eq, sql } from 'drizzle-orm'
-import { routes, routeVersions } from '../routes/schema'
-import type { Db, Transaction } from './repository'
+import { accepted, duplicate, rejected } from '../../lib/command-result'
+import { definedOnly } from '../../lib/defined-only'
+import type { Db } from './repository'
 import { catalogRepository, type LocalityAttrs, type ProducerAttrs } from './repository'
-
-const accepted = (id: string): CommandResult => ({ status: 'accepted', id })
-const duplicate = (id: string): CommandResult => ({ status: 'duplicate', id })
-const rejected = (id: string, reason: string): CommandResult => ({ status: 'rejected', id, reason })
-
-/** A locality is "in use by routes" when it appears in the CURRENT version of any of the tenant's routes. */
-async function hasRoutesReferencing(
-  tx: Transaction,
-  companyId: string,
-  localityId: string,
-): Promise<boolean> {
-  const rows = await tx
-    .select({ id: routes.id })
-    .from(routes)
-    .innerJoin(routeVersions, eq(routes.currentVersionId, routeVersions.id))
-    .where(
-      and(
-        eq(routes.companyId, companyId),
-        sql`${localityId}::uuid = ANY(${routeVersions.localityIds})`,
-      ),
-    )
-    .limit(1)
-  return rows.length > 0
-}
-
-/** Strips undefined keys so describe-* commands patch only the fields the caller actually sent. */
-function definedOnly<T extends Record<string, unknown>>(input: T): Partial<T> {
-  const out: Partial<T> = {}
-  for (const key of Object.keys(input) as (keyof T)[]) {
-    if (input[key] !== undefined) out[key] = input[key]
-  }
-  return out
-}
 
 /**
  * Catalog write side. Each command executes inside ONE `db.transaction`: it loads current tenant state,
@@ -107,7 +74,7 @@ export function createCatalogService(db: Db) {
         if (!cmd.active) {
           const activeMembers = await repo.activeMemberIds(companyId, cmd.locality_id)
           if (activeMembers.length > 0) return rejected(cmd.id, 'locality has active producers')
-          if (await hasRoutesReferencing(tx, companyId, cmd.locality_id)) {
+          if (await repo.localityReferencedByRoutes(companyId, cmd.locality_id)) {
             return rejected(cmd.id, 'locality is referenced by routes')
           }
         }

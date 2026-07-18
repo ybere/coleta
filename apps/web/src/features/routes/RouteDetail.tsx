@@ -1,12 +1,6 @@
-import type { QualityTestType, RouteChangelogItem } from '@coleta/contracts'
+import type { RouteChangelogItem } from '@coleta/contracts'
 import { Link, useParams } from 'react-router-dom'
-import { useRouteChangelog, useRouteModel, WEEKDAY_LABEL } from './hooks'
-
-const TEST_LABEL: Record<QualityTestType, string> = {
-  temperature: 'Temperatura',
-  alizarol: 'Alizarol',
-  ph: 'pH',
-}
+import { TEST_LABEL, useRouteChangelog, useRouteModel, WEEKDAY_LABEL } from './hooks'
 
 /** Assemble the human sentence in the client — copy/i18n stays out of the API's structured items. */
 function changelogSentence(item: RouteChangelogItem): string {

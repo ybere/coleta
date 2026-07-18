@@ -39,7 +39,7 @@ beforeEach(() => {
 })
 
 describe('App shell', () => {
-  it('renders the nav with both section links', async () => {
+  it('renders the nav section links', async () => {
     render(<App config={config} />)
     expect(await screen.findByRole('link', { name: 'Produtores' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Localidades' })).toBeInTheDocument()

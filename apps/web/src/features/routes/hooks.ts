@@ -1,6 +1,12 @@
-import type { RoutesListParams, Weekday } from '@coleta/contracts'
+import type { QualityTestType, RoutesListParams, Weekday } from '@coleta/contracts'
 import { useQuery } from '@tanstack/react-query'
 import { useSdk } from '../../providers/app'
+
+export const TEST_LABEL: Record<QualityTestType, string> = {
+  temperature: 'Temperatura',
+  alizarol: 'Alizarol',
+  ph: 'pH',
+}
 
 export const WEEKDAY_LABEL: Record<Weekday, string> = {
   monday: 'Segunda',

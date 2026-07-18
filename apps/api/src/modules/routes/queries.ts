@@ -11,18 +11,19 @@ import type {
 } from '@coleta/contracts'
 import { weekday } from '@coleta/contracts'
 import { diffVersions } from '@coleta/core'
-import { and, asc, count, desc, eq, gt, inArray, lt, type SQL, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gt, inArray, lt, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import type { Db } from '../catalog/repository'
 import { localities, localityVersions, producers } from '../catalog/schema'
 import { memberships, users } from '../identity/schema'
+import { activeDriverMembershipWhere } from './repository'
 import { routeQualityTests, routes, routeVersions } from './schema'
 
 /** Keyset page size when the caller omits `limit`. The contract schema already caps `limit` at 200. */
 const DEFAULT_LIMIT = 20
 
 /** Server-side changelog params — the contract's `routeChangelogQuery` shape (route_id + cursor pair). */
-export interface RouteChangelogParams {
+interface RouteChangelogParams {
   route_id: string
   cursor?: string
   limit?: number
@@ -118,11 +119,12 @@ export function routesQueries(db: Db) {
 
       const pageRouteIds = rows.map((r) => r.routeId)
       const pageLocalityIds = [...new Set(rows.flatMap((r) => r.localityIds ?? []))]
-      const producersByLocality = await activeProducerCounts(db, companyId, pageLocalityIds)
 
-      const enabledRows =
+      // The three counters are independent of each other and of the page rows — one round-trip.
+      const [producersByLocality, enabledRows, totalRows] = await Promise.all([
+        activeProducerCounts(db, companyId, pageLocalityIds),
         pageRouteIds.length > 0
-          ? await db
+          ? db
               .select({ routeId: routeQualityTests.routeId })
               .from(routeQualityTests)
               .where(
@@ -131,13 +133,10 @@ export function routesQueries(db: Db) {
                   eq(routeQualityTests.enabled, true),
                 ),
               )
-          : []
+          : Promise.resolve([]),
+        db.select({ value: count() }).from(routes).where(eq(routes.companyId, companyId)),
+      ])
       const qualityActive = new Set(enabledRows.map((r) => r.routeId))
-
-      const totalRows = await db
-        .select({ value: count() })
-        .from(routes)
-        .where(eq(routes.companyId, companyId))
 
       const items = rows.map((r) => {
         const localityIds = r.localityIds ?? []
@@ -184,33 +183,28 @@ export function routesQueries(db: Db) {
         }
       }
 
-      const availableDrivers = await db
-        .select({ id: users.id, name: users.name })
-        .from(memberships)
-        .innerJoin(users, eq(users.id, memberships.userId))
-        .where(
-          and(
-            eq(memberships.companyId, companyId),
-            eq(memberships.active, true),
-            sql`'driver'::role = ANY(${memberships.roles})`,
-          ),
-        )
-        .orderBy(asc(users.name))
-
-      const localityRows = await db
-        .select({ id: localities.id, name: localities.name, producersCount: count(producers.id) })
-        .from(localities)
-        .leftJoin(
-          producers,
-          and(
-            eq(producers.localityId, localities.id),
-            eq(producers.companyId, companyId),
-            eq(producers.active, true),
-          ),
-        )
-        .where(and(eq(localities.companyId, companyId), eq(localities.active, true)))
-        .groupBy(localities.id)
-        .orderBy(asc(localities.id))
+      const [availableDrivers, localityRows] = await Promise.all([
+        db
+          .select({ id: users.id, name: users.name })
+          .from(memberships)
+          .innerJoin(users, eq(users.id, memberships.userId))
+          .where(activeDriverMembershipWhere(companyId))
+          .orderBy(asc(users.name)),
+        db
+          .select({ id: localities.id, name: localities.name, producersCount: count(producers.id) })
+          .from(localities)
+          .leftJoin(
+            producers,
+            and(
+              eq(producers.localityId, localities.id),
+              eq(producers.companyId, companyId),
+              eq(producers.active, true),
+            ),
+          )
+          .where(and(eq(localities.companyId, companyId), eq(localities.active, true)))
+          .groupBy(localities.id)
+          .orderBy(asc(localities.id)),
+      ])
 
       return {
         ...(route ? { route } : {}),
@@ -246,16 +240,18 @@ export function routesQueries(db: Db) {
       if (!row) return null
 
       const localityIds = row.localityIds ?? []
-      const localityRows =
+      // Names, counts and the quality set are independent of each other — one round-trip.
+      const [localityRows, producersByLocality, tests] = await Promise.all([
         localityIds.length > 0
-          ? await db
+          ? db
               .select({ id: localities.id, name: localities.name })
               .from(localities)
               .where(and(eq(localities.companyId, companyId), inArray(localities.id, localityIds)))
-          : []
+          : Promise.resolve([]),
+        activeProducerCounts(db, companyId, localityIds),
+        qualityTestsOf(db, routeId),
+      ])
       const nameOf = new Map(localityRows.map((r) => [r.id, r.name]))
-      const producersByLocality = await activeProducerCounts(db, companyId, localityIds)
-      const tests = await qualityTestsOf(db, routeId)
 
       return {
         name: row.name,

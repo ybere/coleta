@@ -1,7 +1,8 @@
 import type { VersionIntent } from '@coleta/core'
-import { and, asc, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 import { v7 as uuidv7 } from 'uuid'
+import { routes, routeVersions } from '../routes/schema'
 import type { LocalityVersion, NewLocality, NewProducer } from './schema'
 import { localities, localityVersions, producers } from './schema'
 
@@ -107,6 +108,26 @@ export function catalogRepository(exec: Transaction) {
         .update(producers)
         .set({ active, updatedAt: new Date() })
         .where(and(eq(producers.id, id), eq(producers.companyId, companyId)))
+    },
+
+    /**
+     * Whether the locality appears in the CURRENT version of any route of this tenant — the archival
+     * gate's data question. A locality present only in PAST versions is archivable: a version is a
+     * historical snapshot, and rewriting history is exactly what versioning exists to prevent.
+     */
+    async localityReferencedByRoutes(companyId: string, localityId: string): Promise<boolean> {
+      const rows = await exec
+        .select({ id: routes.id })
+        .from(routes)
+        .innerJoin(routeVersions, eq(routes.currentVersionId, routeVersions.id))
+        .where(
+          and(
+            eq(routes.companyId, companyId),
+            sql`${localityId}::uuid = ANY(${routeVersions.localityIds})`,
+          ),
+        )
+        .limit(1)
+      return rows.length > 0
     },
 
     /** Ids of the currently active producers in a locality — the effective composition fed to core. */

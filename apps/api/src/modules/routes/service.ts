@@ -6,21 +6,10 @@ import type {
   DescribeRoute,
 } from '@coleta/contracts'
 import { applyComposeLocalities } from '@coleta/core'
+import { accepted, duplicate, rejected } from '../../lib/command-result'
+import { definedOnly } from '../../lib/defined-only'
 import type { Db } from '../catalog/repository'
 import { type RouteAttrs, routesRepository } from './repository'
-
-const accepted = (id: string): CommandResult => ({ status: 'accepted', id })
-const duplicate = (id: string): CommandResult => ({ status: 'duplicate', id })
-const rejected = (id: string, reason: string): CommandResult => ({ status: 'rejected', id, reason })
-
-/** Strips undefined keys so describe patches only the fields the caller actually sent. */
-function definedOnly<T extends Record<string, unknown>>(input: T): Partial<T> {
-  const out: Partial<T> = {}
-  for (const key of Object.keys(input) as (keyof T)[]) {
-    if (input[key] !== undefined) out[key] = input[key]
-  }
-  return out
-}
 
 /**
  * Routes write side. Each command executes inside ONE db.transaction; composition math is delegated
@@ -40,6 +29,21 @@ export function createRoutesService(db: Db) {
     return found.length !== unique.length
   }
 
+  /**
+   * Every driver id the command carries must hold an ACTIVE driver membership in the tenant. An
+   * absent id (describe leaving a field alone, or a null clearing the substitute) is nothing to check.
+   */
+  async function unknownDriver(
+    repo: ReturnType<typeof routesRepository>,
+    companyId: string,
+    ids: (string | null | undefined)[],
+  ): Promise<boolean> {
+    for (const id of ids) {
+      if (id && !(await repo.isActiveDriver(companyId, id))) return true
+    }
+    return false
+  }
+
   return {
     createRoute(companyId: string, cmd: CreateRoute): Promise<CommandResult> {
       return db.transaction(async (tx) => {
@@ -48,13 +52,7 @@ export function createRoutesService(db: Db) {
         if (await missingLocalities(repo, companyId, cmd.locality_ids)) {
           return rejected(cmd.id, 'unknown or inactive locality')
         }
-        if (!(await repo.isActiveDriver(companyId, cmd.driver_id))) {
-          return rejected(cmd.id, 'driver not found')
-        }
-        if (
-          cmd.substitute_driver_id &&
-          !(await repo.isActiveDriver(companyId, cmd.substitute_driver_id))
-        ) {
+        if (await unknownDriver(repo, companyId, [cmd.driver_id, cmd.substitute_driver_id])) {
           return rejected(cmd.id, 'driver not found')
         }
         await repo.insertRoute({
@@ -76,13 +74,7 @@ export function createRoutesService(db: Db) {
       return db.transaction(async (tx) => {
         const repo = routesRepository(tx)
         if (!(await repo.findRoute(companyId, cmd.id))) return rejected(cmd.id, 'route not found')
-        if (cmd.driver_id && !(await repo.isActiveDriver(companyId, cmd.driver_id))) {
-          return rejected(cmd.id, 'driver not found')
-        }
-        if (
-          cmd.substitute_driver_id &&
-          !(await repo.isActiveDriver(companyId, cmd.substitute_driver_id))
-        ) {
+        if (await unknownDriver(repo, companyId, [cmd.driver_id, cmd.substitute_driver_id])) {
           return rejected(cmd.id, 'driver not found')
         }
         // substitute_driver_id: undefined = untouched; null = cleared — definedOnly keeps the null.
