@@ -14,19 +14,30 @@ function MemberRow({ member }: { member: MemberSummary }) {
 
   if (member.type === 'invite') {
     return (
-      <li>
-        <span>{member.name || member.phone.number}</span>
-        <span>{roles}</span>
-        <span>Convite pendente</span>
+      <li className="flex items-center justify-between rounded-sm border border-border bg-surface px-4 py-3">
+        <div className="flex flex-col">
+          <span className="font-medium text-foreground">{member.name || member.phone.number}</span>
+          <span className="text-muted text-md">{roles}</span>
+        </div>
+        <span className="text-muted">Convite pendente</span>
       </li>
     )
   }
 
   return (
     <li>
-      <Link to={`/team/${member.membership_id}`}>{member.name || member.phone.number}</Link>
-      <span>{roles}</span>
-      <span>{member.status === 'active' ? 'Ativo' : 'Inativo'}</span>
+      <Link
+        to={`/team/${member.membership_id}`}
+        className="flex w-full items-center justify-between rounded-sm border border-border bg-surface px-4 py-3 text-left"
+      >
+        <div className="flex flex-col">
+          <span className="font-medium text-foreground">{member.name || member.phone.number}</span>
+          <span className="text-muted text-md">{roles}</span>
+        </div>
+        <span className={member.status === 'active' ? 'text-success' : 'text-faint'}>
+          {member.status === 'active' ? 'Ativo' : 'Inativo'}
+        </span>
+      </Link>
     </li>
   )
 }
@@ -36,20 +47,38 @@ export function TeamList() {
   const { data, isPending, isError } = useMembers(search ? { search } : {})
 
   return (
-    <main>
-      <header>
-        <h1>Equipe</h1>
-        {data && <p>{data.active_total} ativo(s)</p>}
-        <Link to="/team/new">Convidar</Link>
+    <section className="flex flex-col gap-4">
+      <header className="flex items-center justify-between gap-4">
+        <h1 className="font-semibold text-2xl">Equipe</h1>
+        <div className="flex items-center gap-2">
+          {data && (
+            <span className="rounded-pill bg-primary-wash px-3 py-1 font-medium text-primary-ink text-sm">
+              {data.active_total} ativo(s)
+            </span>
+          )}
+          <Link to="/team/new" className="rounded-sm bg-primary px-4 py-2 font-medium text-surface">
+            Convidar
+          </Link>
+        </div>
       </header>
 
-      <label htmlFor="search">Buscar</label>
-      <input id="search" value={search} onChange={(e) => setSearch(e.target.value)} />
+      <input
+        type="search"
+        aria-label="Buscar"
+        placeholder="Buscar membro"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        className="rounded-sm border border-border px-3 py-2"
+      />
 
-      {isPending && <p>Carregando…</p>}
-      {isError && <p role="alert">Não foi possível carregar a equipe.</p>}
+      {isPending && <p className="text-muted">Carregando…</p>}
+      {isError && (
+        <p role="alert" className="text-danger text-sm">
+          Não foi possível carregar a equipe.
+        </p>
+      )}
       {data && (
-        <ul>
+        <ul className="flex flex-col gap-2">
           {data.items.map((member) => (
             <MemberRow
               key={member.type === 'invite' ? member.invite_id : member.membership_id}
@@ -58,6 +87,6 @@ export function TeamList() {
           ))}
         </ul>
       )}
-    </main>
+    </section>
   )
 }

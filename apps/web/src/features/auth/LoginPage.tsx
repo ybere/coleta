@@ -56,39 +56,87 @@ export function LoginPage() {
   }
 
   return (
-    <main>
-      <h1>Entrar</h1>
-      {/* A local rejection (bad code, cooldown) takes precedence; otherwise explain a boot-time bounce. */}
-      {error ? <p role="alert">{error}</p> : authError && <p role="alert">{authError}</p>}
-
+    <main className="flex min-h-screen items-center justify-center bg-background p-4 text-foreground">
       {step === 'phone' ? (
-        <form onSubmit={sendCode}>
-          <label htmlFor="phone">Telefone</label>
-          <input
-            id="phone"
-            inputMode="numeric"
-            autoComplete="tel-national"
-            value={number}
-            onChange={(e) => setNumber(e.target.value.replace(/\D/g, ''))}
-          />
-          <button type="submit" disabled={busy || number.length < 10}>
+        <form
+          onSubmit={sendCode}
+          className="flex w-full max-w-md flex-col gap-4 rounded-lg bg-surface p-5"
+        >
+          <h1 className="font-semibold text-2xl">Entrar</h1>
+          {/* A local rejection (bad code, cooldown) takes precedence; otherwise explain a boot-time bounce. */}
+          {error ? (
+            <p role="alert" className="text-danger text-sm">
+              {error}
+            </p>
+          ) : (
+            authError && (
+              <p role="alert" className="text-danger text-sm">
+                {authError}
+              </p>
+            )
+          )}
+
+          <label htmlFor="phone" className="flex flex-col gap-1">
+            <span className="text-muted text-sm">Telefone</span>
+            <input
+              id="phone"
+              inputMode="numeric"
+              autoComplete="tel-national"
+              value={number}
+              onChange={(e) => setNumber(e.target.value.replace(/\D/g, ''))}
+              className="rounded-sm border border-border px-3 py-2"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={busy || number.length < 10}
+            className="rounded-sm bg-primary px-4 py-2 font-medium text-surface disabled:opacity-60"
+          >
             Enviar código
           </button>
         </form>
       ) : (
-        <form onSubmit={confirm}>
-          <label htmlFor="code">Código</label>
-          <input
-            id="code"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-          />
-          <button type="submit" disabled={busy || code.length !== 6}>
+        <form
+          onSubmit={confirm}
+          className="flex w-full max-w-md flex-col gap-4 rounded-lg bg-surface p-5"
+        >
+          <h1 className="font-semibold text-2xl">Entrar</h1>
+          {error ? (
+            <p role="alert" className="text-danger text-sm">
+              {error}
+            </p>
+          ) : (
+            authError && (
+              <p role="alert" className="text-danger text-sm">
+                {authError}
+              </p>
+            )
+          )}
+
+          <label htmlFor="code" className="flex flex-col gap-1">
+            <span className="text-muted text-sm">Código</span>
+            <input
+              id="code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              className="rounded-sm border border-border px-3 py-2"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={busy || code.length !== 6}
+            className="rounded-sm bg-primary px-4 py-2 font-medium text-surface disabled:opacity-60"
+          >
             Entrar
           </button>
-          <button type="button" onClick={sendCode} disabled={busy}>
+          <button
+            type="button"
+            onClick={sendCode}
+            disabled={busy}
+            className="rounded-sm border border-border px-4 py-2 disabled:opacity-60"
+          >
             Reenviar código
           </button>
         </form>

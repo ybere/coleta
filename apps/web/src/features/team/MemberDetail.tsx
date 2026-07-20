@@ -18,7 +18,7 @@ export function MemberDetail() {
   const resend = useResendInvite()
   const [error, setError] = useState<string>()
 
-  if (isPending || !member) return <p>Carregando…</p>
+  if (isPending || !member) return <p className="text-muted">Carregando…</p>
 
   const run = async (action: Promise<CommandResult>) => {
     setError(undefined)
@@ -41,13 +41,17 @@ export function MemberDetail() {
   }
 
   return (
-    <main>
-      <h1>{member.name || member.phone.number}</h1>
-      {error && <p role="alert">{error}</p>}
+    <section className="flex flex-col gap-4">
+      <h1 className="font-semibold text-2xl">{member.name || member.phone.number}</h1>
+      {error && (
+        <p role="alert" className="text-danger text-sm">
+          {error}
+        </p>
+      )}
 
-      <fieldset>
-        <legend>Papéis</legend>
-        <label>
+      <section className="flex flex-col gap-2">
+        <h2 className="font-medium text-foreground">Papéis</h2>
+        <label className="flex items-center gap-2 text-foreground text-sm">
           <input
             type="checkbox"
             checked={member.roles.includes('admin')}
@@ -55,7 +59,7 @@ export function MemberDetail() {
           />
           Administrador
         </label>
-        <label>
+        <label className="flex items-center gap-2 text-foreground text-sm">
           <input
             type="checkbox"
             checked={member.roles.includes('driver')}
@@ -63,25 +67,29 @@ export function MemberDetail() {
           />
           Motorista
         </label>
-      </fieldset>
+      </section>
 
-      {member.pending_invite && (
+      <div className="flex gap-2">
+        {member.pending_invite && (
+          <button
+            type="button"
+            onClick={() => run(resend.mutateAsync(member.pending_invite!.invite_id))}
+            className="rounded-sm border border-border px-4 py-2"
+          >
+            Reenviar convite
+          </button>
+        )}
+
         <button
           type="button"
-          onClick={() => run(resend.mutateAsync(member.pending_invite!.invite_id))}
+          onClick={() =>
+            run(setStatus.mutateAsync({ membershipId, active: member.status !== 'active' }))
+          }
+          className="rounded-sm border border-border px-4 py-2"
         >
-          Reenviar convite
+          {member.status === 'active' ? 'Desativar' : 'Reativar'}
         </button>
-      )}
-
-      <button
-        type="button"
-        onClick={() =>
-          run(setStatus.mutateAsync({ membershipId, active: member.status !== 'active' }))
-        }
-      >
-        {member.status === 'active' ? 'Desativar' : 'Reativar'}
-      </button>
-    </main>
+      </div>
+    </section>
   )
 }

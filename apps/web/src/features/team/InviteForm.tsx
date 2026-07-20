@@ -37,24 +37,36 @@ export function InviteForm() {
   }
 
   return (
-    <main>
-      <h1>Convidar</h1>
-      {error && <p role="alert">{error}</p>}
-      <form onSubmit={submit}>
-        <label htmlFor="phone">Telefone</label>
-        <input
-          id="phone"
-          inputMode="numeric"
-          value={number}
-          onChange={(e) => setNumber(e.target.value.replace(/\D/g, ''))}
-        />
+    <section className="flex flex-col gap-4">
+      <h1 className="font-semibold text-2xl">Convidar</h1>
+      {error && (
+        <p role="alert" className="text-danger text-sm">
+          {error}
+        </p>
+      )}
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <label className="flex flex-col gap-1">
+          <span className="text-muted text-sm">Telefone</span>
+          <input
+            inputMode="numeric"
+            value={number}
+            onChange={(e) => setNumber(e.target.value.replace(/\D/g, ''))}
+            className="rounded-sm border border-border px-3 py-2"
+          />
+        </label>
 
-        <label htmlFor="name">Nome</label>
-        <input id="name" value={name} onChange={(e) => setName(e.target.value)} />
+        <label className="flex flex-col gap-1">
+          <span className="text-muted text-sm">Nome</span>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="rounded-sm border border-border px-3 py-2"
+          />
+        </label>
 
-        <fieldset>
-          <legend>Papéis</legend>
-          <label>
+        <section className="flex flex-col gap-2">
+          <h2 className="font-medium text-foreground">Papéis</h2>
+          <label className="flex items-center gap-2 text-foreground text-sm">
             <input
               type="checkbox"
               checked={roles.includes('admin')}
@@ -62,7 +74,7 @@ export function InviteForm() {
             />
             Administrador
           </label>
-          <label>
+          <label className="flex items-center gap-2 text-foreground text-sm">
             <input
               type="checkbox"
               checked={roles.includes('driver')}
@@ -70,12 +82,16 @@ export function InviteForm() {
             />
             Motorista
           </label>
-        </fieldset>
+        </section>
 
-        <button type="submit" disabled={roles.length === 0 || number.length < 10}>
+        <button
+          type="submit"
+          disabled={roles.length === 0 || number.length < 10}
+          className="rounded-sm bg-primary px-4 py-2 font-medium text-surface disabled:opacity-60"
+        >
           Enviar convite
         </button>
       </form>
-    </main>
+    </section>
   )
 }

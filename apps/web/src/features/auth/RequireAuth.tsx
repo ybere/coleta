@@ -11,7 +11,12 @@ import { LoginPage } from './LoginPage'
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { status } = useAuth()
 
-  if (status === 'loading') return <p>Carregando…</p>
+  if (status === 'loading')
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background p-4">
+        <p className="text-muted text-md">Carregando…</p>
+      </main>
+    )
   if (status === 'signed-out') return <LoginPage />
   if (status === 'choosing-company') return <CompanyPicker />
   return <>{children}</>

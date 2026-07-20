@@ -9,29 +9,41 @@ export function CompanyPicker() {
 
   if (companies.length === 0) {
     return (
-      <main>
-        <h1>Nenhuma empresa</h1>
-        <p>
-          Você ainda não faz parte de nenhuma empresa. Peça a um administrador para convidar o seu
-          telefone.
-        </p>
+      <main className="flex min-h-screen items-center justify-center bg-background p-4 text-foreground">
+        <div className="flex w-full max-w-md flex-col gap-3 rounded-lg bg-surface p-5">
+          <h1 className="font-semibold text-2xl">Nenhuma empresa</h1>
+          <p className="text-muted text-md">
+            Você ainda não faz parte de nenhuma empresa. Peça a um administrador para convidar o seu
+            telefone.
+          </p>
+        </div>
       </main>
     )
   }
 
   return (
-    <main>
-      <h1>Escolha a empresa</h1>
-      {authError && <p role="alert">{authError}</p>}
-      <ul>
-        {companies.map((company) => (
-          <li key={company.company_id}>
-            <button type="button" onClick={() => chooseCompany(company.company_id)}>
-              {company.name}
-            </button>
-          </li>
-        ))}
-      </ul>
+    <main className="flex min-h-screen items-center justify-center bg-background p-4 text-foreground">
+      <div className="flex w-full max-w-md flex-col gap-4 rounded-lg bg-surface p-5">
+        <h1 className="font-semibold text-2xl">Escolha a empresa</h1>
+        {authError && (
+          <p role="alert" className="text-danger text-sm">
+            {authError}
+          </p>
+        )}
+        <ul className="flex flex-col gap-2">
+          {companies.map((company) => (
+            <li key={company.company_id}>
+              <button
+                type="button"
+                onClick={() => chooseCompany(company.company_id)}
+                className="w-full rounded-sm border border-border px-4 py-3 text-left font-medium"
+              >
+                {company.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
     </main>
   )
 }
