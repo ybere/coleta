@@ -1,16 +1,16 @@
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/server'
+import { AUTH_FIXTURE } from './support/auth'
 
 const ALLOWED = 'http://localhost:5173'
 const DENIED = 'https://evil.example'
-const SECRET = 'a-secret-long-enough-for-hs256-signing-0123456789'
 
 describe('CORS', () => {
   let app: FastifyInstance
   beforeAll(async () => {
     app = buildApp({
-      authSecret: SECRET,
+      ...AUTH_FIXTURE,
       cookieSecure: false,
       corsOrigins: [ALLOWED],
     })

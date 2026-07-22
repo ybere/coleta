@@ -1,7 +1,9 @@
 import type { Role } from '@coleta/contracts'
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import fp from 'fastify-plugin'
-import type { Tokens } from '../auth/tokens'
+import type { Secrets } from '../auth/secrets'
+import type { TokenService } from '../auth/token-service'
+import { accessToken } from '../modules/auth/token-types'
 import type { Db } from '../modules/catalog/repository'
 import { identityRepository } from '../modules/identity/repository'
 
@@ -24,7 +26,8 @@ declare module 'fastify' {
 
 interface AuthPluginOptions {
   db: Db
-  tokens: Tokens
+  tokens: TokenService
+  secrets: Secrets
 }
 
 /** The cookie name the web uses. The app sends the same token as a Bearer instead (ADR-0005). */
@@ -39,8 +42,11 @@ const bearerFrom = (header: string | undefined): string | undefined =>
  *
  * The database is touched by `requireSession` only. `requireCompany` verifies a signature and nothing
  * else — which is the whole point of the access token being a JWT (ADR-0004).
+ *
+ * NEITHER is a global hook. Both are decorators, attached per route as a `preHandler`, so a route with no
+ * guard has no guard: `request-otp` and `confirm-otp` are reachable unauthenticated by construction.
  */
-export const authPlugin = fp<AuthPluginOptions>(async (app, { db, tokens }) => {
+export const authPlugin = fp<AuthPluginOptions>(async (app, { db, tokens, secrets }) => {
   const repo = identityRepository(db)
 
   // Fastify 5 forbids a reference-type default on decorateRequest (it would be shared across requests).
@@ -57,7 +63,7 @@ export const authPlugin = fp<AuthPluginOptions>(async (app, { db, tokens }) => {
     if (!presented) return reply.code(401).send({ message: 'authentication required' })
 
     const now = new Date()
-    const session = await repo.findValidSession(tokens.hashToken(presented), now)
+    const session = await repo.findValidSession(secrets.hashToken(presented), now)
     // A JWT presented here hashes to nothing that matches a session row, so it lands exactly here.
     if (!session) return reply.code(401).send({ message: 'invalid or expired session' })
 
@@ -72,8 +78,10 @@ export const authPlugin = fp<AuthPluginOptions>(async (app, { db, tokens }) => {
     const presented = bearerFrom(req.headers.authorization)
     if (!presented) return reply.code(401).send({ message: 'authentication required' })
 
-    const claims = await tokens.verifyAccessToken(presented)
-    // An opaque session token is not a JWT: verification fails and returns null. Same landing spot.
+    // Transparent: the token names its own signing key, so a token minted before a key rotation still
+    // decodes here without this guard knowing a rotation happened.
+    const claims = await tokens.decode(accessToken, presented)
+    // An opaque session token is not a JWT: decoding fails and returns null. Same landing spot.
     if (!claims) return reply.code(401).send({ message: 'invalid or expired access token' })
 
     req.session_id = claims.session_id

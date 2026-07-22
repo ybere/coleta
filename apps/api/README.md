@@ -28,7 +28,7 @@ feeds the web (Vite) and mobile (Expo) apps, which each expose only their `VITE_
 | `PORT`              | API port (default 3000)                                                              |
 | `NODE_ENV`          | `production` disables the dev OTP-in-the-log messaging stub and the `000000` dev master code (ADR-0006) |
 | `POSTGRES_*`        | `HOST` `PORT` `USER` `PASSWORD` `DB` — the connection options                         |
-| `AUTH_TOKEN_SECRET` | HKDF root for the JWT signing key and stored-hash pepper — at least 32 characters    |
+| `AUTH_HASH_SECRET` | HKDF root for the JWT signing key and stored-hash pepper — at least 32 characters    |
 | `CORS_ORIGINS`      | Comma-separated browser allowlist (bare origins). Required in production             |
 | `TRUST_PROXY`       | `true` only behind a known proxy, so `req.ip` is the real client (default `false`)   |
 

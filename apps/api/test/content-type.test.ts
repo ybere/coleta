@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildApp } from '../src/server'
-
-const SECRET = 'a-secret-long-enough-for-hs256-signing-0123456789'
+import { AUTH_FIXTURE } from './support/auth'
 
 /**
  * The CSRF defence rests on every request being preflighted, and a request is only preflighted when its
@@ -16,7 +15,7 @@ describe('simple content types are refused', () => {
   // is never touched — an empty stub is enough.
   const app = buildApp({
     db: {} as never,
-    authSecret: SECRET,
+    ...AUTH_FIXTURE,
     cookieSecure: false,
     corsOrigins: ['http://localhost:5173'],
   })

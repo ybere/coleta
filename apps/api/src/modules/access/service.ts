@@ -10,7 +10,7 @@ import type {
 } from '@coleta/contracts'
 import { type MembershipSnapshot, wouldOrphanCompany } from '@coleta/core'
 import { and, eq, lte } from 'drizzle-orm'
-import type { Tokens } from '../../auth/tokens'
+import type { Secrets } from '../../auth/secrets'
 import { accepted, duplicate, rejected } from '../../lib/command-result'
 import type { Db, Transaction } from '../catalog/repository'
 import { invites, memberships, users } from '../identity/schema'
@@ -25,7 +25,7 @@ const isUniqueViolation = (err: unknown): boolean =>
 export interface AccessServiceDeps {
   db: Db
   /** Hashes the invite token — the same pepper that protects sessions and OTP codes. */
-  tokens: Tokens
+  secrets: Secrets
   /** Null in production until the provider slice lands — invites reject, nothing is logged. */
   messaging: MessagingPort | null
   now: () => Date
@@ -35,7 +35,7 @@ export interface AccessServiceDeps {
  * Team management. Every command is scoped by the `companyId` the CALLER supplies from the token — an
  * admin acts only in their own company, and a membership id from another tenant is simply not found.
  */
-export function createAccessService({ db, tokens, messaging, now }: AccessServiceDeps) {
+export function createAccessService({ db, secrets, messaging, now }: AccessServiceDeps) {
   /** The company's memberships, in the shape the pure invariant wants. */
   const snapshotOf = async (tx: Transaction, companyId: string): Promise<MembershipSnapshot[]> => {
     const rows = await tx
@@ -145,7 +145,7 @@ export function createAccessService({ db, tokens, messaging, now }: AccessServic
             name: cmd.name ?? null,
             roles: cmd.roles,
             // Hashed, like every credential in this schema. The plaintext lives only in the message.
-            tokenHash: tokens.hashToken(token),
+            tokenHash: secrets.hashToken(token),
             sentAt: at,
             expiresAt: new Date(at.getTime() + INVITE_TTL_DAYS * 86_400_000),
           })
@@ -190,7 +190,7 @@ export function createAccessService({ db, tokens, messaging, now }: AccessServic
           await tx
             .update(invites)
             .set({
-              tokenHash: tokens.hashToken(token),
+              tokenHash: secrets.hashToken(token),
               sentAt: at,
               expiresAt: new Date(at.getTime() + INVITE_TTL_DAYS * 86_400_000),
             })

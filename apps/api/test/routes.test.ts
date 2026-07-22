@@ -3,14 +3,14 @@ import type { FastifyInstance } from 'fastify'
 import type { Response as InjectResponse } from 'light-my-request'
 import type postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createTokens } from '../src/auth/tokens'
+import { createTokenService } from '../src/auth/token-service'
 import { createDb } from '../src/db/client'
 import { runMigrations } from '../src/db/migrate'
+import { accessToken } from '../src/modules/auth/token-types'
 import { companies } from '../src/modules/identity/schema'
 import { buildApp } from '../src/server'
+import { AUTH_FIXTURE, TEST_ACTIVE_KID, TEST_JWKS } from './support/auth'
 import { databaseConfigOf } from './support/database-config'
-
-const SECRET = 'a-secret-long-enough-for-hs256-signing-0123456789'
 
 // The tenant this suite acts as. It arrives on every request inside the access token (requireCompany),
 // exactly as it will in production — never in the body or query. Valid UUIDv7 literal.
@@ -42,7 +42,7 @@ describe('catalog routes (full stack)', () => {
     await handle.db.insert(companies).values({ id: TENANT, name: 'Test Dairy' })
     app = buildApp({
       db: handle.db,
-      authSecret: SECRET,
+      ...AUTH_FIXTURE,
       cookieSecure: false,
       corsOrigins: ['http://localhost:5173'],
     })
@@ -50,7 +50,9 @@ describe('catalog routes (full stack)', () => {
 
     // An admin access token scoped to TENANT — requireCompany reads the tenant from it (signature only,
     // no db lookup), so session_id/user_id can be any valid uuids.
-    const token = await createTokens(SECRET).signAccessToken(
+    const token = await createTokenService(TEST_JWKS, TEST_ACTIVE_KID).encode(
+      accessToken,
+
       {
         session_id: '01890000-0000-7000-8000-0000000000a1',
         user_id: '01890000-0000-7000-8000-0000000000a2',

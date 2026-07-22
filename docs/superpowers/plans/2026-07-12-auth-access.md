@@ -2083,17 +2083,17 @@ const base = {
   POSTGRES_USER: 'coleta',
   POSTGRES_PASSWORD: 'secret',
   POSTGRES_DB: 'coleta',
-  AUTH_TOKEN_SECRET: 'a-secret-long-enough-for-hs256-signing-0123456789',
+  AUTH_HASH_SECRET: 'a-secret-long-enough-for-hs256-signing-0123456789',
 }
 
 describe('auth config', () => {
-  it('requires AUTH_TOKEN_SECRET in every environment', () => {
-    const { AUTH_TOKEN_SECRET: _omitted, ...withoutSecret } = base
-    expect(() => loadConfig(withoutSecret)).toThrow(/AUTH_TOKEN_SECRET/)
+  it('requires AUTH_HASH_SECRET in every environment', () => {
+    const { AUTH_HASH_SECRET: _omitted, ...withoutSecret } = base
+    expect(() => loadConfig(withoutSecret)).toThrow(/AUTH_HASH_SECRET/)
   })
 
   it('rejects a secret too short to sign with', () => {
-    expect(() => loadConfig({ ...base, AUTH_TOKEN_SECRET: 'short' })).toThrow(/AUTH_TOKEN_SECRET/)
+    expect(() => loadConfig({ ...base, AUTH_HASH_SECRET: 'short' })).toThrow(/AUTH_HASH_SECRET/)
   })
 
   it('marks the cookie Secure in production', () => {
@@ -2124,7 +2124,7 @@ describe('auth config', () => {
 - [ ] **Step 2: Run tests to verify they fail**
 
 Run: `pnpm --filter @coleta/api test config`
-Expected: FAIL — `AUTH_TOKEN_SECRET` is not in the schema and `devAuth` is still on the config.
+Expected: FAIL — `AUTH_HASH_SECRET` is not in the schema and `devAuth` is still on the config.
 
 - [ ] **Step 3: Change the config**
 
@@ -2133,7 +2133,7 @@ Expected: FAIL — `AUTH_TOKEN_SECRET` is not in the schema and `devAuth` is sti
 
 // In `envSchema`, REMOVE `DEV_COMPANY_ID` and `DEV_ROLES`, and ADD:
     // 32 chars is the floor for an HS256 key that is not trivially attacked offline.
-    AUTH_TOKEN_SECRET: required.min(32, 'must be at least 32 characters'),
+    AUTH_HASH_SECRET: required.min(32, 'must be at least 32 characters'),
 
 // In the `superRefine`, DELETE the DEV_COMPANY_ID block entirely.
 
@@ -2162,7 +2162,7 @@ Expected: FAIL — `AUTH_TOKEN_SECRET` is not in the schema and `devAuth` is sti
 
 // In the returned object, REPLACE the `devAuth` key with:
     auth: {
-      tokenSecret: e.AUTH_TOKEN_SECRET,
+      tokenSecret: e.AUTH_HASH_SECRET,
       // A Secure cookie is refused by the browser over plain http, so it cannot be on in local dev.
       cookieSecure: isProduction,
     },
@@ -2179,7 +2179,7 @@ DEV_COMPANY_ID=...
 DEV_ROLES=admin
 
 # and ADD (in .env.example, with a placeholder; in .env, with a real random value)
-AUTH_TOKEN_SECRET=change-me-to-at-least-32-random-characters
+AUTH_HASH_SECRET=change-me-to-at-least-32-random-characters
 # Set to true ONLY behind a trusted reverse proxy/load balancer (see config.ts).
 TRUST_PROXY=false
 ```

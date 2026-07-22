@@ -3,15 +3,15 @@ import type { FastifyInstance } from 'fastify'
 import type { Response as InjectResponse } from 'light-my-request'
 import type postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createTokens } from '../src/auth/tokens'
+import { createTokenService } from '../src/auth/token-service'
 import { createDb } from '../src/db/client'
 import { runMigrations } from '../src/db/migrate'
+import { accessToken } from '../src/modules/auth/token-types'
 import { createCatalogService } from '../src/modules/catalog/service'
 import { companies, memberships, users } from '../src/modules/identity/schema'
 import { buildApp } from '../src/server'
+import { AUTH_FIXTURE, TEST_ACTIVE_KID, TEST_JWKS } from './support/auth'
 import { databaseConfigOf } from './support/database-config'
-
-const SECRET = 'a-secret-long-enough-for-hs256-signing-0123456789'
 
 // The tenant this suite acts as — it arrives in the access token (requireCompany), never in the body.
 const TENANT = '01890000-0000-7000-8000-000000000099'
@@ -78,7 +78,7 @@ describe('routes routes (full stack)', () => {
 
     app = buildApp({
       db: handle.db,
-      authSecret: SECRET,
+      ...AUTH_FIXTURE,
       cookieSecure: false,
       corsOrigins: ['http://localhost:5173'],
     })
@@ -86,7 +86,9 @@ describe('routes routes (full stack)', () => {
 
     // An admin access token scoped to TENANT. requireCompany reads the tenant from the signature only
     // (no db lookup), so session_id/user_id can be any valid uuids.
-    const adminToken = await createTokens(SECRET).signAccessToken(
+    const adminToken = await createTokenService(TEST_JWKS, TEST_ACTIVE_KID).encode(
+      accessToken,
+
       {
         session_id: '01890000-0000-7000-8000-0000000000a1',
         user_id: '01890000-0000-7000-8000-0000000000a2',
@@ -98,7 +100,9 @@ describe('routes routes (full stack)', () => {
     auth = { authorization: `Bearer ${adminToken}` }
 
     // A driver-only token for the guard case: requireRole('admin') must refuse it with a 403.
-    const driverToken = await createTokens(SECRET).signAccessToken(
+    const driverToken = await createTokenService(TEST_JWKS, TEST_ACTIVE_KID).encode(
+      accessToken,
+
       {
         session_id: '01890000-0000-7000-8000-0000000000b1',
         user_id: DRIVER_USER,

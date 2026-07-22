@@ -1,16 +1,19 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { TEST_ACTIVE_KID, TEST_HASH_SECRET, TEST_JWKS } from '../../../test/support/auth'
 import { databaseConfigOf } from '../../../test/support/database-config'
-import { createTokens } from '../../auth/tokens'
+import { createSecrets } from '../../auth/secrets'
+import { createTokenService } from '../../auth/token-service'
 import { createDb } from '../../db/client'
 import { runMigrations } from '../../db/migrate'
 import { companies, invites, memberships, otpCodes, sessions, users } from '../identity/schema'
 import { createDevMessaging } from '../messaging/dev-stub'
 import { DEV_OTP_CODE } from './dev'
 import { createAuthService } from './service'
+import { accessToken } from './token-types'
 
-const SECRET = 'a-secret-long-enough-for-hs256-signing-0123456789'
-const tokens = createTokens(SECRET)
+const tokens = createTokenService(TEST_JWKS, TEST_ACTIVE_KID)
+const secrets = createSecrets(TEST_HASH_SECRET)
 const COMPANY = '01890a5d-ac96-774b-bcce-b302099a8001'
 const PHONE = { country_code: '+55', number: '11987654321' }
 const NOW = new Date('2026-07-12T12:00:00Z')
@@ -26,6 +29,7 @@ const serviceAt = (now: Date) =>
   createAuthService({
     db,
     tokens,
+    secrets,
     messaging: createDevMessaging((m) => logged.push(m)),
     devOtpCode: null,
     now: () => now,
@@ -36,6 +40,7 @@ const devServiceAt = (now: Date) =>
   createAuthService({
     db,
     tokens,
+    secrets,
     messaging: createDevMessaging((m) => logged.push(m)),
     devOtpCode: DEV_OTP_CODE,
     now: () => now,
@@ -108,7 +113,14 @@ describe('requestOtp', () => {
   it('rejects with messaging_unavailable when no port is wired — and generates NO code', async () => {
     // Production runs with messaging: null until the provider slice lands. No code may be created,
     // and none may be logged (ADR-0006: the OTP-in-the-log stub must not exist in production).
-    const svc = createAuthService({ db, tokens, messaging: null, devOtpCode: null, now: () => NOW })
+    const svc = createAuthService({
+      db,
+      tokens,
+      secrets,
+      messaging: null,
+      devOtpCode: null,
+      now: () => NOW,
+    })
     const result = await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
     expect(result).toMatchObject({ status: 'rejected', reason: 'messaging_unavailable' })
     expect(await db.select().from(otpCodes)).toHaveLength(0)
@@ -346,7 +358,7 @@ describe('issueAccessToken', () => {
     expect(result.status).toBe('accepted')
     if (result.status !== 'accepted') return
 
-    const claims = await tokens.verifyAccessToken(result.access_token, NOW)
+    const claims = await tokens.decode(accessToken, result.access_token, NOW)
     expect(claims).toMatchObject({ company_id: COMPANY, roles: ['admin', 'driver'] })
   })
 
@@ -399,7 +411,7 @@ describe('issueAccessToken', () => {
     const result = await serviceAt(NOW).issueAccessTokenForSession(session!.id, COMPANY)
     expect(result.status).toBe('accepted')
     if (result.status !== 'accepted') return
-    const claims = await tokens.verifyAccessToken(result.access_token, NOW)
+    const claims = await tokens.decode(accessToken, result.access_token, NOW)
     expect(claims).toMatchObject({ session_id: session!.id, company_id: COMPANY })
   })
 

@@ -7,9 +7,9 @@ import { runMigrations } from '../src/db/migrate'
 import { DEV_OTP_CODE, devAuthModule } from '../src/modules/auth/dev'
 import { createDevMessaging } from '../src/modules/messaging/dev-stub'
 import { buildApp } from '../src/server'
+import { AUTH_FIXTURE } from './support/auth'
 import { databaseConfigOf } from './support/database-config'
 
-const SECRET = 'a-secret-long-enough-for-hs256-signing-0123456789'
 const PHONE = { country_code: '+55', number: '11987654321' }
 const OTHER_PHONE = { country_code: '+55', number: '11987654322' }
 
@@ -35,7 +35,7 @@ describe('the dev auth module', () => {
 
     const base = {
       db: handle.db,
-      authSecret: SECRET,
+      ...AUTH_FIXTURE,
       cookieSecure: false,
       corsOrigins: ['http://localhost:5173'],
       messaging: createDevMessaging(() => {}),

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { buildApp } from '../src/server'
+import { AUTH_FIXTURE } from './support/auth'
 
 describe('health', () => {
   it('answers without a database', async () => {
     const app = buildApp({
-      authSecret: 'a-secret-long-enough-for-hs256-signing-0123456789',
+      ...AUTH_FIXTURE,
       cookieSecure: false,
     })
     const res = await app.inject({ method: 'GET', url: '/health' })
@@ -14,7 +15,7 @@ describe('health', () => {
 
   it('exposes no /dev/context — dev-auth is gone', async () => {
     const app = buildApp({
-      authSecret: 'a-secret-long-enough-for-hs256-signing-0123456789',
+      ...AUTH_FIXTURE,
       cookieSecure: false,
     })
     const res = await app.inject({ method: 'GET', url: '/dev/context' })

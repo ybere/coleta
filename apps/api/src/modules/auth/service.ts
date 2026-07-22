@@ -1,12 +1,14 @@
 import type { ClientHints, CompanySummary, Phone, Role } from '@coleta/contracts'
 import { checkOtpAttempt, checkOtpSend, OTP_POLICY } from '@coleta/core'
 import { and, desc, eq, gt, isNull, type SQL, sql } from 'drizzle-orm'
-import { SESSION_TTL_DAYS, type Tokens } from '../../auth/tokens'
+import { SESSION_TTL_DAYS, type Secrets } from '../../auth/secrets'
+import type { TokenService } from '../../auth/token-service'
 import { newUuidV7 } from '../../lib/ids'
 import type { Db, Transaction } from '../catalog/repository'
 import { ensureUserByPhone } from '../identity/repository'
 import { companies, invites, memberships, otpCodes, sessions, users } from '../identity/schema'
 import type { MessagingPort } from '../messaging/port'
+import { accessToken } from './token-types'
 
 type AuthResult =
   | { status: 'accepted' }
@@ -74,7 +76,8 @@ async function convertPendingInvites(
 
 export interface AuthServiceDeps {
   db: Db
-  tokens: Tokens
+  tokens: TokenService
+  secrets: Secrets
   /**
    * NULL means "no way to reach a phone" — which is production until the provider slice lands.
    * With a null port, request-otp rejects up front and no code is ever generated or logged.
@@ -90,7 +93,14 @@ export interface AuthServiceDeps {
   now: () => Date
 }
 
-export function createAuthService({ db, tokens, messaging, devOtpCode, now }: AuthServiceDeps) {
+export function createAuthService({
+  db,
+  tokens,
+  secrets,
+  messaging,
+  devOtpCode,
+  now,
+}: AuthServiceDeps) {
   /** The companies a user may act in, with the roles they hold there. Inactive memberships grant nothing. */
   async function companiesOf(tx: Transaction, userId: string): Promise<CompanySummary[]> {
     const rows = await tx
@@ -137,7 +147,8 @@ export function createAuthService({ db, tokens, messaging, devOtpCode, now }: Au
     if (!membership) return rejected('no membership in this company')
 
     const roles = membership.roles as Role[]
-    const access_token = await tokens.signAccessToken(
+    const access_token = await tokens.encode(
+      accessToken,
       { session_id: session.id, user_id: session.userId, company_id: companyId, roles },
       at,
     )
@@ -199,7 +210,7 @@ export function createAuthService({ db, tokens, messaging, devOtpCode, now }: Au
           if (!ipVerdict.allowed) return rejected(ipVerdict.reason)
         }
 
-        const { code, hash } = tokens.newOtpCode()
+        const { code, hash } = secrets.newOtpCode()
         await tx.insert(otpCodes).values({
           id,
           phoneCountryCode: phone.country_code,
@@ -273,7 +284,7 @@ export function createAuthService({ db, tokens, messaging, devOtpCode, now }: Au
         if (!verdict.allowed) return rejected(verdict.reason)
 
         const matches =
-          candidate.codeHash === tokens.hashToken(code) ||
+          candidate.codeHash === secrets.hashToken(code) ||
           (devOtpCode !== null && code === devOtpCode)
         if (!matches) {
           await tx
@@ -290,7 +301,7 @@ export function createAuthService({ db, tokens, messaging, devOtpCode, now }: Au
 
         await convertPendingInvites(tx, userId, phone, at)
 
-        const { token, hash } = tokens.newSessionToken()
+        const { token, hash } = secrets.newSessionToken()
         await tx.insert(sessions).values({
           id: newUuidV7(at),
           userId,
@@ -315,7 +326,7 @@ export function createAuthService({ db, tokens, messaging, devOtpCode, now }: Au
      */
     async issueAccessToken(sessionToken: string, companyId: string): Promise<TokenResult> {
       return mintAccessToken(
-        eq(sessions.tokenHash, tokens.hashToken(sessionToken)),
+        eq(sessions.tokenHash, secrets.hashToken(sessionToken)),
         companyId,
         now(),
       )
@@ -349,7 +360,7 @@ export function createAuthService({ db, tokens, messaging, devOtpCode, now }: Au
       const [session] = await db
         .select({ id: sessions.id, userId: sessions.userId })
         .from(sessions)
-        .where(eq(sessions.tokenHash, tokens.hashToken(sessionToken)))
+        .where(eq(sessions.tokenHash, secrets.hashToken(sessionToken)))
         .limit(1)
       if (!session) return rejected('invalid or expired session')
 

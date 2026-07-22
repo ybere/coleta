@@ -10,9 +10,10 @@ import {
 } from '@coleta/contracts'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
-import { ACCESS_TOKEN_TTL_SECONDS, SESSION_TTL_DAYS } from '../../auth/tokens'
+import { SESSION_TTL_DAYS } from '../../auth/secrets'
 import { SESSION_COOKIE } from '../../plugins/auth'
 import type { AuthService } from './service'
+import { ACCESS_TOKEN_TTL_SECONDS } from './token-types'
 
 export interface AuthRoutesOptions {
   service: AuthService

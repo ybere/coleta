@@ -1,8 +1,9 @@
 import type { MemberSummary } from '@coleta/contracts'
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { TEST_HASH_SECRET } from '../../../test/support/auth'
 import { databaseConfigOf } from '../../../test/support/database-config'
-import { createTokens } from '../../auth/tokens'
+import { createSecrets } from '../../auth/secrets'
 import { createDb } from '../../db/client'
 import { runMigrations } from '../../db/migrate'
 import { companies, invites, memberships, users } from '../identity/schema'
@@ -25,13 +26,12 @@ let db: ReturnType<typeof createDb>['db']
 let close: () => Promise<void>
 let logged: string[]
 
-const SECRET = 'a-secret-long-enough-for-hs256-signing-0123456789'
-const tokens = createTokens(SECRET)
+const secrets = createSecrets(TEST_HASH_SECRET)
 
 const service = (at: Date = NOW) =>
   createAccessService({
     db,
-    tokens,
+    secrets,
     messaging: createDevMessaging((m) => logged.push(m)),
     now: () => at,
   })
@@ -200,7 +200,7 @@ describe('createInvite', () => {
     const invite = await onlyInvite()
     const token = lastToken()
     // A database dump must never contain a usable deep link.
-    expect(invite.tokenHash).toBe(tokens.hashToken(token))
+    expect(invite.tokenHash).toBe(secrets.hashToken(token))
     expect(invite.tokenHash).not.toBe(token)
   })
 
@@ -262,7 +262,7 @@ describe('resendInvite', () => {
     // message stops working the moment the new one is sent.
     expect(secondToken).not.toBe(firstToken)
     const after = await onlyInvite()
-    expect(after.tokenHash).toBe(tokens.hashToken(secondToken))
+    expect(after.tokenHash).toBe(secrets.hashToken(secondToken))
   })
 })
 

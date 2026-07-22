@@ -1,5 +1,6 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
-import type { Tokens } from '../../auth/tokens'
+import type { Secrets } from '../../auth/secrets'
+import type { TokenService } from '../../auth/token-service'
 import type { Db } from '../catalog/repository'
 import type { MessagingPort } from '../messaging/port'
 import { authRoutes } from './routes'
@@ -7,7 +8,10 @@ import { createAuthService } from './service'
 
 export interface AuthModuleOptions {
   db: Db
-  tokens: Tokens
+  /** Signs access tokens. */
+  tokens: TokenService
+  /** Mints and hashes the opaque credentials: session tokens and OTP codes. */
+  secrets: Secrets
   /** Null in production until the provider slice lands — request-otp rejects, nothing is logged. */
   messaging: MessagingPort | null
   cookieSecure: boolean
@@ -24,6 +28,7 @@ export const authModuleWith =
     const service = createAuthService({
       db: opts.db,
       tokens: opts.tokens,
+      secrets: opts.secrets,
       messaging: opts.messaging,
       devOtpCode,
       now: () => new Date(),

@@ -86,10 +86,23 @@ deliberately absent until the provider slice lands: the API boots, and `request-
 `rejected('messaging_unavailable')` — the dev stub that logs OTP codes never runs there. Outside
 production, `start()` mounts `devAuthModule` (`src/modules/auth/dev.ts`) — same interface as
 `authModule`, but `confirm-otp` also accepts the fixed dev master code `000000`. `buildApp` defaults
-to the production module, so the master code never exists in production, by construction. See
+to the production module, so the master code never exists in production, by construction.
+
+**Tokens are minted by a primitive that knows no domain.** `src/auth/token-service.ts` encodes and
+decodes arbitrary payloads under ONE algorithm for the whole system (Ed25519), and `src/auth/secrets.ts`
+handles the opaque credentials (session tokens, OTP codes, invite tokens — HMAC with a pepper, no JWT).
+The two are separate because they rotate on opposite schedules, and merging them is what used to make
+the signing key unrotatable. A module that needs a token of its own declares a **descriptor** — `kind`,
+TTL and a Zod payload schema — as `src/modules/auth/token-types.ts` does for the access token, and never
+edits a shared file. `decode` validates that schema rather than casting, checks the `kind`, and resolves
+the signing key from the token's `kid` transparently. Rotation is therefore additive: `AUTH_JWT_KEYS`
+holds a JWK Set, `AUTH_JWT_ACTIVE_KID` picks the signer, the other keys keep verifying, and
+`AUTH_HASH_SECRET` is now only the pepper root. Generate a key with
+`pnpm --filter @coleta/api keys:generate`; the API refuses to boot on an unusable key set. See
 [ADR-0004](docs/adr/0004-sessao-opaca-e-access-token-jwt.md),
-[ADR-0005](docs/adr/0005-transporte-do-refresh-token-por-superficie.md) and
-[ADR-0006](docs/adr/0006-mensageria-como-porta.md).
+[ADR-0005](docs/adr/0005-transporte-do-refresh-token-por-superficie.md),
+[ADR-0006](docs/adr/0006-mensageria-como-porta.md) and
+[ADR-0007](docs/adr/0007-token-service-generico-e-rotacao-de-chaves.md).
 
 The first company and its first admin are created by `pnpm --filter @coleta/api seed` — until the
 super-admin console exists, that script IS company creation, and the first admin cannot be invited

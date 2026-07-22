@@ -8,7 +8,8 @@ import {
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod'
-import { createTokens } from './auth/tokens'
+import { createSecrets } from './auth/secrets'
+import { createTokenService, type JwkSet } from './auth/token-service'
 import { loadConfig } from './config'
 import { createDb } from './db/client'
 import { accessModule } from './modules/access'
@@ -27,7 +28,11 @@ import { authPlugin } from './plugins/auth'
  */
 export function buildApp(opts: {
   db?: Db
-  authSecret: string
+  /** Ed25519 keys that sign access tokens; `activeKid` picks the one that signs (the rest still verify). */
+  jwtKeys: JwkSet
+  activeKid: string
+  /** Root of the pepper for stored hashes. Independent of the signing keys — they rotate differently. */
+  hashSecret: string
   cookieSecure: boolean
   corsOrigins?: string[]
   /**
@@ -80,18 +85,22 @@ export function buildApp(opts: {
 
   // Everything below needs a database: a health-only app stays db-free.
   if (opts.db) {
-    const tokens = createTokens(opts.authSecret)
+    // Throws here if the key set is unusable — a boot failure, not a first-login failure.
+    const tokens = createTokenService(opts.jwtKeys, opts.activeKid)
+    const secrets = createSecrets(opts.hashSecret)
     const messaging = opts.messaging ?? null
 
-    app.register(authPlugin, { db: opts.db, tokens })
+    app.register(authPlugin, { db: opts.db, tokens, secrets })
     app.register(opts.auth ?? authModule, {
       prefix: '/v1/auth',
       db: opts.db,
       tokens,
+      secrets,
       messaging,
       cookieSecure: opts.cookieSecure,
     })
-    app.register(accessModule, { prefix: '/v1/access', db: opts.db, tokens, messaging })
+    // Invites are opaque tokens looked up by hash — no JWT involved, so no signing key here.
+    app.register(accessModule, { prefix: '/v1/access', db: opts.db, secrets, messaging })
     app.register(catalogPlugin, { prefix: '/v1/catalog', db: opts.db })
     app.register(routesPlugin, { prefix: '/v1/routes', db: opts.db })
   }
@@ -104,7 +113,9 @@ export async function start() {
   const { db } = createDb(config.database)
   const app = buildApp({
     db,
-    authSecret: config.auth.tokenSecret,
+    jwtKeys: config.auth.jwtKeys,
+    activeKid: config.auth.activeKid,
+    hashSecret: config.auth.hashSecret,
     cookieSecure: config.auth.cookieSecure,
     corsOrigins: config.server.corsOrigins,
     trustProxy: config.server.trustProxy,

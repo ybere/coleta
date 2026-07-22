@@ -1,5 +1,5 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
-import type { Tokens } from '../../auth/tokens'
+import type { Secrets } from '../../auth/secrets'
 import type { Db } from '../catalog/repository'
 import type { MessagingPort } from '../messaging/port'
 import { accessQueries } from './queries'
@@ -8,7 +8,7 @@ import { createAccessService } from './service'
 
 export interface AccessModuleOptions {
   db: Db
-  tokens: Tokens
+  secrets: Secrets
   /** Null in production until the provider slice lands — invites reject, nothing is logged. */
   messaging: MessagingPort | null
 }
@@ -17,7 +17,7 @@ export const accessModule: FastifyPluginAsyncZod<AccessModuleOptions> = async (a
   const now = () => new Date()
   const service = createAccessService({
     db: opts.db,
-    tokens: opts.tokens,
+    secrets: opts.secrets,
     messaging: opts.messaging,
     now,
   })

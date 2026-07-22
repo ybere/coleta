@@ -6,8 +6,12 @@ O **refresh token** (a sessão) é **opaco**: 32 bytes aleatórios, guardado **h
 `sessions`, longo (**90 dias, TTL fixo**) e revogável. Ele é **cross-company** — não carrega
 `company_id`.
 
-O **access token** é um **JWT assinado** (HS256), curto (~15 min), com `session_id`, `user_id`,
+O **access token** é um **JWT assinado**, curto (~15 min), com `session_id`, `user_id`,
 `company_id` e `roles[]`. É self-contained: **autenticar um request não toca o banco**.
+
+> **Emenda ([ADR-0007](0007-token-service-generico-e-rotacao-de-chaves.md)):** a assinatura era HS256 com
+> uma chave só. Passou a ser **Ed25519**, com um conjunto de chaves e o `kid` no header, para permitir
+> rotação sem deslogar ninguém. A divisão de guards descrita aqui não mudou.
 
 O banco é consultado **no refresh**, não a cada requisição — que é onde a validade da sessão de fato
 importa. Uma sessão revogada não consegue forjar um access token novo.
