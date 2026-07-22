@@ -22,6 +22,7 @@ import { createDevMessaging } from './modules/messaging/dev-stub'
 import type { MessagingPort } from './modules/messaging/port'
 import { routesPlugin } from './modules/routes'
 import { authPlugin } from './plugins/auth'
+import { problemPlugin } from './plugins/problem'
 
 /**
  * Builds the app from values passed in — it never reads the environment, so tests can construct any
@@ -37,8 +38,8 @@ export function buildApp(opts: {
   cookieSecure: boolean
   corsOrigins?: string[]
   /**
-   * Omitted/null means "no way to reach a phone": request-otp and create-invite answer
-   * rejected('messaging_unavailable') and no code is generated or logged. `start()` wires the dev
+   * Omitted/null means "no way to reach a phone": requesting an OTP and creating an invite answer
+   * `503 messaging_unavailable` and no code is generated or logged. `start()` wires the dev
    * stub outside production and NOTHING in production — the OTP-in-the-log stub must not exist
    * there (ADR-0006).
    */
@@ -69,12 +70,17 @@ export function buildApp(opts: {
    */
   app.removeContentTypeParser('text/plain')
 
+  // Registered before everything that can fail, so nothing leaves this API in another error shape.
+  app.register(problemPlugin)
+
   // Registered first so a preflight is answered before anything else runs. The browser sends neither
   // Authorization nor the cookie on a preflight, which is exactly why CORS must not sit behind auth.
   app.register(cors, {
     // An explicit allowlist, never '*' — and with credentials on, the browser would refuse '*' anyway.
     origin: opts.corsOrigins ?? [],
-    methods: ['GET', 'POST', 'OPTIONS'],
+    // PATCH/PUT/DELETE are here because the surface is resource-oriented (ADR-0008). None of them is
+    // a CORS-"simple" method, so each one is preflighted — which is the gate doing its job, not a cost.
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Client-Type'],
     // The web authenticates with an httpOnly cookie, so the browser must be told it may attach it.
     credentials: true,

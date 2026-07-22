@@ -1,3 +1,4 @@
+import { SdkError } from '@coleta/sdk'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,10 +7,10 @@ import type { RouteFormValues } from './diff'
 import { RouteForm } from './RouteForm'
 
 const create = vi.fn()
-const describeRoute = vi.fn()
-const composeLocalities = vi.fn()
-const configureQuality = vi.fn()
-const sdk = { routes: { create, describe: describeRoute, composeLocalities, configureQuality } }
+const patch = vi.fn()
+const setLocalities = vi.fn()
+const setQuality = vi.fn()
+const sdk = { routes: { create, patch, setLocalities, setQuality } }
 
 const ROUTE_ID = '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5a01'
 const DRIVER_A = '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5a02'
@@ -40,14 +41,23 @@ const localities = [
   { id: LOC_B, name: 'Serra Azul', producers_count: 6 },
 ]
 
+// Every write answers with the route model itself now.
+const MODEL = {
+  name: 'Rota Sul',
+  weekday: 'tuesday' as const,
+  driver: { id: DRIVER_A, name: 'Antônio Silva' },
+  localities: [{ id: LOC_A, name: 'Vale Verde', producers_count: 8 }],
+  quality: { active: false, tests: [] },
+}
+
 beforeEach(() => {
-  for (const fn of [create, describeRoute, composeLocalities, configureQuality]) {
-    fn.mockReset().mockResolvedValue({ status: 'accepted', id: ROUTE_ID })
+  for (const fn of [create, patch, setLocalities, setQuality]) {
+    fn.mockReset().mockResolvedValue(MODEL)
   }
 })
 
 describe('RouteForm', () => {
-  it('issues only a describe when the name changed on Save', async () => {
+  it('issues only a PATCH when the name changed on Save', async () => {
     const user = userEvent.setup()
     const onSaved = vi.fn()
     renderWithProviders(
@@ -58,15 +68,16 @@ describe('RouteForm', () => {
     await user.clear(nameInput)
     await user.type(nameInput, 'Rota Nova')
     await user.click(screen.getByRole('button', { name: 'Salvar rota' }))
+    // The route is named by the path; the body carries only what changed.
     await waitFor(() => {
-      expect(describeRoute).toHaveBeenCalledWith({ id: ROUTE_ID, name: 'Rota Nova' })
+      expect(patch).toHaveBeenCalledWith(ROUTE_ID, { name: 'Rota Nova' })
     })
-    expect(composeLocalities).not.toHaveBeenCalled()
-    expect(configureQuality).not.toHaveBeenCalled()
+    expect(setLocalities).not.toHaveBeenCalled()
+    expect(setQuality).not.toHaveBeenCalled()
     expect(onSaved).toHaveBeenCalled()
   })
 
-  it('issues a compose-localities with the target set when a locality is toggled on', async () => {
+  it('PUTs the localities sub-resource with the target set when a locality is toggled on', async () => {
     const user = userEvent.setup()
     renderWithProviders(
       <RouteForm route={original} drivers={drivers} localities={localities} onSaved={vi.fn()} />,
@@ -75,14 +86,12 @@ describe('RouteForm', () => {
     await user.click(screen.getByRole('checkbox', { name: /Serra Azul/ }))
     await user.click(screen.getByRole('button', { name: 'Salvar rota' }))
     await waitFor(() => {
-      expect(composeLocalities).toHaveBeenCalledWith(
-        expect.objectContaining({ route_id: ROUTE_ID, locality_ids: [LOC_A, LOC_B] }),
-      )
+      expect(setLocalities).toHaveBeenCalledWith(ROUTE_ID, { locality_ids: [LOC_A, LOC_B] })
     })
-    expect(describeRoute).not.toHaveBeenCalled()
+    expect(patch).not.toHaveBeenCalled()
   })
 
-  it('enabling a test issues configure-quality with the full test set and updates the summary', async () => {
+  it('enabling a test PUTs the quality sub-resource with the full set and updates the summary', async () => {
     const user = userEvent.setup()
     renderWithProviders(
       <RouteForm route={original} drivers={drivers} localities={localities} onSaved={vi.fn()} />,
@@ -93,14 +102,11 @@ describe('RouteForm', () => {
     expect(screen.getByText(/Formulário de qualidade ativo · 1 teste/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Salvar rota' }))
     await waitFor(() => {
-      expect(configureQuality).toHaveBeenCalledWith(
-        expect.objectContaining({
-          route_id: ROUTE_ID,
-          tests: expect.arrayContaining([
-            expect.objectContaining({ type: 'temperature', enabled: true }),
-          ]),
-        }),
-      )
+      expect(setQuality).toHaveBeenCalledWith(ROUTE_ID, {
+        tests: expect.arrayContaining([
+          expect.objectContaining({ type: 'temperature', enabled: true }),
+        ]),
+      })
     })
   })
 
@@ -118,22 +124,24 @@ describe('RouteForm', () => {
         expect.objectContaining({ name: 'Rota Norte', locality_ids: [LOC_A] }),
       )
     })
-    expect(describeRoute).not.toHaveBeenCalled()
+    expect(patch).not.toHaveBeenCalled()
   })
 
-  it('surfaces the rejection reason', async () => {
-    describeRoute.mockResolvedValue({
-      status: 'rejected',
-      id: ROUTE_ID,
-      reason: 'driver not found',
-    })
+  it('surfaces the refusal code from a thrown SdkError', async () => {
+    const code = 'driver not found'
+    patch.mockRejectedValue(
+      new SdkError(404, { type: `/errors/${code}`, title: code, status: 404, code }),
+    )
     const user = userEvent.setup()
     renderWithProviders(
       <RouteForm route={original} drivers={drivers} localities={localities} onSaved={vi.fn()} />,
       { sdk },
     )
-    await user.selectOptions(screen.getByLabelText('Motorista responsável'), DRIVER_B)
+    const nameInput = screen.getByLabelText('Nome')
+    await user.clear(nameInput)
+    await user.type(nameInput, 'Rota Nova')
     await user.click(screen.getByRole('button', { name: 'Salvar rota' }))
+
     expect(await screen.findByRole('alert')).toHaveTextContent('driver not found')
   })
 })

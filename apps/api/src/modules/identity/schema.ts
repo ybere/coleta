@@ -126,7 +126,7 @@ export const invites = pgTable(
 
 /**
  * sessions — the long, CROSS-COMPANY refresh credential. The TTL is FIXED: `expires_at` is written once
- * at confirm-otp and never extended, so after 90 days the user re-authenticates by OTP. `last_activity_at`
+ * at OTP confirmation and never extended, so after 90 days the user re-authenticates by OTP. `last_activity_at`
  * is metadata for the future sessions screen; it feeds no decision.
  *
  * `token_hash` and never the token: if the database leaks, the rows are not reusable credentials.
@@ -161,8 +161,10 @@ export const sessions = pgTable(
  * otp_codes — this table IS the rate limit. Cooldown, hourly cap and attempt cap are all count queries
  * over it, scoped by phone AND by IP (see @coleta/core `checkOtpSend` / `checkOtpAttempt`).
  *
- * The row id IS the command id the client sent (idempotency: a network retry of the same request-otp
- * hits the PK and is answered `duplicate`, not a second code).
+ * The row id is minted by the SERVER. It used to be the command id the client sent, so a retry hit the
+ * PK and was answered `duplicate` instead of sending a second code. `POST /v1/auth/otp` dispatches a
+ * message and is therefore not idempotent: a retry is answered by the cooldown (429), which is the
+ * honest answer and costs no second message either (ADR-0008).
  *
  * The code is stored as an HMAC, never in the clear: 6 digits is a million combinations, which a plain
  * hash in a leaked dump gives up instantly. The HMAC key is the server secret, so the dump alone is useless.

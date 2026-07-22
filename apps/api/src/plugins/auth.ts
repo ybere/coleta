@@ -1,7 +1,8 @@
 import type { Role } from '@coleta/contracts'
-import type { FastifyReply, FastifyRequest } from 'fastify'
+import type { FastifyRequest } from 'fastify'
 import fp from 'fastify-plugin'
 import type { TokenService } from '../auth/token-service'
+import { reject } from '../lib/domain-error'
 import { accessToken } from '../modules/auth/token-types'
 
 declare module 'fastify' {
@@ -17,11 +18,11 @@ declare module 'fastify' {
    */
   interface FastifyInstance {
     /** No company yet: identifies the USER across all of them. Authenticated by the session. */
-    requireSession: (req: FastifyRequest, reply: FastifyReply) => Promise<void>
+    requireSession: (req: FastifyRequest) => Promise<void>
     /** Narrows to ONE company: guarantees a trustworthy `req.company_id` — the tenant every query filters by. */
-    requireCompanyScope: (req: FastifyRequest, reply: FastifyReply) => Promise<void>
+    requireCompanyScope: (req: FastifyRequest) => Promise<void>
     /** Narrows to a role WITHIN that company. Layers on top of requireCompanyScope. */
-    requireRole: (role: Role) => (req: FastifyRequest, reply: FastifyReply) => Promise<void>
+    requireRole: (role: Role) => (req: FastifyRequest) => Promise<void>
   }
 }
 
@@ -59,7 +60,7 @@ const bearerFrom = (header: string | undefined): string | undefined =>
  * so both are exercised in test/auth-guards.test.ts without one.
  *
  * NEITHER is a global hook. Both are decorators, attached per route as a `preHandler`, so a route with no
- * guard has no guard: `request-otp` and `confirm-otp` are reachable unauthenticated by construction.
+ * guard has no guard: `POST /v1/auth/otp` and `/otp/confirm` are reachable unauthenticated by construction.
  */
 export const authPlugin = fp<AuthPluginOptions>(async (app, { tokens, sessions }) => {
   // Fastify 5 forbids a reference-type default on decorateRequest (it would be shared across requests).
@@ -69,28 +70,30 @@ export const authPlugin = fp<AuthPluginOptions>(async (app, { tokens, sessions }
   app.decorateRequest('company_id', '')
   app.decorateRequest('roles')
 
-  app.decorate('requireSession', async (req: FastifyRequest, reply: FastifyReply) => {
+  // The guards THROW rather than reply: the problem plugin owns the response shape, so a refusal here
+  // and a refusal in a service come out of the API identical (ADR-0008).
+  app.decorate('requireSession', async (req: FastifyRequest) => {
     // The cookie first: on the web it is the only credential, and it is the one JavaScript cannot forge
     // out of a stolen access token.
     const presented = req.cookies[SESSION_COOKIE] ?? bearerFrom(req.headers.authorization)
-    if (!presented) return reply.code(401).send({ message: 'authentication required' })
+    if (!presented) reject('authentication required')
 
     const session = await sessions.authenticateSession(presented, new Date())
-    if (!session) return reply.code(401).send({ message: 'invalid or expired session' })
+    if (!session) reject('invalid or expired session')
 
     req.session_id = session.session_id
     req.user_id = session.user_id
   })
 
-  app.decorate('requireCompanyScope', async (req: FastifyRequest, reply: FastifyReply) => {
+  app.decorate('requireCompanyScope', async (req: FastifyRequest) => {
     const presented = bearerFrom(req.headers.authorization)
-    if (!presented) return reply.code(401).send({ message: 'authentication required' })
+    if (!presented) reject('authentication required')
 
     // Transparent: the token names its own signing key, so a token minted before a key rotation still
     // decodes here without this guard knowing a rotation happened.
     const claims = await tokens.decode(accessToken, presented)
     // An opaque session token is not a JWT: decoding fails and returns null. Same landing spot.
-    if (!claims) return reply.code(401).send({ message: 'invalid or expired access token' })
+    if (!claims) reject('invalid or expired access token')
 
     req.session_id = claims.session_id
     req.user_id = claims.user_id
@@ -98,9 +101,7 @@ export const authPlugin = fp<AuthPluginOptions>(async (app, { tokens, sessions }
     req.roles = claims.roles
   })
 
-  app.decorate('requireRole', (role: Role) => async (req: FastifyRequest, reply: FastifyReply) => {
-    if (!req.roles?.includes(role)) {
-      return reply.code(403).send({ message: `role '${role}' required` })
-    }
+  app.decorate('requireRole', (role: Role) => async (req: FastifyRequest) => {
+    if (!req.roles?.includes(role)) reject('role required', `role '${role}' required`)
   })
 })

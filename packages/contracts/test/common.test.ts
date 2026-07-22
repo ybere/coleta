@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { commandResult, cursorParams, paginated, uuidV7 } from '../src'
+import { cursorParams, paginated, resourceParams, setActive, uuidV7 } from '../src'
 
 const V7 = '018f3e2a-7c3a-7b4e-89ab-1c2d3e4f5a6b'
 const V4 = '550e8400-e29b-41d4-a716-446655440000'
@@ -36,18 +36,18 @@ describe('cursorParams', () => {
   })
 })
 
-describe('commandResult', () => {
-  it('parses all four states', () => {
-    expect(commandResult.parse({ status: 'accepted', id: V7 }).status).toBe('accepted')
-    expect(
-      commandResult.parse({ status: 'accepted-with-flag', id: V7, flags: ['geo'] }).status,
-    ).toBe('accepted-with-flag')
-    expect(commandResult.parse({ status: 'duplicate', id: V7 }).status).toBe('duplicate')
-    expect(commandResult.parse({ status: 'rejected', id: V7, reason: 'bad' }).status).toBe(
-      'rejected',
-    )
+describe('resourceParams', () => {
+  it('accepts a v7 id — every /{id} route validates its path this way', () => {
+    expect(resourceParams.parse({ id: V7 }).id).toBe(V7)
   })
-  it('rejects an unknown status', () => {
-    expect(commandResult.safeParse({ status: 'weird', id: V7 }).success).toBe(false)
+  it('rejects a v4 id in the path, before any handler runs', () => {
+    expect(resourceParams.safeParse({ id: V4 }).success).toBe(false)
+  })
+})
+
+describe('setActive', () => {
+  it('demands an explicit boolean — omitting it is not "toggle"', () => {
+    expect(setActive.parse({ active: false }).active).toBe(false)
+    expect(setActive.safeParse({}).success).toBe(false)
   })
 })

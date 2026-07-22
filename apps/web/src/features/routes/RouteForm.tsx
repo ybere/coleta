@@ -2,7 +2,7 @@ import type { QualityEvidence, QualityTest, QualityTestType } from '@coleta/cont
 import { type FormEvent, useState } from 'react'
 import { uuidv7 } from '../../lib/ids'
 import { useSdk } from '../../providers/app'
-import { planRouteCommands, type RouteFormValues, runRoutePlan } from './diff'
+import { planRouteWrites, type RouteFormValues, runRoutePlan } from './diff'
 import { TEST_LABEL, WEEKDAY_LABEL } from './hooks'
 
 export type DriverOption = { id: string; name: string }
@@ -75,22 +75,20 @@ export function RouteForm({ route, drivers, localities, onSaved }: RouteFormProp
     event.preventDefault()
     setError(null)
     setSaving(true)
-    const plan = planRouteCommands(route, values)
+    const plan = planRouteWrites(route, values)
     if (plan.length === 0) {
       setSaving(false)
       onSaved?.()
       return
     }
-    const outcome = await runRoutePlan(sdk.routes, plan)
+    const outcome = await runRoutePlan(sdk.routes, values.id, plan)
     setSaving(false)
     if (outcome.ok) {
       onSaved?.()
       return
     }
-    const rejected = outcome.rejected
-    setError(
-      rejected && rejected.status === 'rejected' ? rejected.reason : 'Não foi possível salvar',
-    )
+    // The problem code is the stable machine-readable half; it doubles as the fallback message.
+    setError(outcome.code ?? 'Não foi possível salvar')
   }
 
   return (

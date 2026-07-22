@@ -1,8 +1,14 @@
 import type { Role } from '@coleta/contracts'
+import { SdkError } from '@coleta/sdk'
 import { type FormEvent, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useCreateInvite } from './hooks'
 
+/**
+ * Keyed by the API's problem CODE — the very strings the rejections used to carry as `reason`, kept
+ * literally through the move to problem+json precisely so this table did not have to be rewritten
+ * (ADR-0008).
+ */
 const REASONS: Record<string, string> = {
   'already a member': 'Esse telefone já é membro da empresa.',
   'already invited': 'Esse telefone já tem um convite pendente.',
@@ -25,13 +31,17 @@ export function InviteForm() {
   async function submit(event: FormEvent) {
     event.preventDefault()
     setError(undefined)
-    const result = await createInvite.mutateAsync({
-      phone: { country_code: '+55', number },
-      name: name || undefined,
-      roles: roles as [Role, ...Role[]],
-    })
-    if (result.status === 'rejected') {
-      return setError(REASONS[result.reason] ?? result.reason)
+    try {
+      await createInvite.mutateAsync({
+        phone: { country_code: '+55', number },
+        name: name || undefined,
+        roles: roles as [Role, ...Role[]],
+      })
+    } catch (caught) {
+      if (caught instanceof SdkError && caught.code) {
+        return setError(REASONS[caught.code] ?? caught.code)
+      }
+      return setError('Não foi possível convidar')
     }
     navigate('/team')
   }

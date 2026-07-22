@@ -51,26 +51,20 @@ export function useCreateInvite() {
 
 export function useResendInvite() {
   const sdk = useSdk()
-  return useTeamCommand((inviteId: string) =>
-    sdk.access.resendInvite({ id: uuidv7(), invite_id: inviteId }),
-  )
+  return useTeamCommand((inviteId: string) => sdk.access.resendInvite(inviteId))
 }
 
 export function useSetRoles() {
   const sdk = useSdk()
   return useTeamCommand(
     (input: { membershipId: string; roles: ['admin' | 'driver', ...('admin' | 'driver')[]] }) =>
-      sdk.access.setRoles({ id: uuidv7(), membership_id: input.membershipId, roles: input.roles }),
+      sdk.access.setMemberRoles(input.membershipId, { roles: input.roles }),
   )
 }
 
 export function useSetMembershipStatus() {
   const sdk = useSdk()
   return useTeamCommand((input: { membershipId: string; active: boolean }) =>
-    sdk.access.setMembershipStatus({
-      id: uuidv7(),
-      membership_id: input.membershipId,
-      active: input.active,
-    }),
+    sdk.access.setMemberActive(input.membershipId, { active: input.active }),
   )
 }

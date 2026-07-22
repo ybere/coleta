@@ -5,24 +5,29 @@ import { renderWithProviders } from '../../../test/render'
 import { RouteFormPage } from './RouteFormPage'
 
 const create = vi.fn()
-const describeRoute = vi.fn()
-const composeLocalities = vi.fn()
-const configureQuality = vi.fn()
-const editor = vi.fn()
-const sdk = {
-  routes: { create, describe: describeRoute, composeLocalities, configureQuality, editor },
-}
+const patch = vi.fn()
+const setLocalities = vi.fn()
+const setQuality = vi.fn()
+const formOptions = vi.fn()
+const get = vi.fn()
+const sdk = { routes: { create, patch, setLocalities, setQuality, formOptions, get } }
 
-const ROUTE_ID = '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5a01'
 const DRIVER_A = '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5a02'
 const DRIVER_B = '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5a03'
 const LOC_A = '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5aaa'
 
 beforeEach(() => {
-  for (const fn of [create, describeRoute, composeLocalities, configureQuality]) {
-    fn.mockReset().mockResolvedValue({ status: 'accepted', id: ROUTE_ID })
+  for (const fn of [create, patch, setLocalities, setQuality]) {
+    fn.mockReset().mockResolvedValue({
+      name: 'Rota Norte',
+      weekday: 'monday',
+      driver: { id: DRIVER_A, name: 'Antônio Silva' },
+      localities: [],
+      quality: { active: false, tests: [] },
+    })
   }
-  editor.mockReset().mockResolvedValue({
+  get.mockReset()
+  formOptions.mockReset().mockResolvedValue({
     weekday_options: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'],
     available_drivers: [
       { id: DRIVER_A, name: 'Antônio Silva' },
@@ -37,7 +42,7 @@ describe('RouteFormPage (creation mode)', () => {
     const user = userEvent.setup()
     renderWithProviders(<RouteFormPage />, { sdk })
 
-    // The page must block on the editor query even without an :id, so the form only mounts
+    // The page must block on the form-options query even without an :id, so the form only mounts
     // once the drivers universe has arrived — otherwise the lazy driver_id freezes at ''.
     await screen.findByRole('heading', { name: 'Nova rota' })
 

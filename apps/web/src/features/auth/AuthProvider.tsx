@@ -1,7 +1,6 @@
 import type { CompanySummary, Role } from '@coleta/contracts'
 import { useQueryClient } from '@tanstack/react-query'
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react'
-import { uuidv7 } from '../../lib/ids'
 import { useSdk } from '../../providers/app'
 
 /**
@@ -22,7 +21,7 @@ const PENDING_LOGOUT_STORAGE_KEY = 'coleta:pending-logout'
 /**
  * The access token lives in RAM and nowhere else, so a reload throws it away — and that is the design,
  * not a bug (ADR-0005). What survives is the httpOnly cookie, which JavaScript cannot see. So on boot we
- * simply ASK the API who we are: if the cookie is still good, `my-companies` answers; if not, it 401s and
+ * simply ASK the API who we are: if the cookie is still good, `GET /v1/auth/me/companies` answers; if not, it 401s and
  * we are signed out. That single call is the whole silent-refresh.
  */
 export type AuthStatus = 'loading' | 'signed-out' | 'choosing-company' | 'signed-in'
@@ -64,17 +63,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (companyId: string) => {
       // A fresh attempt owns the message: clear any prior failure before we know this one's outcome.
       setAuthError(null)
-      // issueAccessToken THROWS SdkError on 401/500/network (only the HTTP-200 domain rejection
-      // resolves). Either way the pick did not complete: stay on the picker, leave company state as is.
-      let result: Awaited<ReturnType<typeof sdk.auth.issueAccessToken>>
+      // issueAccessToken THROWS SdkError on any failure — a refusal is a 401/403 now, not a field
+      // inside a 200 (ADR-0008). Either way the pick did not complete: stay on the picker, leave
+      // company state as it was.
       try {
-        result = await sdk.auth.issueAccessToken({ id: uuidv7(), company_id: companyId })
+        await sdk.auth.issueAccessToken({ company_id: companyId })
       } catch {
-        setAuthError(SIGN_IN_ERROR)
-        setStatus('choosing-company')
-        return
-      }
-      if (!('access_token' in result)) {
         setAuthError(SIGN_IN_ERROR)
         setStatus('choosing-company')
         return
@@ -93,7 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   /**
-   * After confirm-otp or the boot refresh. One company is chosen for the user; a remembered one is
+   * After the OTP confirmation or the boot refresh. One company is chosen for the user; a remembered one is
    * chosen again; zero or several-without-memory need a decision.
    */
   const signIn = useCallback(
@@ -109,20 +103,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       // A THROW here (dead/revoked cookie, 500, network) must NOT leave the boot effect hanging on
       // 'loading' forever — a failed silent-refresh lands on the login screen, like any signed-out user.
-      let result: Awaited<ReturnType<typeof sdk.auth.issueAccessToken>>
       try {
-        result = await sdk.auth.issueAccessToken({
-          id: uuidv7(),
-          company_id: target.company_id,
-        })
+        await sdk.auth.issueAccessToken({ company_id: target.company_id })
       } catch {
         // The bounce to login is otherwise unexplained: carry a reason so the login screen can show it.
         setAuthError(SIGN_IN_ERROR)
         setStatus('signed-out')
-        return
-      }
-      if (!('access_token' in result)) {
-        setStatus('choosing-company')
         return
       }
       // Same as chooseCompany: the fresh mint supersedes any pending revocation of the OLD session.
@@ -139,7 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // But the SERVER session is another matter: if the revocation reaches the server the latch is cleared;
     // if it THROWS (network down) the server session + cookie survive, so we latch a retry for next boot.
     try {
-      await sdk.auth.endSession({ id: uuidv7(), scope: 'current' })
+      await sdk.auth.endSession({ scope: 'current' })
       localStorage.removeItem(PENDING_LOGOUT_STORAGE_KEY)
     } catch {
       localStorage.setItem(PENDING_LOGOUT_STORAGE_KEY, '1')
@@ -161,7 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // the login screen either way. Silent-refreshing here would sign a bounced-out user right back in.
     if (localStorage.getItem(PENDING_LOGOUT_STORAGE_KEY) === '1') {
       sdk.auth
-        .endSession({ id: uuidv7(), scope: 'current' })
+        .endSession({ scope: 'current' })
         .then(() => {
           // The server confirmed the session is gone: the next boot may refresh normally.
           localStorage.removeItem(PENDING_LOGOUT_STORAGE_KEY)

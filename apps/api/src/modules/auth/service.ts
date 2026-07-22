@@ -1,8 +1,9 @@
-import type { ClientHints, CompanySummary, Phone, Role } from '@coleta/contracts'
+import type { ClientHints, CompanySummary, Phone, ProblemCode, Role } from '@coleta/contracts'
 import { checkOtpAttempt, checkOtpSend, OTP_POLICY } from '@coleta/core'
 import { and, desc, eq, gt, type SQL, sql } from 'drizzle-orm'
 import { SESSION_TTL_DAYS, type Secrets } from '../../auth/secrets'
 import type { TokenService } from '../../auth/token-service'
+import { reject } from '../../lib/domain-error'
 import { newUuidV7 } from '../../lib/ids'
 import type { Db, Transaction } from '../catalog/repository'
 import { ensureUserByPhone, liveSession } from '../identity/repository'
@@ -10,20 +11,21 @@ import { companies, invites, memberships, otpCodes, sessions, users } from '../i
 import type { MessagingPort } from '../messaging/port'
 import { accessToken } from './token-types'
 
-type AuthResult =
-  | { status: 'accepted' }
-  | { status: 'duplicate' }
-  | { status: 'rejected'; reason: string }
+/**
+ * The service THROWS a DomainError on a refusal now, so its return types describe success only. The
+ * `reason` strings the OTP policy produces (`cooldown`, `hourly-cap`, `expired`, …) survive verbatim
+ * as problem codes, which is what keeps the login screen's message table valid (ADR-0008).
+ */
+interface ConfirmResult {
+  session_token: string
+  companies: CompanySummary[]
+}
 
-type ConfirmResult =
-  | { status: 'accepted'; session_token: string; companies: CompanySummary[] }
-  | { status: 'rejected'; reason: string }
-
-type TokenResult =
-  | { status: 'accepted'; access_token: string; company_id: string; roles: Role[] }
-  | { status: 'rejected'; reason: string }
-
-const rejected = (reason: string) => ({ status: 'rejected' as const, reason })
+interface TokenResult {
+  access_token: string
+  company_id: string
+  roles: Role[]
+}
 
 /**
  * Turns every pending, unexpired invite for this phone into a membership. THE one conversion path:
@@ -80,11 +82,11 @@ export interface AuthServiceDeps {
   secrets: Secrets
   /**
    * NULL means "no way to reach a phone" — which is production until the provider slice lands.
-   * With a null port, request-otp rejects up front and no code is ever generated or logged.
+   * With a null port, requesting a code refuses up front and none is ever generated or logged.
    */
   messaging: MessagingPort | null
   /**
-   * A code that confirm-otp accepts in addition to the real one. Only the dev auth module (dev.ts)
+   * A code that OTP confirmation accepts in addition to the real one. Only the dev auth module (dev.ts)
    * passes a non-null value; the production module always passes null. Independent of `messaging`:
    * the day a real provider lands, messaging becomes non-null in production and this must not come along.
    */
@@ -131,7 +133,7 @@ export function createAuthService({
       .from(sessions)
       .where(and(sessionFilter, liveSession(at)))
       .limit(1)
-    if (!session) return rejected('invalid or expired session')
+    if (!session) reject('invalid or expired session')
 
     const [membership] = await db
       .select({ roles: memberships.roles })
@@ -144,7 +146,7 @@ export function createAuthService({
         ),
       )
       .limit(1)
-    if (!membership) return rejected('no membership in this company')
+    if (!membership) reject('no membership in this company')
 
     const roles = membership.roles as Role[]
     const access_token = await tokens.encode(
@@ -152,7 +154,7 @@ export function createAuthService({
       { session_id: session.id, user_id: session.userId, company_id: companyId, roles },
       at,
     )
-    return { status: 'accepted', access_token, company_id: companyId, roles }
+    return { access_token, company_id: companyId, roles }
   }
 
   return {
@@ -166,27 +168,22 @@ export function createAuthService({
      * the hourly cap silently become "whatever fits in a race window", which is SMS pumping (real
      * money) the day a paid provider is behind the port.
      */
-    async requestOtp(id: string, phone: Phone, ip: string | undefined): Promise<AuthResult> {
-      if (!messaging) return rejected('messaging_unavailable')
+    async requestOtp(phone: Phone, ip: string | undefined): Promise<void> {
+      if (!messaging) reject('messaging_unavailable')
       const at = now()
       const hourAgo = new Date(at.getTime() - 3_600_000)
+      // The row id is minted HERE. It used to come from the client, so that a retried command could
+      // be recognised as its own duplicate; a POST that dispatches a message is not idempotent, and
+      // the cooldown below is the honest answer to a retry (429, not a silent success).
+      const id = newUuidV7(at)
 
-      const outcome = await db.transaction(async (tx) => {
+      const code = await db.transaction(async (tx) => {
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtext(${`otp-phone:${phone.country_code}${phone.number}`}))`,
         )
         if (ip) {
           await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`otp-ip:${ip}`}))`)
         }
-
-        // The command id IS the row id: a network retry of the same command finds its own row and is
-        // a duplicate, NOT a cooldown rejection — this check must come before the rate limit.
-        const [already] = await tx
-          .select({ id: otpCodes.id })
-          .from(otpCodes)
-          .where(eq(otpCodes.id, id))
-          .limit(1)
-        if (already) return { status: 'duplicate' as const }
 
         const byPhone = await tx
           .select({ sentAt: otpCodes.createdAt })
@@ -199,7 +196,7 @@ export function createAuthService({
             ),
           )
         const phoneVerdict = checkOtpSend({ recentSends: byPhone, now: at })
-        if (!phoneVerdict.allowed) return rejected(phoneVerdict.reason)
+        if (!phoneVerdict.allowed) reject(phoneVerdict.reason as ProblemCode)
 
         if (ip) {
           const byIp = await tx
@@ -207,7 +204,7 @@ export function createAuthService({
             .from(otpCodes)
             .where(and(eq(otpCodes.requestIp, ip), gt(otpCodes.createdAt, hourAgo)))
           const ipVerdict = checkOtpSend({ recentSends: byIp, now: at })
-          if (!ipVerdict.allowed) return rejected(ipVerdict.reason)
+          if (!ipVerdict.allowed) reject(ipVerdict.reason as ProblemCode)
         }
 
         const { code, hash } = secrets.newOtpCode()
@@ -224,10 +221,8 @@ export function createAuthService({
           expiresAt: new Date(at.getTime() + OTP_POLICY.expiryMinutes * 60_000),
           requestIp: ip ?? null,
         })
-        return { status: 'accepted' as const, code }
+        return code
       })
-
-      if (outcome.status !== 'accepted') return outcome
 
       // Delivery happens OUTSIDE the transaction: no lock held during provider I/O, and a rolled-back
       // insert never leaks a code into a message.
@@ -235,9 +230,8 @@ export function createAuthService({
         requester_key: `otp:${id}`,
         template: 'otp',
         phone,
-        params: { code: outcome.code },
+        params: { code },
       })
-      return { status: 'accepted' }
     },
 
     /**
@@ -246,14 +240,19 @@ export function createAuthService({
      * even with a single company. One path, no special case (ADR-0004).
      */
     async confirmOtp(
-      _id: string,
       phone: Phone,
       code: string,
       context: { clientHints?: ClientHints; userAgent?: string; ip?: string },
     ): Promise<ConfirmResult> {
       const at = now()
 
-      return db.transaction(async (tx) => {
+      /**
+       * The refusal is RETURNED from the transaction and thrown after it commits, never thrown from
+       * inside it. A wrong code has to increment the attempt counter, and an exception would roll that
+       * increment back — silently disarming the 5-attempt lock, which is the only thing standing
+       * between a 6-digit code and a brute force.
+       */
+      const outcome = await db.transaction(async (tx): Promise<ConfirmResult | ProblemCode> => {
         // FOR UPDATE is the attempt cap's integrity: without it, N concurrent confirms all read
         // `attempts = 4`, all pass the gate, and the "5 attempts" bound becomes 5 + concurrency —
         // exactly the extra guesses a 6-digit space cannot afford. A blocked transaction re-reads the
@@ -273,7 +272,7 @@ export function createAuthService({
 
         // Deliberately the SAME reason as a wrong code: "no code was requested" would tell a caller
         // whether someone recently tried to sign in with this phone.
-        if (!candidate) return rejected('invalid code')
+        if (!candidate) return 'invalid code'
 
         const verdict = checkOtpAttempt({
           attempts: candidate.attempts,
@@ -281,7 +280,7 @@ export function createAuthService({
           consumedAt: candidate.consumedAt,
           now: at,
         })
-        if (!verdict.allowed) return rejected(verdict.reason)
+        if (!verdict.allowed) return verdict.reason as ProblemCode
 
         const matches =
           candidate.codeHash === secrets.hashToken(code) ||
@@ -291,7 +290,7 @@ export function createAuthService({
             .update(otpCodes)
             .set({ attempts: sql`${otpCodes.attempts} + 1` })
             .where(eq(otpCodes.id, candidate.id))
-          return rejected('invalid code')
+          return 'invalid code'
         }
 
         await tx.update(otpCodes).set({ consumedAt: at }).where(eq(otpCodes.id, candidate.id))
@@ -312,12 +311,11 @@ export function createAuthService({
           expiresAt: new Date(at.getTime() + SESSION_TTL_DAYS * 86_400_000),
         })
 
-        return {
-          status: 'accepted' as const,
-          session_token: token,
-          companies: await companiesOf(tx, userId),
-        }
+        return { session_token: token, companies: await companiesOf(tx, userId) }
       })
+
+      if (typeof outcome === 'string') reject(outcome)
+      return outcome
     },
 
     /**
@@ -341,34 +339,35 @@ export function createAuthService({
       return mintAccessToken(eq(sessions.id, sessionId), companyId, now())
     },
 
-    /** endSession, keyed by the id the guard resolved. */
+    /**
+     * DELETE the session, keyed by the id the guard resolved. `current` kills this device; `all` is
+     * the panic button. Already-issued JWTs die within 15 minutes either way.
+     */
     async endSessionById(
       sessionId: string,
       userId: string,
       scope: 'current' | 'all',
-    ): Promise<AuthResult> {
+    ): Promise<void> {
       await db
         .update(sessions)
         .set({ revokedAt: now() })
         .where(scope === 'all' ? eq(sessions.userId, userId) : eq(sessions.id, sessionId))
-      return { status: 'accepted' }
     },
 
-    /** `current` kills this device; `all` is the panic button. Already-issued JWTs die within 15 minutes. */
-    async endSession(sessionToken: string, scope: 'current' | 'all'): Promise<AuthResult> {
+    /** Same, keyed by the raw token — the seed CLI and the tests reach a session this way. */
+    async endSession(sessionToken: string, scope: 'current' | 'all'): Promise<void> {
       const at = now()
       const [session] = await db
         .select({ id: sessions.id, userId: sessions.userId })
         .from(sessions)
         .where(eq(sessions.tokenHash, secrets.hashToken(sessionToken)))
         .limit(1)
-      if (!session) return rejected('invalid or expired session')
+      if (!session) reject('invalid or expired session')
 
       await db
         .update(sessions)
         .set({ revokedAt: at })
         .where(scope === 'all' ? eq(sessions.userId, session.userId) : eq(sessions.id, session.id))
-      return { status: 'accepted' }
     },
 
     async profile(userId: string, roles: Role[]) {

@@ -1,3 +1,4 @@
+import { SdkError } from '@coleta/sdk'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -35,7 +36,7 @@ const renderLogin = (sdk: never) =>
 describe('LoginPage', () => {
   it('asks for the phone first, then the code', async () => {
     const user = userEvent.setup()
-    const requestOtp = vi.fn().mockResolvedValue({ status: 'accepted' })
+    const requestOtp = vi.fn().mockResolvedValue(undefined)
     renderLogin(sdkWith(requestOtp, vi.fn()))
 
     await user.type(await screen.findByLabelText(/telefone/i), '11987654321')
@@ -47,9 +48,16 @@ describe('LoginPage', () => {
     )
   })
 
-  it('shows the rejection reason instead of pretending it worked', async () => {
+  it('shows the refusal message instead of pretending it worked', async () => {
     const user = userEvent.setup()
-    const requestOtp = vi.fn().mockResolvedValue({ status: 'rejected', reason: 'cooldown' })
+    const requestOtp = vi.fn().mockRejectedValue(
+      new SdkError(429, {
+        type: '/errors/cooldown',
+        title: 'Cooldown',
+        status: 429,
+        code: 'cooldown',
+      }),
+    )
     renderLogin(sdkWith(requestOtp, vi.fn()))
 
     await user.type(await screen.findByLabelText(/telefone/i), '11987654321')
@@ -61,8 +69,15 @@ describe('LoginPage', () => {
 
   it('surfaces a wrong code without losing the step', async () => {
     const user = userEvent.setup()
-    const requestOtp = vi.fn().mockResolvedValue({ status: 'accepted' })
-    const confirmOtp = vi.fn().mockResolvedValue({ status: 'rejected', reason: 'invalid code' })
+    const requestOtp = vi.fn().mockResolvedValue(undefined)
+    const confirmOtp = vi.fn().mockRejectedValue(
+      new SdkError(401, {
+        type: '/errors/invalid-code',
+        title: 'Invalid code',
+        status: 401,
+        code: 'invalid code',
+      }),
+    )
     renderLogin(sdkWith(requestOtp, confirmOtp))
 
     await user.type(await screen.findByLabelText(/telefone/i), '11987654321')

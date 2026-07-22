@@ -2,7 +2,6 @@ import { createSdk } from '@coleta/sdk'
 import { SdkProvider } from '@coleta/sdk/react'
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react'
 import type { AppConfig } from '../config'
-import { uuidv7 } from '../lib/ids'
 import { createSecureTokenStore, restoreSession } from '../lib/tokenStore'
 
 /**
@@ -70,8 +69,10 @@ export function AppProviders({ config, children }: { config: AppConfig; children
       if (!(await restoreSession(store))) return 'signed-out'
       const companyId = store.getCompanyId()
       if (!companyId) return 'signed-out'
-      const result = await sdk.auth.issueAccessToken({ id: uuidv7(), company_id: companyId })
-      return 'access_token' in result ? 'signed-in' : 'signed-out'
+      // A refusal THROWS now (401/403), and the .catch below lands it on 'signed-out' — the same
+      // place a dead session used to land through the rejected branch (ADR-0008).
+      await sdk.auth.issueAccessToken({ company_id: companyId })
+      return 'signed-in'
     })()
       .catch((): SessionStatus => 'signed-out')
       .then((next) => {

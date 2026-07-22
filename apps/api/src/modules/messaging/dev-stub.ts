@@ -5,8 +5,8 @@ import type { DeliverInput, MessagingPort } from './port'
  * developer reads the OTP and signs in, and it is how the end-to-end test signs in.
  *
  * Acceptable precisely because it does not exist in production: `start()` wires this stub only outside
- * production and passes `messaging: null` there, which makes `request-otp` answer
- * `rejected('messaging_unavailable')` without ever generating (or logging) a code. The real provider
+ * production and passes `messaging: null` there, which makes `POST /v1/auth/otp` answer
+ * `503 messaging_unavailable` without ever generating (or logging) a code. The real provider
  * slice replaces the null with a port — and no caller changes.
  *
  * Every call is dispatched: a resend with the same key is a deliberate re-dispatch of the same logical

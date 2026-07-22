@@ -1,10 +1,12 @@
 import {
+  type AccessTokenResult,
   accessTokenResult,
   type ConfirmOtp,
+  type ConfirmOtpResult,
   confirmOtp,
   confirmOtpResult,
-  type EndSession,
-  endSession,
+  type EndSessionQuery,
+  endSessionQuery,
   type IssueAccessToken,
   issueAccessToken,
   myCompaniesResult,
@@ -12,20 +14,7 @@ import {
   type RequestOtp,
   requestOtp,
 } from '@coleta/contracts'
-import { z } from 'zod'
 import type { Http } from './http'
-
-/** A domain rejection resolved by the API at HTTP 200 — distinct from the thrown SdkError of a 4xx/5xx. */
-const rejected = z.object({ status: z.literal('rejected'), reason: z.string() })
-
-const commandOutcome = z.union([z.object({ status: z.literal('accepted') }), rejected])
-type CommandOutcome = z.infer<typeof commandOutcome>
-
-const confirmOtpOutcome = z.union([confirmOtpResult, rejected])
-type ConfirmOtpOutcome = z.infer<typeof confirmOtpOutcome>
-
-const issueAccessTokenOutcome = z.union([accessTokenResult, rejected])
-type IssueAccessTokenOutcome = z.infer<typeof issueAccessTokenOutcome>
 
 /**
  * The auth client owns the token store's lifecycle: it is the only place tokens are written, so no caller
@@ -34,42 +23,39 @@ type IssueAccessTokenOutcome = z.infer<typeof issueAccessTokenOutcome>
  */
 export function createAuthClient(http: Http) {
   return {
-    requestOtp: (cmd: RequestOtp): Promise<CommandOutcome> =>
-      http.post('/v1/auth/request-otp', requestOtp.parse(cmd), commandOutcome),
+    /** 202: the message was dispatched. A cooldown or an hourly cap arrives as a thrown SdkError (429). */
+    requestOtp: (cmd: RequestOtp): Promise<void> =>
+      http.postVoid('/v1/auth/otp', requestOtp.parse(cmd)),
 
-    async confirmOtp(cmd: ConfirmOtp): Promise<ConfirmOtpOutcome> {
+    async confirmOtp(cmd: ConfirmOtp): Promise<ConfirmOtpResult> {
       const result = await http.post(
-        '/v1/auth/confirm-otp',
+        '/v1/auth/otp/confirm',
         confirmOtp.parse(cmd),
-        confirmOtpOutcome,
+        confirmOtpResult,
       )
       // Present only for native. On the web the refresh token came back as an httpOnly cookie and is,
       // by design, invisible here.
-      if ('session_token' in result && result.session_token) {
-        http.tokens.setSessionToken(result.session_token)
-      }
+      if (result.session_token) http.tokens.setSessionToken(result.session_token)
       return result
     },
 
-    async issueAccessToken(cmd: IssueAccessToken): Promise<IssueAccessTokenOutcome> {
+    async issueAccessToken(cmd: IssueAccessToken): Promise<AccessTokenResult> {
       const result = await http.post(
-        '/v1/auth/issue-access-token',
+        '/v1/auth/access-tokens',
         issueAccessToken.parse(cmd),
-        issueAccessTokenOutcome,
+        accessTokenResult,
       )
-      if ('access_token' in result) {
-        http.tokens.setAccessToken(result.access_token)
-        // Remembered so a later 401 knows which company to refresh back into.
-        http.tokens.setCompanyId(result.company_id)
-      }
+      http.tokens.setAccessToken(result.access_token)
+      // Remembered so a later 401 knows which company to refresh back into.
+      http.tokens.setCompanyId(result.company_id)
       return result
     },
 
-    async endSession(cmd: EndSession): Promise<CommandOutcome> {
+    async endSession(query: EndSessionQuery = { scope: 'current' }): Promise<void> {
       // finally, not then: the request may fail (network down, or another tab already revoked the
       // session and the server 401s). The user asked to leave — locally, they always do.
       try {
-        return await http.post('/v1/auth/end-session', endSession.parse(cmd), commandOutcome)
+        await http.del('/v1/auth/sessions/current', endSessionQuery.parse(query))
       } finally {
         http.tokens.setAccessToken(undefined)
         http.tokens.setSessionToken(undefined)
@@ -77,9 +63,9 @@ export function createAuthClient(http: Http) {
       }
     },
 
-    profile: () => http.get('/v1/auth/profile', undefined, profileResult),
+    me: () => http.get('/v1/auth/me', undefined, profileResult),
 
     /** Session-authenticated and cross-tenant — the Admin Web's entire silent refresh on boot. */
-    myCompanies: () => http.get('/v1/auth/my-companies', undefined, myCompaniesResult),
+    myCompanies: () => http.get('/v1/auth/me/companies', undefined, myCompaniesResult),
   }
 }

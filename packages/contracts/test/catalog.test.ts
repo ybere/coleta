@@ -1,19 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
-  catalogCommands,
   createLocality,
   createProducer,
-  describeProducer,
   localitiesQuery,
   localityDetail,
   localityListItem,
-  moveProducer,
+  patchProducer,
   producerDetail,
   producerListItem,
   producersQuery,
   producersResult,
-  setLocalityActive,
-  setProducerActive,
+  setProducerLocality,
 } from '../src'
 
 const V7 = '018f3e2a-7c3a-7b4e-89ab-1c2d3e4f5a6b'
@@ -26,44 +23,23 @@ describe('catalog commands', () => {
     expect(createProducer.safeParse({ id: V7, locality_id: V7B }).success).toBe(false) // no name
     expect(createProducer.safeParse({ id: V7, name: 'Sítio' }).success).toBe(false) // no locality_id
   })
-  it('describe-producer: name optional but non-empty when present', () => {
-    expect(describeProducer.safeParse({ id: V7 }).success).toBe(true)
-    expect(describeProducer.safeParse({ id: V7, name: '' }).success).toBe(false)
-    expect(describeProducer.safeParse({ id: V7, name: 'New' }).success).toBe(true)
+  it('patchProducer: every field optional, but non-empty when present', () => {
+    expect(patchProducer.safeParse({}).success).toBe(true)
+    expect(patchProducer.safeParse({ name: '' }).success).toBe(false)
+    expect(patchProducer.safeParse({ name: 'New' }).success).toBe(true)
   })
-  it('move-producer needs event id + producer_id + to_locality_id', () => {
-    expect(moveProducer.safeParse({ id: V7, producer_id: V7B, to_locality_id: V7 }).success).toBe(
-      true,
-    )
-    expect(moveProducer.safeParse({ id: V7, producer_id: V7B }).success).toBe(false)
+  it('patchProducer carries NO id — the producer is named by the path', () => {
+    expect('id' in patchProducer.parse({ id: V7, name: 'New' })).toBe(false)
   })
-  it('set-producer-active needs explicit boolean', () => {
-    expect(setProducerActive.safeParse({ id: V7, producer_id: V7B, active: false }).success).toBe(
-      true,
-    )
-    expect(setProducerActive.safeParse({ id: V7, producer_id: V7B }).success).toBe(false)
+  it('setProducerLocality carries only the destination', () => {
+    expect(setProducerLocality.parse({ locality_id: V7B }).locality_id).toBe(V7B)
+    expect(setProducerLocality.safeParse({}).success).toBe(false)
   })
   it('create-locality requires name; coords optional and range-checked', () => {
     expect(createLocality.safeParse({ id: V7, name: 'Vale' }).success).toBe(true)
     expect(createLocality.safeParse({ id: V7, name: 'Vale', lat: 10, lng: -40 }).success).toBe(true)
     expect(createLocality.safeParse({ id: V7, name: 'Vale', lat: 999 }).success).toBe(false)
     expect(createLocality.safeParse({ id: V7 }).success).toBe(false)
-  })
-  it('set-locality-active needs event id + locality_id + boolean', () => {
-    expect(setLocalityActive.safeParse({ id: V7, locality_id: V7B, active: false }).success).toBe(
-      true,
-    )
-  })
-  it('catalogCommands registry maps all 7 action strings to schemas', () => {
-    expect(Object.keys(catalogCommands).sort()).toEqual([
-      'catalog/create-locality',
-      'catalog/create-producer',
-      'catalog/describe-locality',
-      'catalog/describe-producer',
-      'catalog/move-producer',
-      'catalog/set-locality-active',
-      'catalog/set-producer-active',
-    ])
   })
 })
 

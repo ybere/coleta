@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createTokenService } from '../src/auth/token-service'
 import { accessToken } from '../src/modules/auth/token-types'
 import { authPlugin, SESSION_COOKIE, type SessionAuthenticator } from '../src/plugins/auth'
+import { problemPlugin } from '../src/plugins/problem'
 import { TEST_ACTIVE_KID, TEST_JWKS } from './support/auth'
 
 /**
@@ -27,6 +28,8 @@ const authenticatorFor = (validToken: string): SessionAuthenticator => ({
 async function appWith(sessions: SessionAuthenticator) {
   const app = Fastify({ logger: false })
   await app.register(cookie)
+  // The guards THROW their refusal; this plugin is what turns it into the 401/403 problem body.
+  await app.register(problemPlugin)
   await app.register(authPlugin, { tokens, sessions })
 
   app.get('/session', { preHandler: app.requireSession }, async (req) => ({
@@ -58,7 +61,7 @@ describe('requireSession', () => {
     const app = await appWith(authenticatorFor('live'))
     const res = await app.inject({ method: 'GET', url: '/session' })
     expect(res.statusCode).toBe(401)
-    expect(res.json()).toEqual({ message: 'authentication required' })
+    expect(res.json()).toMatchObject({ status: 401, code: 'authentication required' })
   })
 
   it('accepts the session as a cookie — how the web authenticates', async () => {
@@ -103,7 +106,7 @@ describe('requireSession', () => {
       headers: { authorization: 'Bearer revoked' },
     })
     expect(res.statusCode).toBe(401)
-    expect(res.json()).toEqual({ message: 'invalid or expired session' })
+    expect(res.json()).toMatchObject({ status: 401, code: 'invalid or expired session' })
   })
 
   it('ignores an Authorization header that is not a Bearer', async () => {
@@ -149,7 +152,7 @@ describe('requireCompanyScope', () => {
       headers: { authorization: 'Bearer live' },
     })
     expect(res.statusCode).toBe(401)
-    expect(res.json()).toEqual({ message: 'invalid or expired access token' })
+    expect(res.json()).toMatchObject({ status: 401, code: 'invalid or expired access token' })
   })
 
   it('does not read the cookie — the access token travels in the header only', async () => {
@@ -174,7 +177,13 @@ describe('requireRole', () => {
       headers: { authorization: `Bearer ${jwt}` },
     })
     expect(res.statusCode).toBe(403)
-    expect(res.json()).toEqual({ message: "role 'admin' required" })
+    // The CODE is generic and the role goes in `detail`: a client switches on the former, a person
+    // reads the latter.
+    expect(res.json()).toMatchObject({
+      status: 403,
+      code: 'role required',
+      detail: "role 'admin' required",
+    })
   })
 
   it('accepts when the token carries it', async () => {

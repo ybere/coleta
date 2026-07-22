@@ -1,23 +1,15 @@
 import { randomBytes } from 'node:crypto'
-import type {
-  CommandResult,
-  CreateInvite,
-  Phone,
-  ResendInvite,
-  Role,
-  SetMembershipStatus,
-  SetRoles,
-} from '@coleta/contracts'
+import type { CreateInvite, Phone, Role, SetActive, SetMemberRoles } from '@coleta/contracts'
 import { type MembershipSnapshot, wouldOrphanCompany } from '@coleta/core'
 import { and, eq, lte } from 'drizzle-orm'
 import type { Secrets } from '../../auth/secrets'
-import { accepted, duplicate, rejected } from '../../lib/command-result'
+import { reject } from '../../lib/domain-error'
 import type { Db, Transaction } from '../catalog/repository'
+import type { CreateOutcome } from '../catalog/service'
 import { invites, memberships, users } from '../identity/schema'
 import type { MessagingPort } from '../messaging/port'
 
 const INVITE_TTL_DAYS = 7
-const ORPHAN_REASON = 'the company would be left without an admin'
 
 const isUniqueViolation = (err: unknown): boolean =>
   typeof err === 'object' && err !== null && (err as { code?: string }).code === '23505'
@@ -50,27 +42,26 @@ export function createAccessService({ db, secrets, messaging, now }: AccessServi
   }
 
   /**
-   * The shared guard of both membership commands: the row must exist in THIS tenant, and applying the
-   * change must not leave the company without an admin. Returns the rejection, or null to proceed.
+   * The shared guard of both membership sub-resources: the row must exist in THIS tenant, and applying
+   * the change must not leave the company without an admin. Throws, so a caller cannot forget to check.
    */
-  const membershipChangeRejection = async (
+  const assertMembershipChangeAllowed = async (
     tx: Transaction,
     companyId: string,
-    cmd: { id: string; membership_id: string },
+    membershipId: string,
     change: { nextRoles?: Role[]; nextActive?: boolean },
-  ): Promise<CommandResult | null> => {
+  ): Promise<void> => {
     const [membership] = await tx
       .select({ id: memberships.id })
       .from(memberships)
-      .where(and(eq(memberships.id, cmd.membership_id), eq(memberships.companyId, companyId)))
+      .where(and(eq(memberships.id, membershipId), eq(memberships.companyId, companyId)))
       .limit(1)
-    if (!membership) return rejected(cmd.id, 'membership not found')
+    if (!membership) reject('membership not found')
 
     const snapshot = await snapshotOf(tx, companyId)
-    if (wouldOrphanCompany({ memberships: snapshot, membershipId: cmd.membership_id, ...change })) {
-      return rejected(cmd.id, ORPHAN_REASON)
+    if (wouldOrphanCompany({ memberships: snapshot, membershipId, ...change })) {
+      reject('the company would be left without an admin')
     }
-    return null
   }
 
   return {
@@ -81,15 +72,15 @@ export function createAccessService({ db, secrets, messaging, now }: AccessServi
      * Delivery happens OUTSIDE the transaction: a rolled-back insert must never have leaked a link into
      * a message.
      */
-    async createInvite(companyId: string, cmd: CreateInvite): Promise<CommandResult> {
-      if (!messaging) return rejected(cmd.id, 'messaging_unavailable')
+    async createInvite(companyId: string, cmd: CreateInvite): Promise<CreateOutcome> {
+      if (!messaging) reject('messaging_unavailable')
       const at = now()
 
-      let outcome: { token: string } | CommandResult
+      let outcome: { token: string } | CreateOutcome
       try {
         outcome = await db.transaction(async (tx) => {
           const [existing] = await tx.select().from(invites).where(eq(invites.id, cmd.id)).limit(1)
-          if (existing) return duplicate(cmd.id)
+          if (existing) return { created: false }
 
           const [member] = await tx
             .select({ id: memberships.id })
@@ -104,7 +95,7 @@ export function createAccessService({ db, secrets, messaging, now }: AccessServi
               ),
             )
             .limit(1)
-          if (member) return rejected(cmd.id, 'already a member')
+          if (member) reject('already a member')
 
           // Lazy expiry, write side: an invite past its TTL is still MARKED 'pending' (nothing sweeps),
           // and the partial unique index only looks at the status — so stale rows are retired here,
@@ -134,7 +125,7 @@ export function createAccessService({ db, secrets, messaging, now }: AccessServi
               ),
             )
             .limit(1)
-          if (pending) return rejected(cmd.id, 'already invited')
+          if (pending) reject('already invited')
 
           const token = randomBytes(24).toString('base64url')
           await tx.insert(invites).values({
@@ -152,12 +143,12 @@ export function createAccessService({ db, secrets, messaging, now }: AccessServi
           return { token }
         })
       } catch (err) {
-        // Two concurrent create-invite calls both pass the SELECT check (read committed); the partial
-        // unique index `invites_pending_phone_uq` resolves the race, and the loser is told the truth.
-        if (isUniqueViolation(err)) return rejected(cmd.id, 'already invited')
+        // Two concurrent POSTs both pass the SELECT check (read committed); the partial unique index
+        // `invites_pending_phone_uq` resolves the race, and the loser is told the truth.
+        if (isUniqueViolation(err)) reject('already invited')
         throw err
       }
-      if ('status' in outcome) return outcome
+      if ('created' in outcome) return outcome
 
       await messaging.deliver({
         // The key is the invite's stable identity (the command id IS the row id), reused verbatim by
@@ -167,22 +158,22 @@ export function createAccessService({ db, secrets, messaging, now }: AccessServi
         phone: cmd.phone,
         params: { token: outcome.token },
       })
-      return accepted(cmd.id)
+      return { created: true }
     },
 
-    async resendInvite(companyId: string, cmd: ResendInvite): Promise<CommandResult> {
-      if (!messaging) return rejected(cmd.id, 'messaging_unavailable')
+    async resendInvite(companyId: string, inviteId: string): Promise<void> {
+      if (!messaging) reject('messaging_unavailable')
       const at = now()
 
       const outcome = await db.transaction(
-        async (tx): Promise<{ token: string; phone: Phone; inviteId: string } | CommandResult> => {
+        async (tx): Promise<{ token: string; phone: Phone; inviteId: string }> => {
           const [invite] = await tx
             .select()
             .from(invites)
-            .where(and(eq(invites.id, cmd.invite_id), eq(invites.companyId, companyId)))
+            .where(and(eq(invites.id, inviteId), eq(invites.companyId, companyId)))
             .limit(1)
-          if (!invite) return rejected(cmd.id, 'invite not found')
-          if (invite.status !== 'pending') return rejected(cmd.id, 'invite is not pending')
+          if (!invite) reject('invite not found')
+          if (invite.status !== 'pending') reject('invite is not pending')
 
           // The stored HASH cannot be re-read into a link, so a resend mints a fresh token — which also
           // rotates the credential: the old message stops working the moment the new one is sent.
@@ -203,49 +194,47 @@ export function createAccessService({ db, secrets, messaging, now }: AccessServi
           }
         },
       )
-      if ('status' in outcome) return outcome
 
-      // The SAME requester_key as the original send (the invite id, never the resend command id): a
-      // resend is the same logical delivery dispatched again — the future deliveries table dedupes
-      // creation by this key and counts this as attempts++ (ADR-0006).
+      // The SAME requester_key as the original send (the invite id): a resend is the same logical
+      // delivery dispatched again — the future deliveries table dedupes creation by this key and
+      // counts this as attempts++ (ADR-0006).
       await messaging.deliver({
         requester_key: `invite:${outcome.inviteId}`,
         template: 'invite',
         phone: outcome.phone,
         params: { token: outcome.token },
       })
-      return accepted(cmd.id)
     },
 
-    /** The complete desired set, not a delta. Idempotent. Guarded by the invariant. */
-    async setRoles(companyId: string, cmd: SetRoles): Promise<CommandResult> {
+    /** The complete desired set, not a delta. Idempotent — hence a PUT. Guarded by the invariant. */
+    async setMemberRoles(
+      companyId: string,
+      membershipId: string,
+      body: SetMemberRoles,
+    ): Promise<void> {
       return db.transaction(async (tx) => {
-        const rejection = await membershipChangeRejection(tx, companyId, cmd, {
-          nextRoles: cmd.roles,
-        })
-        if (rejection) return rejection
-
+        await assertMembershipChangeAllowed(tx, companyId, membershipId, { nextRoles: body.roles })
         await tx
           .update(memberships)
-          .set({ roles: cmd.roles, updatedAt: now() })
-          .where(eq(memberships.id, cmd.membership_id))
-        return accepted(cmd.id)
+          .set({ roles: body.roles, updatedAt: now() })
+          .where(eq(memberships.id, membershipId))
       })
     },
 
-    /** Soft delete/restore — ONE parameterised command, though the UI shows two buttons. */
-    async setMembershipStatus(companyId: string, cmd: SetMembershipStatus): Promise<CommandResult> {
+    /** Soft delete/restore — ONE sub-resource, though the UI shows two buttons. */
+    async setMembershipActive(
+      companyId: string,
+      membershipId: string,
+      body: SetActive,
+    ): Promise<void> {
       return db.transaction(async (tx) => {
-        const rejection = await membershipChangeRejection(tx, companyId, cmd, {
-          nextActive: cmd.active,
+        await assertMembershipChangeAllowed(tx, companyId, membershipId, {
+          nextActive: body.active,
         })
-        if (rejection) return rejection
-
         await tx
           .update(memberships)
-          .set({ active: cmd.active, updatedAt: now() })
-          .where(eq(memberships.id, cmd.membership_id))
-        return accepted(cmd.id)
+          .set({ active: body.active, updatedAt: now() })
+          .where(eq(memberships.id, membershipId))
       })
     },
   }

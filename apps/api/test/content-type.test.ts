@@ -23,7 +23,7 @@ describe('simple content types are refused', () => {
   it('refuses text/plain', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/v1/auth/request-otp',
+      url: '/v1/auth/otp',
       headers: { 'content-type': 'text/plain' },
       payload: '{"id":"x"}',
     })
@@ -33,7 +33,7 @@ describe('simple content types are refused', () => {
   it('refuses application/x-www-form-urlencoded', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/v1/auth/request-otp',
+      url: '/v1/auth/otp',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       payload: 'id=x',
     })
@@ -43,7 +43,7 @@ describe('simple content types are refused', () => {
   it('refuses multipart/form-data', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/v1/auth/request-otp',
+      url: '/v1/auth/otp',
       headers: { 'content-type': 'multipart/form-data; boundary=x' },
       payload: '--x--',
     })
@@ -53,9 +53,9 @@ describe('simple content types are refused', () => {
   it('accepts application/json — the only content type this API speaks', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/v1/auth/request-otp',
+      url: '/v1/auth/otp',
       headers: { 'content-type': 'application/json' },
-      payload: { id: 'not-a-uuid' },
+      payload: { phone: 'not-a-phone' },
     })
     // 400 from validation, NOT 415: the parser accepted it and the schema rejected it.
     expect(res.statusCode).toBe(400)

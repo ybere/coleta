@@ -3,7 +3,7 @@ import {
   accessTokenResult,
   confirmOtp,
   confirmOtpResult,
-  endSession,
+  endSessionQuery,
   issueAccessToken,
   myCompaniesResult,
   profileResult,
@@ -14,20 +14,20 @@ const ID = '01890a5d-ac96-774b-bcce-b302099a8057'
 const PHONE = { country_code: '+55', number: '11987654321' }
 
 describe('requestOtp', () => {
-  it('accepts a client id and a phone', () => {
-    expect(requestOtp.parse({ id: ID, phone: PHONE })).toEqual({ id: ID, phone: PHONE })
+  it('carries the phone and nothing else — there is no OTP resource to name', () => {
+    expect(requestOtp.parse({ phone: PHONE })).toEqual({ phone: PHONE })
   })
 
-  it('rejects a non-v7 uuid', () => {
-    const v4 = '9f1b8c2e-4d3a-4f5b-8c7d-1e2f3a4b5c6d'
-    expect(requestOtp.safeParse({ id: v4, phone: PHONE }).success).toBe(false)
+  it('rejects a malformed phone', () => {
+    expect(
+      requestOtp.safeParse({ phone: { country_code: '55', number: '11987654321' } }).success,
+    ).toBe(false)
   })
 })
 
 describe('confirmOtp', () => {
   it('accepts a 6-digit code and optional client hints', () => {
     const parsed = confirmOtp.parse({
-      id: ID,
       phone: PHONE,
       code: '123456',
       client_hints: { platform: 'Android', model: 'Moto G', mobile: true },
@@ -37,15 +37,15 @@ describe('confirmOtp', () => {
   })
 
   it('works without client hints', () => {
-    expect(confirmOtp.parse({ id: ID, phone: PHONE, code: '123456' }).client_hints).toBeUndefined()
+    expect(confirmOtp.parse({ phone: PHONE, code: '123456' }).client_hints).toBeUndefined()
   })
 
   it('rejects a 5-digit code', () => {
-    expect(confirmOtp.safeParse({ id: ID, phone: PHONE, code: '12345' }).success).toBe(false)
+    expect(confirmOtp.safeParse({ phone: PHONE, code: '12345' }).success).toBe(false)
   })
 
   it('rejects a non-numeric code', () => {
-    expect(confirmOtp.safeParse({ id: ID, phone: PHONE, code: 'abc123' }).success).toBe(false)
+    expect(confirmOtp.safeParse({ phone: PHONE, code: 'abc123' }).success).toBe(false)
   })
 })
 
@@ -70,11 +70,11 @@ describe('confirmOtpResult', () => {
 
 describe('issueAccessToken', () => {
   it('takes the company to scope the token to', () => {
-    expect(issueAccessToken.parse({ id: ID, company_id: ID }).company_id).toBe(ID)
+    expect(issueAccessToken.parse({ company_id: ID }).company_id).toBe(ID)
   })
 
   it('requires the company — there is no implicit emission', () => {
-    expect(issueAccessToken.safeParse({ id: ID }).success).toBe(false)
+    expect(issueAccessToken.safeParse({}).success).toBe(false)
   })
 })
 
@@ -96,13 +96,17 @@ describe('accessTokenResult', () => {
   })
 })
 
-describe('endSession', () => {
+describe('endSessionQuery', () => {
   it('defaults the scope to the current session', () => {
-    expect(endSession.parse({ id: ID }).scope).toBe('current')
+    expect(endSessionQuery.parse({}).scope).toBe('current')
   })
 
   it('accepts the global logout scope', () => {
-    expect(endSession.parse({ id: ID, scope: 'all' }).scope).toBe('all')
+    expect(endSessionQuery.parse({ scope: 'all' }).scope).toBe('all')
+  })
+
+  it('rejects a scope nobody defined', () => {
+    expect(endSessionQuery.safeParse({ scope: 'everywhere' }).success).toBe(false)
   })
 })
 

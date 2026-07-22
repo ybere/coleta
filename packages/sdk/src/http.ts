@@ -1,4 +1,4 @@
-import { v7 as uuidV7 } from 'uuid'
+import { type Problem, problem as problemSchema } from '@coleta/contracts'
 import type { z } from 'zod'
 import { createMemoryTokenStore, type TokenStore } from './tokens'
 
@@ -15,13 +15,27 @@ export interface SdkConfig {
   onSessionDead?: () => void
 }
 
+/**
+ * Every non-2xx answer, thrown. `problem` is present whenever the API shaped the failure as RFC 9457
+ * — which is always, now — and `problem.code` is the stable string a UI switches on. It is typed but
+ * still optional, because a proxy or a load balancer can return a 502 that never reached the API.
+ */
 export class SdkError extends Error {
+  readonly problem?: Problem
+
   constructor(
     public readonly status: number,
     public readonly body: unknown,
   ) {
     super(`SDK request failed with status ${status}`)
     this.name = 'SdkError'
+    const parsed = problemSchema.safeParse(body)
+    if (parsed.success) this.problem = parsed.data
+  }
+
+  /** The machine-readable code, or undefined when the failure never reached the API. */
+  get code(): string | undefined {
+    return this.problem?.code
   }
 }
 
@@ -34,10 +48,15 @@ export interface Http {
     responseSchema: z.ZodType<T>,
   ): Promise<T>
   post: Write
+  patch: Write
+  put: Write
+  /** For the 202/204 answers that carry no representation: request the OTP, resend an invite, log out. */
+  postVoid(path: string, body?: unknown): Promise<void>
+  del(path: string, query?: Record<string, unknown>): Promise<void>
   tokens: TokenStore
 }
 
-const REFRESH_PATH = '/v1/auth/issue-access-token'
+const REFRESH_PATH = '/v1/auth/access-tokens'
 
 export function createHttp(config: SdkConfig): Http {
   const tokens = config.tokens ?? createMemoryTokenStore()
@@ -82,7 +101,7 @@ export function createHttp(config: SdkConfig): Http {
       method: 'POST',
       headers: headers(REFRESH_PATH), // the SESSION credential — see headers()
       credentials: 'include',
-      body: JSON.stringify({ id: uuidV7(), company_id: companyId }),
+      body: JSON.stringify({ company_id: companyId }),
     })
     if (res.status === 401) {
       // The server refused the SESSION itself. No retry will fix this; the app must re-login.
@@ -143,15 +162,34 @@ export function createHttp(config: SdkConfig): Http {
     return schema.parse(json)
   }
 
+  /** A 202/204 answer has no body to read — only a failure to raise. */
+  async function expectNoContent(res: Response): Promise<void> {
+    if (res.ok) return
+    throw new SdkError(res.status, await res.json().catch(() => null))
+  }
+
+  /** POST/PATCH/PUT differ only in the method: one JSON body in, one representation out. */
+  const write =
+    (method: 'POST' | 'PATCH' | 'PUT'): Write =>
+    async (path, body, responseSchema) =>
+      parse(await send(path, { method, body: JSON.stringify(body) }), responseSchema)
+
   return {
     tokens,
     async get(path, query, responseSchema) {
       const res = await send(`${path}${toQueryString(query)}`, { method: 'GET' })
       return parse(res, responseSchema)
     },
-    async post(path, body, responseSchema) {
-      const res = await send(path, { method: 'POST', body: JSON.stringify(body) })
-      return parse(res, responseSchema)
+    post: write('POST'),
+    patch: write('PATCH'),
+    put: write('PUT'),
+    async postVoid(path, body) {
+      const init: RequestInit = { method: 'POST' }
+      if (body !== undefined) init.body = JSON.stringify(body)
+      return expectNoContent(await send(path, init))
+    },
+    async del(path, query) {
+      return expectNoContent(await send(`${path}${toQueryString(query)}`, { method: 'DELETE' }))
     },
   }
 }

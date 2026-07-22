@@ -1,12 +1,15 @@
+import { SdkError } from '@coleta/sdk'
 import { type FormEvent, useState } from 'react'
-import { uuidv7 } from '../../lib/ids'
 import { useSdk } from '../../providers/app'
 import { useAuth } from './AuthProvider'
 
 /** The only country this ships in. When a second one arrives it becomes a picker, not a guess. */
 const COUNTRY_CODE = '+55'
 
-/** The reasons the API returns, in words a person can act on. */
+/**
+ * The API's problem CODES, in words a person can act on. They are the very strings the rejections
+ * used to carry as `reason`, kept literally through the move to problem+json (ADR-0008).
+ */
 const MESSAGES: Record<string, string> = {
   cooldown: 'Aguarde um minuto antes de pedir outro código.',
   'hourly-cap': 'Muitas tentativas. Tente novamente em uma hora.',
@@ -15,7 +18,11 @@ const MESSAGES: Record<string, string> = {
   'too-many-attempts': 'Código bloqueado por excesso de tentativas. Peça um novo.',
   'invalid code': 'Código incorreto.',
 }
-const humanise = (reason: string) => MESSAGES[reason] ?? reason
+const humanise = (code: string) => MESSAGES[code] ?? code
+
+/** A refusal is a 4xx now, so it arrives as a throw. Anything else is a genuine failure. */
+const messageOf = (caught: unknown) =>
+  caught instanceof SdkError && caught.code ? humanise(caught.code) : 'Não foi possível continuar'
 
 export function LoginPage() {
   const sdk = useSdk()
@@ -33,9 +40,10 @@ export function LoginPage() {
     setBusy(true)
     setError(undefined)
     try {
-      const result = await sdk.auth.requestOtp({ id: uuidv7(), phone })
-      if (result.status === 'rejected') return setError(humanise(result.reason))
+      await sdk.auth.requestOtp({ phone })
       setStep('code')
+    } catch (caught) {
+      setError(messageOf(caught))
     } finally {
       setBusy(false)
     }
@@ -46,10 +54,10 @@ export function LoginPage() {
     setBusy(true)
     setError(undefined)
     try {
-      const result = await sdk.auth.confirmOtp({ id: uuidv7(), phone, code })
-      if ('status' in result && result.status === 'rejected')
-        return setError(humanise(result.reason))
-      if ('companies' in result) await signIn(result.companies)
+      const result = await sdk.auth.confirmOtp({ phone, code })
+      await signIn(result.companies)
+    } catch (caught) {
+      setError(messageOf(caught))
     } finally {
       setBusy(false)
     }

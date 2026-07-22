@@ -36,27 +36,21 @@ export const routesListClientQuery = z.object({
   limit: clientLimit,
 })
 
-// --- routes/editor (tela 25) — options universe; with route_id, also the current model state ---
-export const routeEditorQuery = z.object({ route_id: uuidV7.optional() })
-export const routeEditorResult = z.object({
-  route: z
-    .object({
-      route_id: uuidV7,
-      name: z.string(),
-      weekday,
-      driver_id: uuidV7,
-      substitute_driver_id: uuidV7.nullable(),
-      locality_ids: z.array(uuidV7),
-      quality: z.object({ tests: z.array(qualityTest) }),
-    })
-    .optional(),
+/**
+ * GET /v1/routes/form-options (tela 25) — the universe the editor picks FROM, and nothing else.
+ *
+ * It used to also embed the route being edited, in raw ids. That field is gone: every one of its
+ * values is derivable from `routeModelResult` (`driver.id`, `localities[].id`, `substitute_driver.id`,
+ * `quality.tests`), so the edit screen fetches the route and these options in parallel instead of
+ * receiving the same route twice in two shapes. The create screen only needs this half.
+ */
+export const routeFormOptions = z.object({
   weekday_options: z.array(weekday),
   available_drivers: z.array(person),
   localities: z.array(localityOption),
 })
 
-// --- routes/model (tela 29, model cards) ---
-export const routeModelQuery = z.object({ route_id: uuidV7 })
+// --- GET /v1/routes/{id} (tela 29, model cards) — the canonical route representation ---
 export const routeModelResult = z.object({
   name: z.string(),
   weekday,
@@ -68,7 +62,7 @@ export const routeModelResult = z.object({
 
 // --- routes/changelog (tela 29, "O que mudou nesta rota") ---
 // Structured items — the client assembles the human sentence (copy/i18n stays out of the API).
-export const routeChangelogQuery = cursorParams.extend({ route_id: uuidV7 })
+export const routeChangelogQuery = cursorParams
 export const routeChangelogItem = z.object({
   type: z.enum(['add', 'remove', 'init']),
   locality_name: z.string().optional(),
@@ -76,7 +70,6 @@ export const routeChangelogItem = z.object({
 })
 export const routeChangelogResult = paginated(routeChangelogItem)
 export const routeChangelogClientQuery = z.object({
-  route_id: uuidV7,
   cursor: z.string().optional(),
   limit: clientLimit,
 })
@@ -85,7 +78,6 @@ export const routeChangelogClientQuery = z.object({
 // `date` is part of the contract signature but resolution always reads the CURRENT composition:
 // a started run reads its own frozen snapshot, so historical resolution is never needed.
 export const routeRosterQuery = z.object({
-  route_id: uuidV7,
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expected YYYY-MM-DD'),
 })
 export const routeRosterResult = z.object({
@@ -103,8 +95,7 @@ export const routeRosterResult = z.object({
 export type RoutesListParams = z.infer<typeof routesListClientQuery>
 export type RouteSummary = z.infer<typeof routeSummary>
 export type RoutesListResult = z.infer<typeof routesListResult>
-export type RouteEditorQuery = z.infer<typeof routeEditorQuery>
-export type RouteEditorResult = z.infer<typeof routeEditorResult>
+export type RouteFormOptions = z.infer<typeof routeFormOptions>
 export type RouteModelResult = z.infer<typeof routeModelResult>
 export type RouteChangelogItem = z.infer<typeof routeChangelogItem>
 export type RouteChangelogResult = z.infer<typeof routeChangelogResult>

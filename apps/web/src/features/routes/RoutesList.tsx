@@ -1,7 +1,7 @@
 import type { Weekday } from '@coleta/contracts'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { useRouteEditor, useRoutes, WEEKDAY_LABEL } from './hooks'
+import { useRouteFormOptions, useRoutes, WEEKDAY_LABEL } from './hooks'
 
 const WEEKDAYS = Object.keys(WEEKDAY_LABEL) as Weekday[]
 
@@ -13,8 +13,8 @@ export function RoutesList() {
     ...(weekday ? { weekday } : {}),
     ...(driverId ? { driver_id: driverId } : {}),
   })
-  // The editor query without a route id is the options universe — reused here for the driver filter.
-  const { data: options } = useRouteEditor(null)
+  // The editor's options universe is a resource of its own now — reused here for the driver filter.
+  const { data: options } = useRouteFormOptions()
 
   return (
     <section className="flex flex-col gap-4">

@@ -120,50 +120,69 @@ describe('routes routes (full stack)', () => {
     await container?.stop()
   })
 
-  const post = (
+  const write = (
+    method: 'POST' | 'PATCH' | 'PUT',
     path: string,
     payload: Record<string, unknown>,
     headers = auth,
-  ): Promise<InjectResponse> =>
-    app.inject({ method: 'POST', url: `/v1/routes/${path}`, payload, headers })
+  ): Promise<InjectResponse> => app.inject({ method, url: `/v1/routes${path}`, payload, headers })
   const get = (path: string): Promise<InjectResponse> =>
-    app.inject({ method: 'GET', url: `/v1/routes/${path}`, headers: auth })
+    app.inject({ method: 'GET', url: `/v1/routes${path}`, headers: auth })
 
-  it('create → editor → compose → changelog round-trip over HTTP', async () => {
-    const created = await post('create', {
-      id: R1,
-      name: 'Rota Sul',
-      weekday: 'tuesday',
-      driver_id: DRIVER_USER,
-      locality_ids: [L1],
-      quality: { tests: [{ type: 'temperature', enabled: true, evidence: 'photo' }] },
-    })
-    expect(created.statusCode).toBe(200)
-    expect(created.json()).toEqual({ status: 'accepted', id: R1 })
+  const createBody = {
+    id: R1,
+    name: 'Rota Sul',
+    weekday: 'tuesday',
+    driver_id: DRIVER_USER,
+    locality_ids: [L1],
+    quality: { tests: [{ type: 'temperature', enabled: true, evidence: 'photo' }] },
+  }
 
-    const editor = await get(`editor?route_id=${R1}`)
-    expect(editor.statusCode).toBe(200)
-    const editorBody = editor.json()
-    expect(editorBody.route.route_id).toBe(R1)
-    expect(editorBody.route.name).toBe('Rota Sul')
-    expect(editorBody.route.locality_ids).toEqual([L1])
+  it('create → read → recompose → changelog round-trip over HTTP', async () => {
+    const created = await write('POST', '', createBody)
+    expect(created.statusCode).toBe(201)
+    expect(created.headers.location).toBe(`/v1/routes/${R1}`)
+    expect(created.json()).toMatchObject({ name: 'Rota Sul', weekday: 'tuesday' })
 
-    const composed = await post('compose-localities', {
-      id: ev('01'),
-      route_id: R1,
-      locality_ids: [L1, L2],
-    })
+    // The route itself IS the canonical representation — the editor no longer receives it twice.
+    const model = await get(`/${R1}`)
+    expect(model.statusCode).toBe(200)
+    expect(model.json().localities.map((l: { id: string }) => l.id)).toEqual([L1])
+
+    const composed = await write('PUT', `/${R1}/localities`, { locality_ids: [L1, L2] })
     expect(composed.statusCode).toBe(200)
-    expect(composed.json()).toEqual({ status: 'accepted', id: ev('01') })
+    expect(composed.json().localities.map((l: { id: string }) => l.id)).toEqual([L1, L2])
 
-    const changelog = await get(`changelog?route_id=${R1}`)
+    const changelog = await get(`/${R1}/changelog`)
     expect(changelog.statusCode).toBe(200)
     const added = changelog.json().items.find((i: { type: string }) => i.type === 'add')
     expect(added).toMatchObject({ type: 'add', locality_name: 'Loc Two' })
   })
 
+  it('re-POSTing the same id answers 200 with the existing route, creating nothing', async () => {
+    // The guarantee the offline outbox rests on: a retried create is a success, not a 409 the caller
+    // would have to decode back into "it already worked" (ADR-0008).
+    const retry = await write('POST', '', createBody)
+    expect(retry.statusCode).toBe(200)
+    expect(retry.json().localities.map((l: { id: string }) => l.id)).toEqual([L1, L2])
+  })
+
+  it('form-options is served from the static path, never mistaken for an id', async () => {
+    const res = await get('/form-options')
+    expect(res.statusCode).toBe(200)
+    expect(res.json().available_drivers).toEqual([{ id: DRIVER_USER, name: 'Driver One' }])
+    expect('route' in res.json()).toBe(false)
+  })
+
+  it('PATCH edits attributes without touching the composition', async () => {
+    const res = await write('PATCH', `/${R1}`, { name: 'Rota Sul II' })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toMatchObject({ name: 'Rota Sul II' })
+    expect(res.json().localities.map((l: { id: string }) => l.id)).toEqual([L1, L2])
+  })
+
   it('roster answers the active producers', async () => {
-    const res = await get(`roster?route_id=${R1}&date=2026-07-16`)
+    const res = await get(`/${R1}/roster?date=2026-07-16`)
     expect(res.statusCode).toBe(200)
     const ids = res.json().producers.map((p: { producer_id: string }) => p.producer_id)
     expect(ids).toContain(P1)
@@ -171,8 +190,9 @@ describe('routes routes (full stack)', () => {
   })
 
   it('a driver token is refused (admin-only)', async () => {
-    const res = await post(
-      'create',
+    const res = await write(
+      'POST',
+      '',
       {
         id: ev('02'),
         name: 'Rota Norte',
@@ -184,10 +204,11 @@ describe('routes routes (full stack)', () => {
       driverAuth,
     )
     expect(res.statusCode).toBe(403)
+    expect(res.json()).toMatchObject({ code: 'role required' })
   })
 
-  it('a malformed body is a 400 validation error', async () => {
-    const res = await post('create', {
+  it('a malformed body is a 400 validation problem', async () => {
+    const res = await write('POST', '', {
       id: ev('03'),
       weekday: 'monday',
       driver_id: DRIVER_USER,
@@ -195,12 +216,18 @@ describe('routes routes (full stack)', () => {
       quality: { tests: [] },
     })
     expect(res.statusCode).toBe(400)
+    expect(res.json()).toMatchObject({ status: 400, code: 'validation failed' })
   })
 
-  it('unknown route ids are 404 on model/roster/changelog/editor(route_id)', async () => {
-    expect((await get(`model?route_id=${UNKNOWN}`)).statusCode).toBe(404)
-    expect((await get(`roster?route_id=${UNKNOWN}&date=2026-07-16`)).statusCode).toBe(404)
-    expect((await get(`changelog?route_id=${UNKNOWN}`)).statusCode).toBe(404)
-    expect((await get(`editor?route_id=${UNKNOWN}`)).statusCode).toBe(404)
+  it('unknown route ids are a 404 problem on every read', async () => {
+    for (const path of [
+      `/${UNKNOWN}`,
+      `/${UNKNOWN}/roster?date=2026-07-16`,
+      `/${UNKNOWN}/changelog`,
+    ]) {
+      const res = await get(path)
+      expect(res.statusCode, path).toBe(404)
+      expect(res.json()).toMatchObject({ code: 'route not found' })
+    }
   })
 })

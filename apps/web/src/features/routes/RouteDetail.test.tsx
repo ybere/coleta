@@ -4,9 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '../../../test/render'
 import { RouteDetail } from './RouteDetail'
 
-const model = vi.fn()
+const get = vi.fn()
 const changelog = vi.fn()
-const sdk = { routes: { model, changelog } }
+const sdk = { routes: { get, changelog } }
 const ROUTE_ID = '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5a01'
 
 function renderDetail() {
@@ -19,7 +19,7 @@ function renderDetail() {
 }
 
 beforeEach(() => {
-  model.mockReset().mockResolvedValue({
+  get.mockReset().mockResolvedValue({
     name: 'Rota Sul',
     weekday: 'tuesday',
     driver: { id: '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5a02', name: 'Antônio Silva' },

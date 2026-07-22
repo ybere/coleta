@@ -1,4 +1,4 @@
-import type { Sdk } from '@coleta/sdk'
+import { type Sdk, SdkError } from '@coleta/sdk'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
@@ -35,41 +35,41 @@ describe('MemberDetail', () => {
   it('sends the complete desired role set when a role is toggled on', async () => {
     const user = userEvent.setup()
     const member = vi.fn().mockResolvedValue(baseMember)
-    const setRoles = vi.fn().mockResolvedValue({ status: 'accepted', id: MEMBERSHIP })
-    renderDetail({ member, setRoles })
+    const setMemberRoles = vi.fn().mockResolvedValue(baseMember)
+    renderDetail({ member, setMemberRoles })
 
     await screen.findByText('Ana')
     await user.click(screen.getByLabelText('Motorista'))
 
+    // The membership is named by the PATH; the body carries only the complete desired set.
     await waitFor(() =>
-      expect(setRoles).toHaveBeenCalledWith(
-        expect.objectContaining({ membership_id: MEMBERSHIP, roles: ['admin', 'driver'] }),
-      ),
+      expect(setMemberRoles).toHaveBeenCalledWith(MEMBERSHIP, { roles: ['admin', 'driver'] }),
     )
   })
 
   it('refuses to remove the last role locally, without calling the server', async () => {
     const user = userEvent.setup()
     const member = vi.fn().mockResolvedValue(baseMember)
-    const setRoles = vi.fn()
-    renderDetail({ member, setRoles })
+    const setMemberRoles = vi.fn()
+    renderDetail({ member, setMemberRoles })
 
     await screen.findByText('Ana')
     await user.click(screen.getByLabelText('Administrador'))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('ao menos um papel')
-    expect(setRoles).not.toHaveBeenCalled()
+    expect(setMemberRoles).not.toHaveBeenCalled()
   })
 
-  it('translates the orphan-admin rejection from the server', async () => {
+  it('translates the orphan-admin refusal, which now arrives as a thrown 409', async () => {
     const user = userEvent.setup()
     const member = vi.fn().mockResolvedValue({ ...baseMember, roles: ['admin', 'driver'] })
-    const setRoles = vi.fn().mockResolvedValue({
-      status: 'rejected',
-      id: MEMBERSHIP,
-      reason: 'the company would be left without an admin',
-    })
-    renderDetail({ member, setRoles })
+    const code = 'the company would be left without an admin'
+    const setMemberRoles = vi
+      .fn()
+      .mockRejectedValue(
+        new SdkError(409, { type: `/errors/${code}`, title: code, status: 409, code }),
+      )
+    renderDetail({ member, setMemberRoles })
 
     await screen.findByText('Ana')
     await user.click(screen.getByLabelText('Administrador'))
@@ -83,30 +83,24 @@ describe('MemberDetail', () => {
       ...baseMember,
       pending_invite: { invite_id: INVITE, sent_at: 'now', expires_at: 'later' },
     })
-    const resendInvite = vi.fn().mockResolvedValue({ status: 'accepted', id: INVITE })
+    const resendInvite = vi.fn().mockResolvedValue(undefined)
     renderDetail({ member, resendInvite })
 
     await screen.findByText('Ana')
     await user.click(screen.getByRole('button', { name: /reenviar convite/i }))
 
-    await waitFor(() =>
-      expect(resendInvite).toHaveBeenCalledWith(expect.objectContaining({ invite_id: INVITE })),
-    )
+    await waitFor(() => expect(resendInvite).toHaveBeenCalledWith(INVITE))
   })
 
   it('deactivates an active member', async () => {
     const user = userEvent.setup()
     const member = vi.fn().mockResolvedValue(baseMember)
-    const setMembershipStatus = vi.fn().mockResolvedValue({ status: 'accepted', id: MEMBERSHIP })
-    renderDetail({ member, setMembershipStatus })
+    const setMemberActive = vi.fn().mockResolvedValue(baseMember)
+    renderDetail({ member, setMemberActive })
 
     await screen.findByText('Ana')
     await user.click(screen.getByRole('button', { name: /desativar/i }))
 
-    await waitFor(() =>
-      expect(setMembershipStatus).toHaveBeenCalledWith(
-        expect.objectContaining({ membership_id: MEMBERSHIP, active: false }),
-      ),
-    )
+    await waitFor(() => expect(setMemberActive).toHaveBeenCalledWith(MEMBERSHIP, { active: false }))
   })
 })

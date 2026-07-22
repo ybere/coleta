@@ -95,7 +95,7 @@ describe('requireSession', () => {
   it('accepts the session token in the Authorization header (native)', async () => {
     const res = await app.inject({
       method: 'GET',
-      url: '/v1/auth/my-companies',
+      url: '/v1/auth/me/companies',
       headers: { authorization: `Bearer ${sessionToken}` },
     })
     expect(res.statusCode).toBe(200)
@@ -104,7 +104,7 @@ describe('requireSession', () => {
   it('accepts the session token in the cookie (web)', async () => {
     const res = await app.inject({
       method: 'GET',
-      url: '/v1/auth/my-companies',
+      url: '/v1/auth/me/companies',
       cookies: { coleta_session: sessionToken },
     })
     expect(res.statusCode).toBe(200)
@@ -113,14 +113,14 @@ describe('requireSession', () => {
   it('rejects a revoked session', async () => {
     const res = await app.inject({
       method: 'GET',
-      url: '/v1/auth/my-companies',
+      url: '/v1/auth/me/companies',
       headers: { authorization: `Bearer ${revokedToken}` },
     })
     expect(res.statusCode).toBe(401)
   })
 
   it('rejects no credential at all', async () => {
-    const res = await app.inject({ method: 'GET', url: '/v1/auth/my-companies' })
+    const res = await app.inject({ method: 'GET', url: '/v1/auth/me/companies' })
     expect(res.statusCode).toBe(401)
   })
 
@@ -132,7 +132,7 @@ describe('requireSession', () => {
     )
     const res = await app.inject({
       method: 'GET',
-      url: '/v1/auth/my-companies',
+      url: '/v1/auth/me/companies',
       headers: { authorization: `Bearer ${access}` },
     })
     expect(res.statusCode).toBe(401)
@@ -186,7 +186,7 @@ describe('requireCompanyScope', () => {
     )
     const res = await app.inject({
       method: 'POST',
-      url: '/v1/catalog/create-locality',
+      url: '/v1/catalog/localities',
       headers: { authorization: `Bearer ${access}` },
       payload: { id: '01890a5d-ac96-774b-bcce-b302099a8099', name: 'Sítio' },
     })
@@ -210,11 +210,11 @@ describe('tenant isolation', () => {
     )
     const created = await app.inject({
       method: 'POST',
-      url: '/v1/catalog/create-locality',
+      url: '/v1/catalog/localities',
       headers: { authorization: `Bearer ${tokenA}` },
       payload: { id: LOCALITY, name: 'Sítio Boa Vista' },
     })
-    expect(created.json()).toMatchObject({ status: 'accepted' })
+    expect(created.statusCode).toBe(201)
 
     const seenByA = await app.inject({
       method: 'GET',
@@ -238,7 +238,7 @@ describe('tenant isolation', () => {
 
     const detail = await app.inject({
       method: 'GET',
-      url: `/v1/catalog/locality?locality_id=${LOCALITY}`,
+      url: `/v1/catalog/localities/${LOCALITY}`,
       headers: { authorization: `Bearer ${tokenB}` },
     })
     expect(detail.statusCode).toBe(404)

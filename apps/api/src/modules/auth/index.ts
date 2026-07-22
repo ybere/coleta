@@ -12,7 +12,7 @@ export interface AuthModuleOptions {
   tokens: TokenService
   /** Mints and hashes the opaque credentials: session tokens and OTP codes. */
   secrets: Secrets
-  /** Null in production until the provider slice lands — request-otp rejects, nothing is logged. */
+  /** Null in production until the provider slice lands — requesting a code refuses, nothing is logged. */
   messaging: MessagingPort | null
   cookieSecure: boolean
 }

@@ -1,4 +1,5 @@
-import type { CommandResult, Role } from '@coleta/contracts'
+import type { Role } from '@coleta/contracts'
+import { SdkError } from '@coleta/sdk'
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useMember, useResendInvite, useSetMembershipStatus, useSetRoles } from './hooks'
@@ -20,14 +21,16 @@ export function MemberDetail() {
 
   if (isPending || !member) return <p className="text-muted">Carregando…</p>
 
-  const run = async (action: Promise<CommandResult>) => {
+  const run = async (action: Promise<unknown>) => {
     setError(undefined)
-    const result = await action
-    if (result.status === 'rejected') {
+    try {
+      await action
+    } catch (caught) {
+      if (!(caught instanceof SdkError)) throw caught
       setError(
-        result.reason === ORPHAN
+        caught.code === ORPHAN
           ? 'A empresa ficaria sem administrador. Promova outra pessoa antes.'
-          : result.reason,
+          : (caught.code ?? 'Não foi possível salvar'),
       )
     }
   }

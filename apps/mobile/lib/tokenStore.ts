@@ -14,7 +14,7 @@ const COMPANY_KEY = 'coleta.company'
  * cookie jar cannot do. See ADR-0005.
  *
  * The chosen company persists NEXT TO the session, because the pair is what a cold start needs:
- * `issue-access-token` requires a company (no implicit emission), so a session without one cannot mint
+ * `POST /v1/auth/access-tokens` requires a company (no implicit emission), so a session without one cannot mint
  * anything. The access token itself stays in RAM, exactly as on the web.
  */
 export function createSecureTokenStore(): TokenStore {

@@ -1,7 +1,7 @@
 import { authModuleWith } from './index'
 
 /**
- * The dev master code: confirm-otp accepts it alongside the real delivered code, so signing in
+ * The dev master code: `POST /v1/auth/otp/confirm` accepts it alongside the real delivered code, so signing in
  * locally never requires grepping the API log. It exists only through the module below — the
  * production module bakes in null.
  */

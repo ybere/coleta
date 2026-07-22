@@ -77,16 +77,17 @@ secrets for a subsystem the process never opens a socket to is ceremony, and cer
 
 **Authentication is real, and the API has a production mode.** Identity is a phone plus a 6-digit OTP;
 a login opens an opaque, hashed, cross-company session (90 days, FIXED — after that, a new OTP), which
-is exchanged at `auth/issue-access-token` for a short-lived JWT scoped to ONE company and its roles.
+is exchanged at `POST /v1/auth/access-tokens` for a short-lived JWT scoped to ONE company and its roles.
 The database is consulted at that exchange, not on every request — so a revoked session cannot mint a
 new access token, while an already-issued one dies within 15 minutes. Two Fastify guards enforce the
 split: `requireSession` for cross-company endpoints (all mounted under `/v1/auth`, where the web
 session cookie's `Path` reaches), `requireCompanyScope` for company-scoped ones. In production, messaging is
-deliberately absent until the provider slice lands: the API boots, and `request-otp` answers
-`rejected('messaging_unavailable')` — the dev stub that logs OTP codes never runs there. Outside
+deliberately absent until the provider slice lands: the API boots, and `POST /v1/auth/otp` answers
+`503 messaging_unavailable` — the dev stub that logs OTP codes never runs there. Outside
 production, `start()` mounts `devAuthModule` (`src/modules/auth/dev.ts`) — same interface as
-`authModule`, but `confirm-otp` also accepts the fixed dev master code `000000`. `buildApp` defaults
-to the production module, so the master code never exists in production, by construction.
+`authModule`, but `POST /v1/auth/otp/confirm` also accepts the fixed dev master code `000000`.
+`buildApp` defaults to the production module, so the master code never exists in production, by
+construction.
 
 **Tokens are minted by a primitive that knows no domain.** `src/auth/token-service.ts` encodes and
 decodes arbitrary payloads under ONE algorithm for the whole system (Ed25519), and `src/auth/secrets.ts`
@@ -103,6 +104,19 @@ holds a JWK Set, `AUTH_JWT_ACTIVE_KID` picks the signer, the other keys keep ver
 [ADR-0005](docs/adr/0005-transporte-do-refresh-token-por-superficie.md),
 [ADR-0006](docs/adr/0006-mensageria-como-porta.md) and
 [ADR-0007](docs/adr/0007-token-service-generico-e-rotacao-de-chaves.md).
+
+**The API is resource-oriented, and a failure is an HTTP status.** Each aggregate is a plural
+collection with the id in the path; `POST` creates, `PATCH` edits the attributes that do NOT version
+the composition, and `PUT` on a sub-resource (`/producers/{id}/locality`, `/routes/{id}/localities`)
+states the desired end state for the parts that DO. Every failure leaves as RFC 9457
+`application/problem+json`, shaped in ONE place (`src/plugins/problem.ts`) from a `DomainError` a
+service threw; the `code` is stable and switchable by the clients, and the status comes from the single
+table in `packages/contracts/src/common/problem.ts`. Creation stays idempotent because the client
+generates the uuidV7 and it IS the resource id: re-posting it answers 200 with the existing resource,
+never 409. Two traps worth knowing — a refusal that must leave a written trace (the OTP attempt
+counter) has to be RETURNED from the transaction and thrown after the commit, or the exception rolls
+the write back; and a static path segment must be registered before its `/:id` sibling. See
+[ADR-0008](docs/adr/0008-api-rest-orientada-a-recursos.md).
 
 The first company and its first admin are created by `pnpm --filter @coleta/api seed` — until the
 super-admin console exists, that script IS company creation, and the first admin cannot be invited

@@ -16,21 +16,11 @@ export const createInvite = z.object({
 })
 export type CreateInvite = z.infer<typeof createInvite>
 
-export const resendInvite = z.object({ id: uuidV7, invite_id: uuidV7 })
-export type ResendInvite = z.infer<typeof resendInvite>
-
-/** The COMPLETE desired set, not a delta: the UI confirms the whole thing in one Save. Idempotent. */
-export const setRoles = z.object({
-  id: uuidV7,
-  membership_id: uuidV7,
+/**
+ * PUT /v1/access/members/{id}/roles — the COMPLETE desired set, not a delta: the UI confirms the
+ * whole thing in one Save. Idempotent by construction, which is why it is a PUT.
+ */
+export const setMemberRoles = z.object({
   roles: z.array(role).nonempty('a membership must hold at least one role'),
 })
-export type SetRoles = z.infer<typeof setRoles>
-
-/** Soft delete/restore. The UI shows "Deactivate" and "Reactivate"; it is ONE parameterised command. */
-export const setMembershipStatus = z.object({
-  id: uuidV7,
-  membership_id: uuidV7,
-  active: z.boolean(),
-})
-export type SetMembershipStatus = z.infer<typeof setMembershipStatus>
+export type SetMemberRoles = z.infer<typeof setMemberRoles>

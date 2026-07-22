@@ -85,40 +85,34 @@ beforeEach(async () => {
   ])
 })
 
+/** Asserts that a write refused with the given problem code. Refusals are exceptions now (ADR-0008). */
+const expectRefusal = async (action: Promise<unknown>, code: string) => {
+  await expect(action).rejects.toMatchObject({ name: 'DomainError', code })
+}
+
+const ORPHAN = 'the company would be left without an admin'
+
 describe('the company is never left without an admin', () => {
-  it('rejects removing the admin role from the only admin', async () => {
-    const result = await service().setRoles(COMPANY, {
-      id: id('9001'),
-      membership_id: ADMIN_MEMBERSHIP,
-      roles: ['driver'],
-    })
-    expect(result).toMatchObject({
-      status: 'rejected',
-      reason: 'the company would be left without an admin',
-    })
+  it('refuses removing the admin role from the only admin', async () => {
+    await expectRefusal(
+      service().setMemberRoles(COMPANY, ADMIN_MEMBERSHIP, { roles: ['driver'] }),
+      ORPHAN,
+    )
   })
 
-  it('rejects deactivating the only admin', async () => {
-    const result = await service().setMembershipStatus(COMPANY, {
-      id: id('9002'),
-      membership_id: ADMIN_MEMBERSHIP,
-      active: false,
-    })
-    expect(result).toMatchObject({ status: 'rejected' })
+  it('refuses deactivating the only admin', async () => {
+    await expectRefusal(
+      service().setMembershipActive(COMPANY, ADMIN_MEMBERSHIP, { active: false }),
+      ORPHAN,
+    )
   })
 
   it('allows it once a second admin exists', async () => {
-    await service().setRoles(COMPANY, {
-      id: id('9003'),
-      membership_id: DRIVER_MEMBERSHIP,
-      roles: ['admin'],
-    })
-    const result = await service().setRoles(COMPANY, {
-      id: id('9004'),
-      membership_id: ADMIN_MEMBERSHIP,
-      roles: ['driver'],
-    })
-    expect(result.status).toBe('accepted')
+    await service().setMemberRoles(COMPANY, DRIVER_MEMBERSHIP, { roles: ['admin'] })
+    await service().setMemberRoles(COMPANY, ADMIN_MEMBERSHIP, { roles: ['driver'] })
+
+    const rows = await db.select().from(memberships)
+    expect(rows.find((m) => m.id === ADMIN_MEMBERSHIP)?.roles).toEqual(['driver'])
   })
 
   it('does not count an admin from ANOTHER company', async () => {
@@ -128,12 +122,10 @@ describe('the company is never left without an admin', () => {
       companyId: OTHER_COMPANY,
       roles: ['admin'],
     })
-    const result = await service().setRoles(COMPANY, {
-      id: id('9005'),
-      membership_id: ADMIN_MEMBERSHIP,
-      roles: ['driver'],
-    })
-    expect(result).toMatchObject({ status: 'rejected' })
+    await expectRefusal(
+      service().setMemberRoles(COMPANY, ADMIN_MEMBERSHIP, { roles: ['driver'] }),
+      ORPHAN,
+    )
   })
 })
 
@@ -145,29 +137,29 @@ describe('createInvite', () => {
       name: 'Carla',
       roles: ['driver'],
     })
-    expect(result.status).toBe('accepted')
+    expect(result).toEqual({ created: true })
     const invite = await onlyInvite()
     expect(invite.status).toBe('pending')
     expect(logged.at(-1)).toContain('template=invite')
   })
 
-  it('hard-rejects a phone that is already an active member', async () => {
-    const result = await service().createInvite(COMPANY, {
-      id: id('9011'),
-      phone: { country_code: '+55', number: '11922222222' },
-      roles: ['driver'],
-    })
-    expect(result).toMatchObject({ status: 'rejected', reason: 'already a member' })
+  it('hard-refuses a phone that is already an active member', async () => {
+    await expectRefusal(
+      service().createInvite(COMPANY, {
+        id: id('9011'),
+        phone: { country_code: '+55', number: '11922222222' },
+        roles: ['driver'],
+      }),
+      'already a member',
+    )
   })
 
-  it('hard-rejects a phone that already has a pending invite', async () => {
+  it('hard-refuses a phone that already has a pending invite', async () => {
     await service().createInvite(COMPANY, { id: id('9012'), phone: PHONE, roles: ['driver'] })
-    const again = await service().createInvite(COMPANY, {
-      id: id('9013'),
-      phone: PHONE,
-      roles: ['admin'],
-    })
-    expect(again).toMatchObject({ status: 'rejected', reason: 'already invited' })
+    await expectRefusal(
+      service().createInvite(COMPANY, { id: id('9013'), phone: PHONE, roles: ['admin'] }),
+      'already invited',
+    )
   })
 
   it('allows inviting a phone that is a member of a DIFFERENT company', async () => {
@@ -182,17 +174,17 @@ describe('createInvite', () => {
       phone: PHONE,
       roles: ['driver'],
     })
-    expect(result.status).toBe('accepted')
+    expect(result).toEqual({ created: true })
   })
 
-  it('is idempotent on the command id', async () => {
+  it('is idempotent on the client-generated id — a retry creates nothing new', async () => {
     await service().createInvite(COMPANY, { id: id('9015'), phone: PHONE, roles: ['driver'] })
     const replay = await service().createInvite(COMPANY, {
       id: id('9015'),
       phone: PHONE,
       roles: ['driver'],
     })
-    expect(replay.status).toBe('duplicate')
+    expect(replay).toEqual({ created: false })
   })
 
   it('stores the invite token HASHED — the message carries the only plaintext', async () => {
@@ -215,7 +207,7 @@ describe('createInvite', () => {
       roles: ['driver'],
     })
 
-    expect(result.status).toBe('accepted')
+    expect(result).toEqual({ created: true })
     const rows = await db.select().from(invites)
     expect(rows.find((i) => i.id === id('9017'))?.status).toBe('expired')
     expect(rows.find((i) => i.id === id('9018'))?.status).toBe('pending')
@@ -227,22 +219,17 @@ describe('resendInvite', () => {
     await service().createInvite(COMPANY, { id: id('9020'), phone: PHONE, roles: ['driver'] })
     const invite = await onlyInvite()
 
-    const result = await service().resendInvite(COMPANY, { id: id('9021'), invite_id: invite.id })
-    expect(result.status).toBe('accepted')
+    await service().resendInvite(COMPANY, invite.id)
 
     const after = await onlyInvite()
     expect(after.status).toBe('pending')
   })
 
-  it('rejects resending an invite from another company — the tenant comes from the token', async () => {
+  it('refuses resending an invite from another company — the tenant comes from the token', async () => {
     await service().createInvite(COMPANY, { id: id('9022'), phone: PHONE, roles: ['driver'] })
     const invite = await onlyInvite()
 
-    const result = await service().resendInvite(OTHER_COMPANY, {
-      id: id('9023'),
-      invite_id: invite.id,
-    })
-    expect(result).toMatchObject({ status: 'rejected' })
+    await expectRefusal(service().resendInvite(OTHER_COMPANY, invite.id), 'invite not found')
   })
 
   it('a resend MINTS a new token but reuses the SAME requester_key — one logical delivery', async () => {
@@ -251,7 +238,7 @@ describe('resendInvite', () => {
     const firstKey = logged.at(-1)?.match(/key=(\S+)/)?.[1]
 
     const invite = await onlyInvite()
-    await service().resendInvite(COMPANY, { id: id('9025'), invite_id: invite.id })
+    await service().resendInvite(COMPANY, invite.id)
     const secondToken = lastToken()
     const secondKey = logged.at(-1)?.match(/key=(\S+)/)?.[1]
 
@@ -266,19 +253,10 @@ describe('resendInvite', () => {
   })
 })
 
-describe('setMembershipStatus', () => {
+describe('the member active sub-resource', () => {
   it('is a soft delete — the row survives, deactivated', async () => {
-    await service().setRoles(COMPANY, {
-      id: id('9030'),
-      membership_id: DRIVER_MEMBERSHIP,
-      roles: ['admin'],
-    })
-    const result = await service().setMembershipStatus(COMPANY, {
-      id: id('9031'),
-      membership_id: ADMIN_MEMBERSHIP,
-      active: false,
-    })
-    expect(result.status).toBe('accepted')
+    await service().setMemberRoles(COMPANY, DRIVER_MEMBERSHIP, { roles: ['admin'] })
+    await service().setMembershipActive(COMPANY, ADMIN_MEMBERSHIP, { active: false })
 
     const rows = await db.select().from(memberships)
     expect(rows).toHaveLength(2)
@@ -286,12 +264,10 @@ describe('setMembershipStatus', () => {
   })
 
   it('refuses to touch a membership of another company', async () => {
-    const result = await service().setMembershipStatus(OTHER_COMPANY, {
-      id: id('9032'),
-      membership_id: DRIVER_MEMBERSHIP,
-      active: false,
-    })
-    expect(result).toMatchObject({ status: 'rejected', reason: 'membership not found' })
+    await expectRefusal(
+      service().setMembershipActive(OTHER_COMPANY, DRIVER_MEMBERSHIP, { active: false }),
+      'membership not found',
+    )
   })
 })
 

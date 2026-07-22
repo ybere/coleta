@@ -1,3 +1,4 @@
+import { SdkError } from '@coleta/sdk'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native'
 import LoginScreen from '../app/login'
 import { SdkProvider, SessionProvider } from '../providers/app'
@@ -34,7 +35,7 @@ const renderLogin = async (sdk: never, s = session()) => {
 
 describe('LoginScreen', () => {
   it('requests a code for the typed phone', async () => {
-    const requestOtp = jest.fn().mockResolvedValue({ status: 'accepted' })
+    const requestOtp = jest.fn().mockResolvedValue(undefined)
     await renderLogin(sdkWith({ requestOtp }))
 
     await fireEvent.changeText(screen.getByPlaceholderText(/telefone/i), '11987654321')
@@ -48,7 +49,7 @@ describe('LoginScreen', () => {
   })
 
   it('shows the code field only after the code was sent', async () => {
-    const requestOtp = jest.fn().mockResolvedValue({ status: 'accepted' })
+    const requestOtp = jest.fn().mockResolvedValue(undefined)
     await renderLogin(sdkWith({ requestOtp }))
 
     expect(screen.queryByPlaceholderText(/código/i)).toBeNull()
@@ -59,8 +60,15 @@ describe('LoginScreen', () => {
     await waitFor(() => expect(screen.getByPlaceholderText(/código/i)).toBeTruthy())
   })
 
-  it('surfaces the cooldown rejection', async () => {
-    const requestOtp = jest.fn().mockResolvedValue({ status: 'rejected', reason: 'cooldown' })
+  it('surfaces the cooldown refusal, which now arrives as a thrown 429', async () => {
+    const requestOtp = jest.fn().mockRejectedValue(
+      new SdkError(429, {
+        type: '/errors/cooldown',
+        title: 'Cooldown',
+        status: 429,
+        code: 'cooldown',
+      }),
+    )
     await renderLogin(sdkWith({ requestOtp }))
 
     await fireEvent.changeText(screen.getByPlaceholderText(/telefone/i), '11987654321')
@@ -72,7 +80,7 @@ describe('LoginScreen', () => {
   it('with ONE company: issues the access token and enters', async () => {
     // A session alone reads nothing — every screen is behind requireCompany. Skipping this call
     // would leave the app "signed in" and 100% broken.
-    const requestOtp = jest.fn().mockResolvedValue({ status: 'accepted' })
+    const requestOtp = jest.fn().mockResolvedValue(undefined)
     const confirmOtp = jest.fn().mockResolvedValue({
       session_token: 'opaque',
       companies: [COMPANY('Boa Vista')],
@@ -99,7 +107,7 @@ describe('LoginScreen', () => {
 
   it('with SEVERAL companies: asks which one before entering', async () => {
     const OTHER = '01890a5d-ac96-774b-bcce-b302099a8002'
-    const requestOtp = jest.fn().mockResolvedValue({ status: 'accepted' })
+    const requestOtp = jest.fn().mockResolvedValue(undefined)
     const confirmOtp = jest.fn().mockResolvedValue({
       session_token: 'opaque',
       companies: [COMPANY('Boa Vista'), COMPANY('Rival', OTHER)],
@@ -127,7 +135,7 @@ describe('LoginScreen', () => {
   })
 
   it('a phone with NO company gets a sentence, not a broken sign-in', async () => {
-    const requestOtp = jest.fn().mockResolvedValue({ status: 'accepted' })
+    const requestOtp = jest.fn().mockResolvedValue(undefined)
     const confirmOtp = jest.fn().mockResolvedValue({ session_token: 'opaque', companies: [] })
     const s = await renderLogin(sdkWith({ requestOtp, confirmOtp }))
 

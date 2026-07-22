@@ -5,7 +5,7 @@ import type { Db, Transaction } from '../catalog/repository'
 import { memberships, sessions, users } from './schema'
 
 /**
- * THE one find-or-create for a phone identity: confirm-otp and the seed CLI both resolve a phone to a
+ * THE one find-or-create for a phone identity: OTP confirmation and the seed CLI both resolve a phone to a
  * user id through here, so they cannot drift on the lookup or on what a minted row looks like. `name`
  * is used only when the row is created — an existing user's name is never overwritten by a login.
  */

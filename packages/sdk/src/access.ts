@@ -1,35 +1,40 @@
 import {
-  type CommandResult,
+  type CreatedResource,
   type CreateInvite,
-  commandResult,
+  createdResource,
   createInvite,
+  type MemberDetail,
   type MembersQuery,
   memberDetail,
   membersQuery,
   membersResult,
-  type ResendInvite,
-  resendInvite,
-  type SetMembershipStatus,
-  type SetRoles,
-  setMembershipStatus,
-  setRoles,
+  type SetActive,
+  type SetMemberRoles,
+  setActive,
+  setMemberRoles,
 } from '@coleta/contracts'
 import type { Http } from './http'
 
 export function createAccessClient(http: Http) {
   return {
-    createInvite: (cmd: CreateInvite): Promise<CommandResult> =>
-      http.post('/v1/access/create-invite', createInvite.parse(cmd), commandResult),
-    resendInvite: (cmd: ResendInvite): Promise<CommandResult> =>
-      http.post('/v1/access/resend-invite', resendInvite.parse(cmd), commandResult),
-    setRoles: (cmd: SetRoles): Promise<CommandResult> =>
-      http.post('/v1/access/set-roles', setRoles.parse(cmd), commandResult),
-    setMembershipStatus: (cmd: SetMembershipStatus): Promise<CommandResult> =>
-      http.post('/v1/access/set-membership-status', setMembershipStatus.parse(cmd), commandResult),
+    createInvite: (cmd: CreateInvite): Promise<CreatedResource> =>
+      http.post('/v1/access/invites', createInvite.parse(cmd), createdResource),
+
+    resendInvite: (inviteId: string): Promise<void> =>
+      http.postVoid(`/v1/access/invites/${inviteId}/resend`),
+
+    setMemberRoles: (membershipId: string, input: SetMemberRoles): Promise<MemberDetail> =>
+      http.put(
+        `/v1/access/members/${membershipId}/roles`,
+        setMemberRoles.parse(input),
+        memberDetail,
+      ),
+    setMemberActive: (membershipId: string, input: SetActive): Promise<MemberDetail> =>
+      http.put(`/v1/access/members/${membershipId}/active`, setActive.parse(input), memberDetail),
 
     members: (query: MembersQuery = {}) =>
       http.get('/v1/access/members', membersQuery.parse(query), membersResult),
     member: (membershipId: string) =>
-      http.get('/v1/access/member', { membership_id: membershipId }, memberDetail),
+      http.get(`/v1/access/members/${membershipId}`, undefined, memberDetail),
   }
 }

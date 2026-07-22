@@ -22,7 +22,7 @@ export function useProducer(id: string | undefined) {
   const sdk = useSdk()
   return useQuery<ProducerDetail>({
     queryKey: ['producer', id],
-    queryFn: () => sdk.catalog.producer({ producer_id: id as string }),
+    queryFn: () => sdk.catalog.producer(id as string),
     enabled: Boolean(id),
   })
 }

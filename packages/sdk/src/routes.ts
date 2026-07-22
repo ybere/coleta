@@ -1,16 +1,10 @@
 import {
-  type CommandResult,
-  type ComposeRouteLocalities,
-  type ConfigureRouteQuality,
   type CreateRoute,
-  commandResult,
-  composeRouteLocalities,
-  configureRouteQuality,
   createRoute,
-  type DescribeRoute,
-  describeRoute,
+  type PatchRoute,
+  patchRoute,
   type RouteChangelogResult,
-  type RouteEditorResult,
+  type RouteFormOptions,
   type RouteModelResult,
   type RouteRosterQuery,
   type RouteRosterResult,
@@ -18,49 +12,49 @@ import {
   type RoutesListResult,
   routeChangelogClientQuery,
   routeChangelogResult,
-  routeEditorQuery,
-  routeEditorResult,
-  routeModelQuery,
+  routeFormOptions,
   routeModelResult,
   routeRosterQuery,
   routeRosterResult,
   routesListClientQuery,
   routesListResult,
+  type SetRouteLocalities,
+  type SetRouteQuality,
+  setRouteLocalities,
+  setRouteQuality,
 } from '@coleta/contracts'
 import type { Http } from './http'
 
 export function createRoutesClient(http: Http) {
   return {
-    create: async (input: CreateRoute): Promise<CommandResult> =>
-      http.post('/v1/routes/create', createRoute.parse(input), commandResult),
-    describe: async (input: DescribeRoute): Promise<CommandResult> =>
-      http.post('/v1/routes/describe', describeRoute.parse(input), commandResult),
-    composeLocalities: async (input: ComposeRouteLocalities): Promise<CommandResult> =>
-      http.post(
-        '/v1/routes/compose-localities',
-        composeRouteLocalities.parse(input),
-        commandResult,
-      ),
-    configureQuality: async (input: ConfigureRouteQuality): Promise<CommandResult> =>
-      http.post('/v1/routes/configure-quality', configureRouteQuality.parse(input), commandResult),
+    create: async (input: CreateRoute): Promise<RouteModelResult> =>
+      http.post('/v1/routes', createRoute.parse(input), routeModelResult),
+    patch: async (id: string, input: PatchRoute): Promise<RouteModelResult> =>
+      http.patch(`/v1/routes/${id}`, patchRoute.parse(input), routeModelResult),
+    setLocalities: async (id: string, input: SetRouteLocalities): Promise<RouteModelResult> =>
+      http.put(`/v1/routes/${id}/localities`, setRouteLocalities.parse(input), routeModelResult),
+    setQuality: async (id: string, input: SetRouteQuality): Promise<RouteModelResult> =>
+      http.put(`/v1/routes/${id}/quality`, setRouteQuality.parse(input), routeModelResult),
+
     list: async (query: RoutesListParams = {}): Promise<RoutesListResult> =>
-      http.get('/v1/routes/list', routesListClientQuery.parse(query), routesListResult),
-    editor: async (query: { route_id?: string } = {}): Promise<RouteEditorResult> =>
-      http.get('/v1/routes/editor', routeEditorQuery.parse(query), routeEditorResult),
-    model: async (query: { route_id: string }): Promise<RouteModelResult> =>
-      http.get('/v1/routes/model', routeModelQuery.parse(query), routeModelResult),
-    changelog: async (query: {
-      route_id: string
-      cursor?: string
-      limit?: number
-    }): Promise<RouteChangelogResult> =>
+      http.get('/v1/routes', routesListClientQuery.parse(query), routesListResult),
+    /** The route itself. The edit screen fetches this and `formOptions` in parallel. */
+    get: async (id: string): Promise<RouteModelResult> =>
+      http.get(`/v1/routes/${id}`, undefined, routeModelResult),
+    /** The universe the editor picks from — route-independent, so both create and edit use it. */
+    formOptions: async (): Promise<RouteFormOptions> =>
+      http.get('/v1/routes/form-options', undefined, routeFormOptions),
+    changelog: async (
+      id: string,
+      query: { cursor?: string; limit?: number } = {},
+    ): Promise<RouteChangelogResult> =>
       http.get(
-        '/v1/routes/changelog',
+        `/v1/routes/${id}/changelog`,
         routeChangelogClientQuery.parse(query),
         routeChangelogResult,
       ),
-    roster: async (query: RouteRosterQuery): Promise<RouteRosterResult> =>
-      http.get('/v1/routes/roster', routeRosterQuery.parse(query), routeRosterResult),
+    roster: async (id: string, query: RouteRosterQuery): Promise<RouteRosterResult> =>
+      http.get(`/v1/routes/${id}/roster`, routeRosterQuery.parse(query), routeRosterResult),
   }
 }
 export type RoutesClient = ReturnType<typeof createRoutesClient>

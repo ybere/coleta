@@ -1,12 +1,10 @@
 import type {
-  CommandResult,
   CreateLocality,
   CreateProducer,
-  DescribeLocality,
-  DescribeProducer,
-  MoveProducer,
-  SetLocalityActive,
-  SetProducerActive,
+  PatchLocality,
+  PatchProducer,
+  SetActive,
+  SetProducerLocality,
 } from '@coleta/contracts'
 import {
   applyCreateProducer,
@@ -14,25 +12,35 @@ import {
   applySetProducerActive,
   genesisVersion,
 } from '@coleta/core'
-import { accepted, duplicate, rejected } from '../../lib/command-result'
 import { definedOnly } from '../../lib/defined-only'
+import { reject } from '../../lib/domain-error'
 import type { Db } from './repository'
 import { catalogRepository, type LocalityAttrs, type ProducerAttrs } from './repository'
 
 /**
+ * What a POST answers with: `created: false` means the id already existed, so the route replies 200
+ * with the existing resource instead of 201. That is what keeps a retried create idempotent — the
+ * offline outbox re-sends the same client-generated id and gets a success, not a conflict (ADR-0008).
+ */
+export interface CreateOutcome {
+  created: boolean
+}
+
+/**
  * Catalog write side. Each command executes inside ONE `db.transaction`: it loads current tenant state,
  * delegates ALL composition math to `@coleta/core`, and persists the returned `VersionIntent[]` in the
- * same txn. The tenant (`companyId`) always comes from the caller, never from the command payload. A
- * command is a single intent — multi-effect "Save" is orchestrated by the web layer issuing several
- * commands, not here.
+ * same txn. The tenant (`companyId`) always comes from the caller, never from the URL or body.
+ *
+ * Domain refusals are THROWN (`reject`) and become RFC 9457 responses; the versioning sub-resources
+ * stay single-intent, so a multi-field Save is still a small ordered set of requests from the client.
  */
 export function createCatalogService(db: Db) {
   return {
-    /** Insert the locality and its genesis version (v1, empty composition). Duplicate id → duplicate. */
-    createLocality(companyId: string, cmd: CreateLocality): Promise<CommandResult> {
+    /** Insert the locality and its genesis version (v1, empty composition). A known id is not created again. */
+    createLocality(companyId: string, cmd: CreateLocality): Promise<CreateOutcome> {
       return db.transaction(async (tx) => {
         const repo = catalogRepository(tx)
-        if (await repo.findLocality(companyId, cmd.id)) return duplicate(cmd.id)
+        if (await repo.findLocality(companyId, cmd.id)) return { created: false }
         await repo.insertLocality({
           id: cmd.id,
           companyId,
@@ -43,22 +51,22 @@ export function createCatalogService(db: Db) {
           active: true,
         })
         await repo.appendVersion(companyId, genesisVersion(cmd.id))
-        return accepted(cmd.id)
+        return { created: true }
       })
     },
 
-    /** Update attributes only — never versions. `id` IS the locality id. Not found → rejected. */
-    describeLocality(companyId: string, cmd: DescribeLocality): Promise<CommandResult> {
+    /** Attributes only — never versions. */
+    patchLocality(companyId: string, id: string, patch: PatchLocality): Promise<void> {
       return db.transaction(async (tx) => {
         const repo = catalogRepository(tx)
         const attrs: LocalityAttrs = definedOnly({
-          name: cmd.name,
-          address: cmd.address,
-          lat: cmd.lat,
-          lng: cmd.lng,
+          name: patch.name,
+          address: patch.address,
+          lat: patch.lat,
+          lng: patch.lng,
         })
-        const updated = await repo.updateLocalityAttrs(companyId, cmd.id, attrs)
-        return updated ? accepted(cmd.id) : rejected(cmd.id, 'locality not found')
+        const updated = await repo.updateLocalityAttrs(companyId, id, attrs)
+        if (!updated) reject('locality not found')
       })
     },
 
@@ -66,34 +74,33 @@ export function createCatalogService(db: Db) {
      * Archiving (active=false) is hard-rejected while the locality has any active producer or is
      * referenced by a route. Activating is always allowed. The toggle itself emits no composition version.
      */
-    setLocalityActive(companyId: string, cmd: SetLocalityActive): Promise<CommandResult> {
+    setLocalityActive(companyId: string, id: string, body: SetActive): Promise<void> {
       return db.transaction(async (tx) => {
         const repo = catalogRepository(tx)
-        const locality = await repo.findLocality(companyId, cmd.locality_id)
-        if (!locality) return rejected(cmd.id, 'locality not found')
-        if (!cmd.active) {
-          const activeMembers = await repo.activeMemberIds(companyId, cmd.locality_id)
-          if (activeMembers.length > 0) return rejected(cmd.id, 'locality has active producers')
-          if (await repo.localityReferencedByRoutes(companyId, cmd.locality_id)) {
-            return rejected(cmd.id, 'locality is referenced by routes')
+        const locality = await repo.findLocality(companyId, id)
+        if (!locality) reject('locality not found')
+        if (!body.active) {
+          const activeMembers = await repo.activeMemberIds(companyId, id)
+          if (activeMembers.length > 0) reject('locality has active producers')
+          if (await repo.localityReferencedByRoutes(companyId, id)) {
+            reject('locality is referenced by routes')
           }
         }
-        await repo.setLocalityActiveFlag(companyId, cmd.locality_id, cmd.active)
-        return accepted(cmd.id)
+        await repo.setLocalityActiveFlag(companyId, id, body.active)
       })
     },
 
     /**
      * Insert the producer into the tenant's destination locality, then persist any version core emits
-     * (an active producer grows the composition; an inactive one doesn't). Duplicate id → duplicate;
-     * unknown destination → rejected.
+     * (an active producer grows the composition; an inactive one doesn't). A known id is not created
+     * again; an unknown destination is refused.
      */
-    createProducer(companyId: string, cmd: CreateProducer): Promise<CommandResult> {
+    createProducer(companyId: string, cmd: CreateProducer): Promise<CreateOutcome> {
       return db.transaction(async (tx) => {
         const repo = catalogRepository(tx)
-        if (await repo.findProducer(companyId, cmd.id)) return duplicate(cmd.id)
+        if (await repo.findProducer(companyId, cmd.id)) return { created: false }
         const destination = await repo.findLocality(companyId, cmd.locality_id)
-        if (!destination) return rejected(cmd.id, 'destination locality not found')
+        if (!destination) reject('destination locality not found')
 
         const memberIds = await repo.activeMemberIds(companyId, cmd.locality_id)
         await repo.insertProducer({
@@ -110,70 +117,70 @@ export function createCatalogService(db: Db) {
           active: cmd.active,
         })
         for (const intent of intents) await repo.appendVersion(companyId, intent)
-        return accepted(cmd.id)
+        return { created: true }
       })
     },
 
-    /** Update attributes only — never versions. `id` IS the producer id. Not found → rejected. */
-    describeProducer(companyId: string, cmd: DescribeProducer): Promise<CommandResult> {
+    /** Attributes only — never versions. */
+    patchProducer(companyId: string, id: string, patch: PatchProducer): Promise<void> {
       return db.transaction(async (tx) => {
         const repo = catalogRepository(tx)
-        const attrs: ProducerAttrs = definedOnly({ name: cmd.name, phone: cmd.phone })
-        const updated = await repo.updateProducerAttrs(companyId, cmd.id, attrs)
-        return updated ? accepted(cmd.id) : rejected(cmd.id, 'producer not found')
+        const attrs: ProducerAttrs = definedOnly({ name: patch.name, phone: patch.phone })
+        const updated = await repo.updateProducerAttrs(companyId, id, attrs)
+        if (!updated) reject('producer not found')
       })
     },
 
     /**
      * Relocate the producer (origin derived from its current locality). When active, persists BOTH intents
-     * (origin move-out, destination move-in) atomically. `to == current` or unknown destination → rejected.
+     * (origin move-out, destination move-in) atomically.
+     *
+     * A PUT of the locality it is ALREADY in is a no-op, not a refusal: PUT states a desired end state,
+     * and that state is already true. The old `move-producer` command rejected it, because a command
+     * describes an event that cannot happen twice — the difference is the point of the verb change.
      */
-    moveProducer(companyId: string, cmd: MoveProducer): Promise<CommandResult> {
+    setProducerLocality(companyId: string, id: string, body: SetProducerLocality): Promise<void> {
       return db.transaction(async (tx) => {
         const repo = catalogRepository(tx)
-        const producer = await repo.findProducer(companyId, cmd.producer_id)
-        if (!producer) return rejected(cmd.id, 'producer not found')
-        if (producer.localityId === cmd.to_locality_id) {
-          return rejected(cmd.id, 'producer already in destination locality')
-        }
-        const destination = await repo.findLocality(companyId, cmd.to_locality_id)
-        if (!destination) return rejected(cmd.id, 'destination locality not found')
+        const producer = await repo.findProducer(companyId, id)
+        if (!producer) reject('producer not found')
+        if (producer.localityId === body.locality_id) return
+        const destination = await repo.findLocality(companyId, body.locality_id)
+        if (!destination) reject('destination locality not found')
 
         const origin = producer.localityId
         const originMembers = await repo.activeMemberIds(companyId, origin)
-        const destinationMembers = await repo.activeMemberIds(companyId, cmd.to_locality_id)
-        await repo.relocateProducer(companyId, cmd.producer_id, cmd.to_locality_id)
+        const destinationMembers = await repo.activeMemberIds(companyId, body.locality_id)
+        await repo.relocateProducer(companyId, id, body.locality_id)
         const intents = applyMoveProducer({
           origin: { localityId: origin, memberIds: originMembers },
-          destination: { localityId: cmd.to_locality_id, memberIds: destinationMembers },
-          producerId: cmd.producer_id,
+          destination: { localityId: body.locality_id, memberIds: destinationMembers },
+          producerId: id,
           active: producer.active,
         })
         for (const intent of intents) await repo.appendVersion(companyId, intent)
-        return accepted(cmd.id)
       })
     },
 
     /**
      * Toggle the producer's active flag and persist the single version core emits when the effective
-     * composition changes. Setting the same value is a no-op (no version) but still accepted.
+     * composition changes. Setting the same value is a no-op (no version) but still succeeds.
      */
-    setProducerActive(companyId: string, cmd: SetProducerActive): Promise<CommandResult> {
+    setProducerActive(companyId: string, id: string, body: SetActive): Promise<void> {
       return db.transaction(async (tx) => {
         const repo = catalogRepository(tx)
-        const producer = await repo.findProducer(companyId, cmd.producer_id)
-        if (!producer) return rejected(cmd.id, 'producer not found')
+        const producer = await repo.findProducer(companyId, id)
+        if (!producer) reject('producer not found')
 
         const memberIds = await repo.activeMemberIds(companyId, producer.localityId)
-        await repo.setProducerActiveFlag(companyId, cmd.producer_id, cmd.active)
+        await repo.setProducerActiveFlag(companyId, id, body.active)
         const intents = applySetProducerActive({
           locality: { localityId: producer.localityId, memberIds },
-          producerId: cmd.producer_id,
-          active: cmd.active,
+          producerId: id,
+          active: body.active,
           currentlyActive: producer.active,
         })
         for (const intent of intents) await repo.appendVersion(companyId, intent)
-        return accepted(cmd.id)
       })
     },
   }

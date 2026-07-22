@@ -142,7 +142,7 @@ describe('transparent refresh', () => {
 
     expect(result).toEqual({ ok: true })
     expect(fetchSpy).toHaveBeenCalledTimes(3)
-    expect(fetchSpy.mock.calls[1]?.[0]).toContain('/v1/auth/issue-access-token')
+    expect(fetchSpy.mock.calls[1]?.[0]).toContain('/v1/auth/access-tokens')
     expect(tokens.getAccessToken()).toBe('fresh')
 
     const retryHeaders = fetchSpy.mock.calls[2]?.[1]?.headers as Record<string, string>
@@ -189,7 +189,7 @@ describe('transparent refresh', () => {
 
     const http = createHttp({ baseUrl: 'http://api.test', tokens })
 
-    await expect(http.post('/v1/auth/issue-access-token', {}, schema)).rejects.toMatchObject({
+    await expect(http.post('/v1/auth/access-tokens', {}, schema)).rejects.toMatchObject({
       status: 401,
     })
     expect(fetchSpy).toHaveBeenCalledTimes(1)
@@ -230,7 +230,7 @@ describe('transparent refresh', () => {
 
     let refreshCalls = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      if (String(url).includes('/v1/auth/issue-access-token')) {
+      if (String(url).includes('/v1/auth/access-tokens')) {
         refreshCalls++
         return jsonResponse({
           access_token: 'fresh',
@@ -261,7 +261,7 @@ describe('transparent refresh', () => {
     tokens.setCompanyId('01890a5d-ac96-774b-bcce-b302099a8001')
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      if (String(url).includes('/v1/auth/issue-access-token')) {
+      if (String(url).includes('/v1/auth/access-tokens')) {
         // The user switched company while this refresh was in flight.
         tokens.setCompanyId('01890a5d-ac96-774b-bcce-b302099a8002')
         return jsonResponse({

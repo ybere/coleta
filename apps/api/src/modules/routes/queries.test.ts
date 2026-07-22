@@ -39,8 +39,6 @@ const LIST_R1 = uuidv7() // tuesday, DRIVER_USER, [LOC_1, LOC_2], enabled qualit
 const LIST_R2 = uuidv7() // monday,  DRIVER_USER, [LOC_2],       disabled quality test
 const LIST_R3 = uuidv7() // tuesday, SECOND_DRIVER, [LOC_1],     no quality tests
 
-const ROSTER_DATE = '2026-07-16'
-
 describe('routes queries (read side, tenant-scoped)', () => {
   let container: StartedPostgreSqlContainer
   let sql: ReturnType<typeof postgres>
@@ -94,7 +92,7 @@ describe('routes queries (read side, tenant-scoped)', () => {
     await catalog.createLocality(TENANT_A, { id: LOC_A, name: 'Loc A' })
     await catalog.createLocality(TENANT_A, { id: LOC_B, name: 'Loc B' })
     await catalog.createLocality(TENANT_A, { id: LOC_OFF, name: 'Loc Off' })
-    await catalog.setLocalityActive(TENANT_A, { id: uuidv7(), locality_id: LOC_OFF, active: false })
+    await catalog.setLocalityActive(TENANT_A, LOC_OFF, { active: false })
     await catalog.createProducer(TENANT_A, {
       id: PROD_A1,
       name: 'Ana',
@@ -219,10 +217,9 @@ describe('routes queries (read side, tenant-scoped)', () => {
     expect(both.active_total).toBe(3)
   })
 
-  it('editor returns the options universe without a route_id', async () => {
-    const result = await queries.editor(TENANT_A, {})
-    expect(result).not.toBeNull()
-    expect(result?.route).toBeUndefined()
+  it('formOptions returns the universe the editor picks from — never a route', async () => {
+    const result = await queries.formOptions(TENANT_A)
+    expect('route' in result).toBe(false)
     expect(result?.available_drivers).toEqual([
       { id: DRIVER_USER, name: 'Driver One' },
       { id: SECOND_DRIVER, name: 'Driver Two' },
@@ -241,7 +238,11 @@ describe('routes queries (read side, tenant-scoped)', () => {
     ])
   })
 
-  it('editor returns the route block when route_id is given', async () => {
+  /**
+   * The editor used to receive the route a SECOND time in raw ids. It is gone, because every field
+   * it held is derivable from the model — which is what this asserts (ADR-0008).
+   */
+  it('the model carries everything the editor needs about the route itself', async () => {
     const routeId = uuidv7()
     await service.createRoute(TENANT_A, {
       id: routeId,
@@ -252,9 +253,15 @@ describe('routes queries (read side, tenant-scoped)', () => {
       quality: { tests: [{ type: 'temperature', enabled: true, evidence: 'photo' }] },
     })
 
-    const result = await queries.editor(TENANT_A, { route_id: routeId })
-    expect(result?.route).toEqual({
-      route_id: routeId,
+    const model = await queries.model(TENANT_A, routeId)
+    expect({
+      name: model?.name,
+      weekday: model?.weekday,
+      driver_id: model?.driver.id,
+      substitute_driver_id: model?.substitute_driver?.id ?? null,
+      locality_ids: model?.localities.map((l) => l.id),
+      quality: { tests: model?.quality.tests },
+    }).toEqual({
       name: 'Rota Editor',
       weekday: 'friday',
       driver_id: DRIVER_USER,
@@ -262,10 +269,6 @@ describe('routes queries (read side, tenant-scoped)', () => {
       locality_ids: [LOC_A, LOC_B],
       quality: { tests: [{ type: 'temperature', enabled: true, evidence: 'photo' }] },
     })
-  })
-
-  it('editor returns null for a foreign route_id', async () => {
-    expect(await queries.editor(TENANT_A, { route_id: FOREIGN_ROUTE })).toBeNull()
   })
 
   it('model projects names and quality.active', async () => {
@@ -301,18 +304,10 @@ describe('routes queries (read side, tenant-scoped)', () => {
       locality_ids: [LOC_A],
       quality: { tests: [] },
     })
-    await service.composeLocalities(TENANT_A, {
-      id: uuidv7(),
-      route_id: routeId,
-      locality_ids: [LOC_A, LOC_B],
-    })
-    await service.composeLocalities(TENANT_A, {
-      id: uuidv7(),
-      route_id: routeId,
-      locality_ids: [LOC_B],
-    })
+    await service.setLocalities(TENANT_A, routeId, { locality_ids: [LOC_A, LOC_B] })
+    await service.setLocalities(TENANT_A, routeId, { locality_ids: [LOC_B] })
 
-    const full = await queries.changelog(TENANT_A, { route_id: routeId, limit: 50 })
+    const full = await queries.changelog(TENANT_A, routeId, { limit: 50 })
     expect(full?.items).toEqual([
       { type: 'remove', locality_name: 'Loc A', date: expect.any(String) },
       { type: 'add', locality_name: 'Loc B', date: expect.any(String) },
@@ -324,19 +319,19 @@ describe('routes queries (read side, tenant-scoped)', () => {
     expect(full?.next_cursor).toBeNull()
 
     // Cursor convention: next_cursor = String(lastPageVersion.versionNo); next page < cursor.
-    const page1 = await queries.changelog(TENANT_A, { route_id: routeId, limit: 1 })
+    const page1 = await queries.changelog(TENANT_A, routeId, { limit: 1 })
     expect(page1?.items).toEqual([
       { type: 'remove', locality_name: 'Loc A', date: expect.any(String) },
     ])
     expect(page1?.next_cursor).toBe('3')
 
-    const page2 = await queries.changelog(TENANT_A, { route_id: routeId, limit: 1, cursor: '3' })
+    const page2 = await queries.changelog(TENANT_A, routeId, { limit: 1, cursor: '3' })
     expect(page2?.items).toEqual([
       { type: 'add', locality_name: 'Loc B', date: expect.any(String) },
     ])
     expect(page2?.next_cursor).toBe('2')
 
-    const page3 = await queries.changelog(TENANT_A, { route_id: routeId, limit: 1, cursor: '2' })
+    const page3 = await queries.changelog(TENANT_A, routeId, { limit: 1, cursor: '2' })
     expect(page3?.items).toEqual([{ type: 'init', date: expect.any(String) }])
     expect(page3?.next_cursor).toBeNull()
   })
@@ -386,7 +381,7 @@ describe('routes queries (read side, tenant-scoped)', () => {
       quality: { tests: [] },
     })
 
-    const initial = await queries.roster(TENANT_A, { route_id: routeId, date: ROSTER_DATE })
+    const initial = await queries.roster(TENANT_A, routeId)
     expect(initial?.producers).toEqual([
       {
         producer_id: p1,
@@ -412,30 +407,24 @@ describe('routes queries (read side, tenant-scoped)', () => {
     ])
 
     // Deactivating a producer mints a new locality version without it → drops off the roster.
-    await catalog.setProducerActive(TENANT_A, { id: uuidv7(), producer_id: p2, active: false })
-    const afterDeactivate = await queries.roster(TENANT_A, { route_id: routeId, date: ROSTER_DATE })
+    await catalog.setProducerActive(TENANT_A, p2, { active: false })
+    const afterDeactivate = await queries.roster(TENANT_A, routeId)
     expect(afterDeactivate?.producers.map((p) => p.producer_id)).toEqual([p1, p3])
 
     // Removing a locality from the route composition drops its producers.
-    await service.composeLocalities(TENANT_A, {
-      id: uuidv7(),
-      route_id: routeId,
-      locality_ids: [rosterLoc1],
-    })
-    const afterCompose = await queries.roster(TENANT_A, { route_id: routeId, date: ROSTER_DATE })
+    await service.setLocalities(TENANT_A, routeId, { locality_ids: [rosterLoc1] })
+    const afterCompose = await queries.roster(TENANT_A, routeId)
     expect(afterCompose?.producers.map((p) => p.producer_id)).toEqual([p1])
   })
 
   it('roster/model/changelog return null for an unknown or foreign route', async () => {
     const unknown = uuidv7()
-    expect(await queries.roster(TENANT_A, { route_id: unknown, date: ROSTER_DATE })).toBeNull()
+    expect(await queries.roster(TENANT_A, unknown)).toBeNull()
     expect(await queries.model(TENANT_A, unknown)).toBeNull()
-    expect(await queries.changelog(TENANT_A, { route_id: unknown })).toBeNull()
+    expect(await queries.changelog(TENANT_A, unknown, {})).toBeNull()
 
-    expect(
-      await queries.roster(TENANT_A, { route_id: FOREIGN_ROUTE, date: ROSTER_DATE }),
-    ).toBeNull()
+    expect(await queries.roster(TENANT_A, FOREIGN_ROUTE)).toBeNull()
     expect(await queries.model(TENANT_A, FOREIGN_ROUTE)).toBeNull()
-    expect(await queries.changelog(TENANT_A, { route_id: FOREIGN_ROUTE })).toBeNull()
+    expect(await queries.changelog(TENANT_A, FOREIGN_ROUTE, {})).toBeNull()
   })
 })

@@ -14,7 +14,6 @@ const PHONE = { country_code: '+55', number: '11987654321' }
 const OTHER_PHONE = { country_code: '+55', number: '11987654322' }
 
 // Distinct command ids (valid UUIDv7: version nibble 7, variant 8-b).
-const cmd = (n: string) => `018f3e2a-cccc-7b4e-89ab-1c2d3e4f00${n}`
 
 /**
  * The swap seam: buildApp mounts whatever auth module it is given, and the dev module is a drop-in
@@ -54,31 +53,26 @@ describe('the dev auth module', () => {
     await container?.stop()
   })
 
-  const signIn = (app: FastifyInstance, phone: typeof PHONE, ids: [string, string]) =>
-    app
-      .inject({
+  const signIn = (app: FastifyInstance, phone: typeof PHONE) =>
+    app.inject({ method: 'POST', url: '/v1/auth/otp', payload: { phone } }).then(() =>
+      app.inject({
         method: 'POST',
-        url: '/v1/auth/request-otp',
-        payload: { id: ids[0], phone },
-      })
-      .then(() =>
-        app.inject({
-          method: 'POST',
-          url: '/v1/auth/confirm-otp',
-          payload: { id: ids[1], phone, code: DEV_OTP_CODE },
-          headers: { 'x-client-type': 'native' },
-        }),
-      )
+        url: '/v1/auth/otp/confirm',
+        payload: { phone, code: DEV_OTP_CODE },
+        headers: { 'x-client-type': 'native' },
+      }),
+    )
 
   it('signs in with the master code end-to-end', async () => {
-    const res = await signIn(devApp, PHONE, [cmd('01'), cmd('02')])
-    expect(res.statusCode).toBe(200)
+    const res = await signIn(devApp, PHONE)
+    // 201: confirming the code CREATES a session, and the session is what now exists.
+    expect(res.statusCode).toBe(201)
     expect(res.json()).toMatchObject({ session_token: expect.any(String), companies: [] })
   })
 
-  it('the default (production) module rejects the master code', async () => {
-    const res = await signIn(prodApp, OTHER_PHONE, [cmd('03'), cmd('04')])
-    expect(res.statusCode).toBe(200)
-    expect(res.json()).toMatchObject({ status: 'rejected', reason: 'invalid code' })
+  it('the default (production) module refuses the master code', async () => {
+    const res = await signIn(prodApp, OTHER_PHONE)
+    expect(res.statusCode).toBe(401)
+    expect(res.json()).toMatchObject({ code: 'invalid code' })
   })
 })

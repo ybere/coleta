@@ -1,4 +1,4 @@
-import type { CommandResult } from '@coleta/contracts'
+import { SdkError } from '@coleta/sdk'
 import { useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useState } from 'react'
 import { uuidv7 } from '../../lib/ids'
@@ -33,16 +33,24 @@ export function LocalityModal({ localityId, onClose, onSaved }: LocalityModalPro
   const hasCoordinates = detail?.lat !== undefined && detail?.lng !== undefined
   const linkedProducers = detail?.linked_producers ?? []
 
-  /** The shared tail of create and describe: an accepted/duplicate outcome closes the modal over fresh queries. */
-  async function settleCommand(result: CommandResult, queryKeys: readonly unknown[][]) {
-    setSaving(false)
-    if (result.status === 'accepted' || result.status === 'duplicate') {
-      for (const queryKey of queryKeys) await queryClient.invalidateQueries({ queryKey })
-      onSaved?.()
-      onClose()
+  /**
+   * The shared tail of both writes: a success closes the modal over fresh queries, and a refusal
+   * arrives as a thrown SdkError whose `code` is what the screen shows. A retried create is itself a
+   * success on the server (same id → 200 with the existing locality), so there is no duplicate case
+   * left to special-case here (ADR-0008).
+   */
+  async function settleWrite(write: Promise<unknown>, queryKeys: readonly unknown[][]) {
+    try {
+      await write
+    } catch (caught) {
+      setSaving(false)
+      setError(caught instanceof SdkError ? (caught.code ?? null) : 'Não foi possível salvar')
       return
     }
-    setError(result.status === 'rejected' ? result.reason : 'Não foi possível salvar')
+    setSaving(false)
+    for (const queryKey of queryKeys) await queryClient.invalidateQueries({ queryKey })
+    onSaved?.()
+    onClose()
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -61,20 +69,23 @@ export function LocalityModal({ localityId, onClose, onSaved }: LocalityModalPro
         return
       }
 
-      const result = await sdk.catalog.describeLocality({
-        id: localityId,
-        name,
-        ...(trimmedAddress ? { address: trimmedAddress } : {}),
-      })
-      return settleCommand(result, [['localities'], ['locality', localityId]])
+      return settleWrite(
+        sdk.catalog.patchLocality(localityId, {
+          name,
+          ...(trimmedAddress ? { address: trimmedAddress } : {}),
+        }),
+        [['localities'], ['locality', localityId]],
+      )
     }
 
-    const result = await sdk.catalog.createLocality({
-      id: uuidv7(),
-      name,
-      ...(trimmedAddress ? { address: trimmedAddress } : {}),
-    })
-    return settleCommand(result, [['localities']])
+    return settleWrite(
+      sdk.catalog.createLocality({
+        id: uuidv7(),
+        name,
+        ...(trimmedAddress ? { address: trimmedAddress } : {}),
+      }),
+      [['localities']],
+    )
   }
 
   return (

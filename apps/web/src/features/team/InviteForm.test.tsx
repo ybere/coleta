@@ -1,3 +1,4 @@
+import { SdkError } from '@coleta/sdk'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -9,7 +10,7 @@ const ID = '01890a5d-ac96-774b-bcce-b302099a8001'
 describe('InviteForm', () => {
   it('sends the invite with +55, the typed number and the chosen roles', async () => {
     const user = userEvent.setup()
-    const createInvite = vi.fn().mockResolvedValue({ status: 'accepted', id: ID })
+    const createInvite = vi.fn().mockResolvedValue({ id: ID })
     renderWithProviders(<InviteForm />, { sdk: { access: { createInvite } } })
 
     await user.type(screen.getByLabelText('Telefone'), '11987654321')
@@ -29,7 +30,7 @@ describe('InviteForm', () => {
 
   it('strips non-digits from the phone number', async () => {
     const user = userEvent.setup()
-    const createInvite = vi.fn().mockResolvedValue({ status: 'accepted', id: ID })
+    const createInvite = vi.fn().mockResolvedValue({ id: ID })
     renderWithProviders(<InviteForm />, { sdk: { access: { createInvite } } })
 
     await user.type(screen.getByLabelText('Telefone'), '(11) 98765-4321')
@@ -42,11 +43,16 @@ describe('InviteForm', () => {
     )
   })
 
-  it('translates a known rejection reason and stays on the form', async () => {
+  it('translates a known refusal code and stays on the form', async () => {
     const user = userEvent.setup()
-    const createInvite = vi
-      .fn()
-      .mockResolvedValue({ status: 'rejected', id: ID, reason: 'already a member' })
+    const createInvite = vi.fn().mockRejectedValue(
+      new SdkError(409, {
+        type: '/errors/already-a-member',
+        title: 'Already a member',
+        status: 409,
+        code: 'already a member',
+      }),
+    )
     renderWithProviders(<InviteForm />, { sdk: { access: { createInvite } } })
 
     await user.type(screen.getByLabelText('Telefone'), '11987654321')

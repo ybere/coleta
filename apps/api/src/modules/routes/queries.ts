@@ -1,10 +1,8 @@
 import type {
   RouteChangelogItem,
   RouteChangelogResult,
-  RouteEditorQuery,
-  RouteEditorResult,
+  RouteFormOptions,
   RouteModelResult,
-  RouteRosterQuery,
   RouteRosterResult,
   RoutesListParams,
   RoutesListResult,
@@ -22,14 +20,13 @@ import { routeQualityTests, routes, routeVersions } from './schema'
 /** Keyset page size when the caller omits `limit`. The contract schema already caps `limit` at 200. */
 const DEFAULT_LIMIT = 20
 
-/** Server-side changelog params — the contract's `routeChangelogQuery` shape (route_id + cursor pair). */
+/** Server-side changelog paging params. The route itself is named by the path, not by the query. */
 interface RouteChangelogParams {
-  route_id: string
   cursor?: string
   limit?: number
 }
 
-/** The stored quality rows in contract shape, shared by `editor` and `model`. */
+/** The stored quality rows in contract shape. */
 const qualityTestsOf = (db: Db, routeId: string) =>
   db
     .select({
@@ -163,26 +160,12 @@ export function routesQueries(db: Db) {
     },
 
     /**
-     * The editor's options universe — always; plus the `route` block when `route_id` is given and
-     * belongs to the tenant. `null` ONLY when a `route_id` was given and is unknown/foreign.
+     * The universe the route editor picks FROM — weekdays, drivers, localities. It never depends on a
+     * route, which is why it is a collection of its own rather than a sub-resource: the create screen
+     * needs it with no route in hand, and the edit screen fetches it alongside `model` in parallel.
      * `available_drivers` carry the USER id — the same id `routes.driverId` references.
      */
-    async editor(companyId: string, query: RouteEditorQuery): Promise<RouteEditorResult | null> {
-      let route: NonNullable<RouteEditorResult['route']> | undefined
-      if (query.route_id) {
-        const [row] = await routeWithComposition(companyId, query.route_id)
-        if (!row) return null
-        route = {
-          route_id: row.id,
-          name: row.name,
-          weekday: row.weekday,
-          driver_id: row.driverId,
-          substitute_driver_id: row.substituteDriverId,
-          locality_ids: row.localityIds ?? [],
-          quality: { tests: await qualityTestsOf(db, row.id) },
-        }
-      }
-
+    async formOptions(companyId: string): Promise<RouteFormOptions> {
       const [availableDrivers, localityRows] = await Promise.all([
         db
           .select({ id: users.id, name: users.name })
@@ -207,7 +190,6 @@ export function routesQueries(db: Db) {
       ])
 
       return {
-        ...(route ? { route } : {}),
         weekday_options: [...weekday.options],
         available_drivers: availableDrivers,
         localities: localityRows.map((r) => ({
@@ -279,17 +261,18 @@ export function routesQueries(db: Db) {
      */
     async changelog(
       companyId: string,
+      routeId: string,
       query: RouteChangelogParams,
     ): Promise<RouteChangelogResult | null> {
       const found = await db
         .select({ id: routes.id })
         .from(routes)
-        .where(and(eq(routes.id, query.route_id), eq(routes.companyId, companyId)))
+        .where(and(eq(routes.id, routeId), eq(routes.companyId, companyId)))
         .limit(1)
       if (found.length === 0) return null
 
       const limit = query.limit ?? DEFAULT_LIMIT
-      const where: (SQL | undefined)[] = [eq(routeVersions.routeId, query.route_id)]
+      const where: (SQL | undefined)[] = [eq(routeVersions.routeId, routeId)]
       if (query.cursor) where.push(lt(routeVersions.versionNo, Number(query.cursor)))
 
       const versions = await db
@@ -345,13 +328,13 @@ export function routesQueries(db: Db) {
 
     /**
      * The snapshot source for Coleta: route's CURRENT locality ids → those localities' CURRENT
-     * versions' member producers, named via their locality. `query.date` is deliberately unused —
-     * resolution always reads the current composition (contract spec decision 4); a started run
-     * reads its own frozen snapshot instead. `active` is echoed from the row (true by construction:
-     * locality versions only ever contain active producers).
+     * versions' member producers, named via their locality. The `date` query param is deliberately
+     * unused — resolution always reads the current composition (contract spec decision 4); a started
+     * run reads its own frozen snapshot instead. `active` is echoed from the row (true by
+     * construction: locality versions only ever contain active producers).
      */
-    async roster(companyId: string, query: RouteRosterQuery): Promise<RouteRosterResult | null> {
-      const [row] = await routeWithComposition(companyId, query.route_id)
+    async roster(companyId: string, routeId: string): Promise<RouteRosterResult | null> {
+      const [row] = await routeWithComposition(companyId, routeId)
       if (!row) return null
       const localityIds = row.localityIds ?? []
       if (localityIds.length === 0) return { producers: [] }

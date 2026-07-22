@@ -4,9 +4,9 @@ import {
   memberDetail,
   membersQuery,
   membersResult,
-  setMembershipStatus,
-  setRoles,
+  setMemberRoles,
 } from '../src/access'
+import { setActive } from '../src/common/params'
 
 const ID = '01890a5d-ac96-774b-bcce-b302099a8057'
 const PHONE = { country_code: '+55', number: '11987654321' }
@@ -32,23 +32,26 @@ describe('createInvite', () => {
   })
 })
 
-describe('setRoles', () => {
+describe('setMemberRoles', () => {
   it('takes the COMPLETE desired set, not a delta', () => {
-    const parsed = setRoles.parse({ id: ID, membership_id: ID, roles: ['admin', 'driver'] })
-    expect(parsed.roles).toEqual(['admin', 'driver'])
+    expect(setMemberRoles.parse({ roles: ['admin', 'driver'] }).roles).toEqual(['admin', 'driver'])
   })
 
   it('rejects an empty set', () => {
-    expect(setRoles.safeParse({ id: ID, membership_id: ID, roles: [] }).success).toBe(false)
+    expect(setMemberRoles.safeParse({ roles: [] }).success).toBe(false)
+  })
+
+  it('never names the membership — that is the path', () => {
+    expect('membership_id' in setMemberRoles.parse({ membership_id: ID, roles: ['admin'] })).toBe(
+      false,
+    )
   })
 })
 
-describe('setMembershipStatus', () => {
-  it('is one parameterised command, not deactivate + reactivate', () => {
-    expect(setMembershipStatus.parse({ id: ID, membership_id: ID, active: false }).active).toBe(
-      false,
-    )
-    expect(setMembershipStatus.parse({ id: ID, membership_id: ID, active: true }).active).toBe(true)
+describe('a membership status', () => {
+  it('reuses the shared setActive body — one grammar for producers, localities and members', () => {
+    expect(setActive.parse({ active: false }).active).toBe(false)
+    expect(setActive.parse({ active: true }).active).toBe(true)
   })
 })
 

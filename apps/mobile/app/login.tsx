@@ -1,12 +1,16 @@
 import type { CompanySummary } from '@coleta/contracts'
+import { SdkError } from '@coleta/sdk'
 import { useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
-import { uuidv7 } from '../lib/ids'
 import { clientHints } from '../lib/tokenStore'
 import { useSdk, useSession } from '../providers/app'
 
 const COUNTRY_CODE = '+55'
 
+/**
+ * Keyed by the API's problem CODE — the very strings the rejections used to carry as `reason`, kept
+ * literally through the move to problem+json (ADR-0008).
+ */
 const MESSAGES: Record<string, string> = {
   cooldown: 'Aguarde um minuto antes de pedir outro código.',
   'hourly-cap': 'Muitas tentativas. Tente novamente em uma hora.',
@@ -27,33 +31,41 @@ export default function LoginScreen() {
   const [error, setError] = useState<string>()
 
   const phone = { country_code: COUNTRY_CODE, number }
-  const say = (reason: string) => setError(MESSAGES[reason] ?? reason)
+  /** A refusal is a 4xx now, so it arrives as a throw carrying the code (ADR-0008). */
+  const say = (caught: unknown) => {
+    const code = caught instanceof SdkError ? caught.code : undefined
+    setError(code ? (MESSAGES[code] ?? code) : 'Não foi possível continuar.')
+  }
 
   async function sendCode() {
     setError(undefined)
-    const result = await sdk.auth.requestOtp({ id: uuidv7(), phone })
-    if (result.status === 'rejected') return say(result.reason)
+    try {
+      await sdk.auth.requestOtp({ phone })
+    } catch (caught) {
+      return say(caught)
+    }
     setStep('code')
   }
 
   /** issueAccessToken stores the token AND the company; the secure store persists the pair. */
   async function enter(companyId: string) {
     setError(undefined)
-    const result = await sdk.auth.issueAccessToken({ id: uuidv7(), company_id: companyId })
-    if (!('access_token' in result)) return say(result.reason)
+    try {
+      await sdk.auth.issueAccessToken({ company_id: companyId })
+    } catch (caught) {
+      return say(caught)
+    }
     markSignedIn()
   }
 
   async function confirm() {
     setError(undefined)
-    const result = await sdk.auth.confirmOtp({
-      id: uuidv7(),
-      phone,
-      code,
-      client_hints: clientHints(),
-    })
-    if ('status' in result && result.status === 'rejected') return say(result.reason)
-    if (!('companies' in result)) return
+    let result: Awaited<ReturnType<typeof sdk.auth.confirmOtp>>
+    try {
+      result = await sdk.auth.confirmOtp({ phone, code, client_hints: clientHints() })
+    } catch (caught) {
+      return say(caught)
+    }
     // The session is open, but every screen is behind requireCompany: WITHOUT an access token the
     // app would be signed in and 100% broken. The company is chosen (or auto-chosen) before entering.
     if (result.companies.length === 0) {

@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { uuidv7 } from '../../lib/ids'
 import { useSdk } from '../../providers/app'
-import { type ProducerFormValues, planProducerCommands, runProducerPlan } from './diff'
+import { type ProducerFormValues, planProducerWrites, runProducerPlan } from './diff'
 
 export type LocalityOption = { id: string; name: string }
 
@@ -31,17 +31,15 @@ export function ProducerForm({ producer, localities, onSaved }: ProducerFormProp
     event.preventDefault()
     setError(null)
     setSaving(true)
-    const plan = planProducerCommands(producer, values)
-    const outcome = await runProducerPlan(sdk.catalog, plan)
+    const plan = planProducerWrites(producer, values)
+    const outcome = await runProducerPlan(sdk.catalog, values.id, plan)
     setSaving(false)
     if (outcome.ok) {
       onSaved?.()
       return
     }
-    const rejected = outcome.rejected
-    setError(
-      rejected && rejected.status === 'rejected' ? rejected.reason : 'Não foi possível salvar',
-    )
+    // The problem code is the stable machine-readable half; it doubles as the fallback message.
+    setError(outcome.code ?? 'Não foi possível salvar')
   }
 
   return (

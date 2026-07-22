@@ -28,6 +28,6 @@ configura catálogo/rotas, acompanha o painel e reconcilia coletas. Pasta: `apps
 _Avoid_: Central, painel web (o painel é uma tela dentro da Admin Web), dashboard
 
 **API**:
-A superfície de serviço (Fastify + PostgreSQL) que guarda o estado de negócio e expõe os
-casos de uso como REST `/v1/<domain>/<action>`. Pasta: `apps/api`.
+A superfície de serviço (Fastify + PostgreSQL) que guarda o estado de negócio e o expõe como
+recursos REST em `/v1/<domínio>/<recurso>`. Pasta: `apps/api`.
 _Avoid_: backend, servidor (use "API" para a superfície)

@@ -24,7 +24,7 @@ describe('CORS', () => {
   it('answers the preflight of an allowed origin with the headers the SDK actually sends', async () => {
     const res = await app.inject({
       method: 'OPTIONS',
-      url: '/v1/catalog/create-locality',
+      url: '/v1/catalog/localities',
       headers: {
         origin: ALLOWED,
         'access-control-request-method': 'POST',
@@ -38,10 +38,16 @@ describe('CORS', () => {
     expect(allowedHeaders).toContain('authorization')
   })
 
-  it.each(['GET', 'POST'])('permits %s, which the SDK can issue', async (verb) => {
+  it.each([
+    'GET',
+    'POST',
+    'PATCH',
+    'PUT',
+    'DELETE',
+  ])('permits %s, which the SDK can issue', async (verb) => {
     const res = await app.inject({
       method: 'OPTIONS',
-      url: '/v1/catalog/create-locality',
+      url: '/v1/catalog/localities',
       headers: {
         origin: ALLOWED,
         'access-control-request-method': verb,
@@ -54,20 +60,21 @@ describe('CORS', () => {
   it('does not advertise verbs no client sends — a smaller preflight surface', async () => {
     const res = await app.inject({
       method: 'OPTIONS',
-      url: '/v1/catalog/create-locality',
+      url: '/v1/catalog/localities',
       headers: {
         origin: ALLOWED,
-        'access-control-request-method': 'PUT',
+        'access-control-request-method': 'HEAD',
         'access-control-request-headers': 'content-type',
       },
     })
-    expect(String(res.headers['access-control-allow-methods'])).not.toContain('PUT')
+    // The resource verbs are allowed (ADR-0008); everything else still is not.
+    expect(String(res.headers['access-control-allow-methods'])).not.toContain('HEAD')
   })
 
   it('allows credentials, because the web authenticates with an httpOnly cookie', async () => {
     const res = await app.inject({
       method: 'OPTIONS',
-      url: '/v1/auth/confirm-otp',
+      url: '/v1/auth/otp/confirm',
       headers: {
         origin: 'http://localhost:5173',
         'access-control-request-method': 'POST',
@@ -80,7 +87,7 @@ describe('CORS', () => {
   it('never answers a preflight from an origin outside the allowlist', async () => {
     const res = await app.inject({
       method: 'OPTIONS',
-      url: '/v1/auth/confirm-otp',
+      url: '/v1/auth/otp/confirm',
       headers: {
         origin: 'https://evil.example.com',
         'access-control-request-method': 'POST',

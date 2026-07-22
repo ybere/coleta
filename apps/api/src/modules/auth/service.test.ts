@@ -79,38 +79,41 @@ beforeEach(async () => {
   await db.insert(companies).values({ id: COMPANY, name: 'Laticínio Boa Vista' })
 })
 
+/** Asserts that a call refused with the given problem code. Refusals are exceptions now (ADR-0008). */
+const expectRefusal = async (action: Promise<unknown>, code: string) => {
+  await expect(action).rejects.toMatchObject({ name: 'DomainError', code })
+}
+
 describe('requestOtp', () => {
   it('delivers a 6-digit code', async () => {
-    const result = await serviceAt(NOW).requestOtp(id('9001'), PHONE, '10.0.0.1')
-    expect(result.status).toBe('accepted')
+    await serviceAt(NOW).requestOtp(PHONE, '10.0.0.1')
     expect(lastCode()).toMatch(/^\d{6}$/)
   })
 
-  it('rejects a resend inside the cooldown', async () => {
+  it('refuses a resend inside the cooldown', async () => {
     const svc = serviceAt(NOW)
-    await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
-    const second = await svc.requestOtp(id('9002'), PHONE, '10.0.0.1')
-    expect(second).toMatchObject({ status: 'rejected', reason: 'cooldown' })
+    await svc.requestOtp(PHONE, '10.0.0.1')
+    await expectRefusal(svc.requestOtp(PHONE, '10.0.0.1'), 'cooldown')
   })
 
   it('allows a resend once the cooldown has passed', async () => {
-    await serviceAt(NOW).requestOtp(id('9001'), PHONE, '10.0.0.1')
+    await serviceAt(NOW).requestOtp(PHONE, '10.0.0.1')
     const later = new Date(NOW.getTime() + 61_000)
-    const second = await serviceAt(later).requestOtp(id('9002'), PHONE, '10.0.0.1')
-    expect(second.status).toBe('accepted')
+    await serviceAt(later).requestOtp(PHONE, '10.0.0.1')
+    expect(logged).toHaveLength(2)
   })
 
-  it('answers duplicate to a retried command id — and does not send a second code', async () => {
-    // The command id IS the idempotency key (Global Constraints): a network retry must be a no-op,
-    // not a cooldown rejection and not a second SMS.
+  it('answers the cooldown to an immediate retry — and sends no second code', async () => {
+    // The row id used to come from the client, so a retried command recognised itself as a
+    // duplicate. A POST that dispatches a message is not idempotent: the honest answer to a retry
+    // is the cooldown (429), and either way exactly one message goes out.
     const svc = serviceAt(NOW)
-    await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
-    const retry = await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
-    expect(retry).toMatchObject({ status: 'duplicate' })
+    await svc.requestOtp(PHONE, '10.0.0.1')
+    await expectRefusal(svc.requestOtp(PHONE, '10.0.0.1'), 'cooldown')
     expect(logged).toHaveLength(1)
   })
 
-  it('rejects with messaging_unavailable when no port is wired — and generates NO code', async () => {
+  it('refuses with messaging_unavailable when no port is wired — and generates NO code', async () => {
     // Production runs with messaging: null until the provider slice lands. No code may be created,
     // and none may be logged (ADR-0006: the OTP-in-the-log stub must not exist in production).
     const svc = createAuthService({
@@ -121,58 +124,50 @@ describe('requestOtp', () => {
       devOtpCode: null,
       now: () => NOW,
     })
-    const result = await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
-    expect(result).toMatchObject({ status: 'rejected', reason: 'messaging_unavailable' })
+    await expectRefusal(svc.requestOtp(PHONE, '10.0.0.1'), 'messaging_unavailable')
     expect(await db.select().from(otpCodes)).toHaveLength(0)
   })
 
   it('caps sends per hour even from different IPs — the phone is the scope', async () => {
     for (let i = 0; i < 5; i++) {
       const at = new Date(NOW.getTime() + i * 61_000)
-      const result = await serviceAt(at).requestOtp(id(`900${i}`), PHONE, `10.0.0.${i}`)
-      expect(result.status).toBe('accepted')
+      await serviceAt(at).requestOtp(PHONE, `10.0.0.${i}`)
     }
     const sixth = new Date(NOW.getTime() + 5 * 61_000)
-    const result = await serviceAt(sixth).requestOtp(id('9009'), PHONE, '10.0.0.9')
-    expect(result).toMatchObject({ status: 'rejected', reason: 'hourly-cap' })
+    await expectRefusal(serviceAt(sixth).requestOtp(PHONE, '10.0.0.9'), 'hourly-cap')
   })
 
   it('caps sends per IP even across different phones', async () => {
     for (let i = 0; i < 5; i++) {
       const at = new Date(NOW.getTime() + i * 61_000)
       const phone = { country_code: '+55', number: `1198765432${i}` }
-      expect((await serviceAt(at).requestOtp(id(`910${i}`), phone, '10.0.0.1')).status).toBe(
-        'accepted',
-      )
+      await serviceAt(at).requestOtp(phone, '10.0.0.1')
     }
     const sixth = new Date(NOW.getTime() + 5 * 61_000)
     const other = { country_code: '+55', number: '11999999999' }
-    const result = await serviceAt(sixth).requestOtp(id('9109'), other, '10.0.0.1')
-    expect(result).toMatchObject({ status: 'rejected', reason: 'hourly-cap' })
+    await expectRefusal(serviceAt(sixth).requestOtp(other, '10.0.0.1'), 'hourly-cap')
   })
 })
 
 describe('confirmOtp', () => {
   it('creates the user on first login and returns a session with zero companies', async () => {
     const svc = serviceAt(NOW)
-    await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
-    const result = await svc.confirmOtp(id('9002'), PHONE, lastCode(), {})
+    await svc.requestOtp(PHONE, '10.0.0.1')
+    const result = await svc.confirmOtp(PHONE, lastCode(), {})
 
-    expect(result.status).toBe('accepted')
-    if (result.status !== 'accepted') return
     expect(result.session_token).toBeTruthy()
     expect(result.companies).toEqual([])
   })
 
   it('reuses the existing user on a later login — the phone is a credential, not an identity', async () => {
     const first = serviceAt(NOW)
-    await first.requestOtp(id('9001'), PHONE, '10.0.0.1')
-    await first.confirmOtp(id('9002'), PHONE, lastCode(), {})
+    await first.requestOtp(PHONE, '10.0.0.1')
+    await first.confirmOtp(PHONE, lastCode(), {})
 
     const later = new Date(NOW.getTime() + 3_600_000)
     const second = serviceAt(later)
-    await second.requestOtp(id('9003'), PHONE, '10.0.0.1')
-    await second.confirmOtp(id('9004'), PHONE, lastCode(), {})
+    await second.requestOtp(PHONE, '10.0.0.1')
+    await second.confirmOtp(PHONE, lastCode(), {})
 
     const rows = await db.select().from(users)
     expect(rows).toHaveLength(1)
@@ -191,11 +186,9 @@ describe('confirmOtp', () => {
     })
 
     const svc = serviceAt(NOW)
-    await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
-    const result = await svc.confirmOtp(id('9002'), PHONE, lastCode(), {})
+    await svc.requestOtp(PHONE, '10.0.0.1')
+    const result = await svc.confirmOtp(PHONE, lastCode(), {})
 
-    expect(result.status).toBe('accepted')
-    if (result.status !== 'accepted') return
     expect(result.companies).toHaveLength(1)
     expect(result.companies[0]).toMatchObject({ company_id: COMPANY, roles: ['driver'] })
 
@@ -215,11 +208,9 @@ describe('confirmOtp', () => {
     })
 
     const svc = serviceAt(NOW)
-    await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
-    const result = await svc.confirmOtp(id('9002'), PHONE, lastCode(), {})
+    await svc.requestOtp(PHONE, '10.0.0.1')
+    const result = await svc.confirmOtp(PHONE, lastCode(), {})
 
-    expect(result.status).toBe('accepted')
-    if (result.status !== 'accepted') return
     expect(result.companies).toEqual([])
   })
 
@@ -228,8 +219,8 @@ describe('confirmOtp', () => {
     // insert-or-nothing, the invite would flip to accepted while the membership stayed inactive —
     // "accepted" on screen, no access in practice.
     const first = serviceAt(NOW)
-    await first.requestOtp(id('9001'), PHONE, '10.0.0.1')
-    await first.confirmOtp(id('9002'), PHONE, lastCode(), {})
+    await first.requestOtp(PHONE, '10.0.0.1')
+    await first.confirmOtp(PHONE, lastCode(), {})
     const [user] = await db.select().from(users)
     await db.insert(memberships).values({
       id: id('7005'),
@@ -249,89 +240,78 @@ describe('confirmOtp', () => {
     })
 
     const later = serviceAt(new Date(NOW.getTime() + 3_600_000))
-    await later.requestOtp(id('9003'), PHONE, '10.0.0.1')
-    const result = await later.confirmOtp(id('9004'), PHONE, lastCode(), {})
+    await later.requestOtp(PHONE, '10.0.0.1')
+    const result = await later.confirmOtp(PHONE, lastCode(), {})
 
-    expect(result.status).toBe('accepted')
-    if (result.status !== 'accepted') return
     expect(result.companies).toHaveLength(1)
     expect(result.companies[0]).toMatchObject({ company_id: COMPANY, roles: ['admin'] })
   })
 
-  it('rejects a wrong code and counts the attempt', async () => {
+  it('refuses a wrong code and counts the attempt', async () => {
     const svc = serviceAt(NOW)
-    await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
-    const result = await svc.confirmOtp(id('9002'), PHONE, '999999', {})
-    expect(result).toMatchObject({ status: 'rejected' })
+    await svc.requestOtp(PHONE, '10.0.0.1')
+    await expectRefusal(svc.confirmOtp(PHONE, '999999', {}), 'invalid code')
   })
 
   it('locks the code after 5 wrong attempts', async () => {
     const svc = serviceAt(NOW)
-    await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
+    await svc.requestOtp(PHONE, '10.0.0.1')
     const code = lastCode()
-    for (let i = 0; i < 5; i++) await svc.confirmOtp(id(`902${i}`), PHONE, '999999', {})
+    for (let i = 0; i < 5; i++) {
+      await expectRefusal(svc.confirmOtp(PHONE, '999999', {}), 'invalid code')
+    }
 
-    const result = await svc.confirmOtp(id('9029'), PHONE, code, {})
-    expect(result).toMatchObject({ status: 'rejected', reason: 'too-many-attempts' })
+    await expectRefusal(svc.confirmOtp(PHONE, code, {}), 'too-many-attempts')
   })
 
-  it('rejects an expired code', async () => {
-    await serviceAt(NOW).requestOtp(id('9001'), PHONE, '10.0.0.1')
+  it('refuses an expired code', async () => {
+    await serviceAt(NOW).requestOtp(PHONE, '10.0.0.1')
     const code = lastCode()
     const tooLate = new Date(NOW.getTime() + 11 * 60_000)
-    const result = await serviceAt(tooLate).confirmOtp(id('9002'), PHONE, code, {})
-    expect(result).toMatchObject({ status: 'rejected', reason: 'expired' })
+    await expectRefusal(serviceAt(tooLate).confirmOtp(PHONE, code, {}), 'expired')
   })
 
   it('consumes the code — it cannot be replayed', async () => {
     const svc = serviceAt(NOW)
-    await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
+    await svc.requestOtp(PHONE, '10.0.0.1')
     const code = lastCode()
-    await svc.confirmOtp(id('9002'), PHONE, code, {})
-    const replay = await svc.confirmOtp(id('9003'), PHONE, code, {})
-    expect(replay).toMatchObject({ status: 'rejected', reason: 'consumed' })
+    await svc.confirmOtp(PHONE, code, {})
+    await expectRefusal(svc.confirmOtp(PHONE, code, {}), 'consumed')
   })
 })
 
 describe('confirmOtp with the dev master code', () => {
   it('accepts the master code after a real request-otp, consuming the row like any success', async () => {
     const svc = devServiceAt(NOW)
-    await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
+    await svc.requestOtp(PHONE, '10.0.0.1')
 
-    const result = await svc.confirmOtp(id('9002'), PHONE, DEV_OTP_CODE, {})
-    expect(result.status).toBe('accepted')
-    if (result.status !== 'accepted') return
+    const result = await svc.confirmOtp(PHONE, DEV_OTP_CODE, {})
     expect(result.session_token).toBeTruthy()
 
-    const replay = await svc.confirmOtp(id('9003'), PHONE, DEV_OTP_CODE, {})
-    expect(replay).toMatchObject({ status: 'rejected', reason: 'consumed' })
+    await expectRefusal(svc.confirmOtp(PHONE, DEV_OTP_CODE, {}), 'consumed')
   })
 
   it('still accepts the real delivered code — the master code is an addition, not a replacement', async () => {
     const svc = devServiceAt(NOW)
-    await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
-    const result = await svc.confirmOtp(id('9002'), PHONE, lastCode(), {})
-    expect(result.status).toBe('accepted')
+    await svc.requestOtp(PHONE, '10.0.0.1')
+    expect((await svc.confirmOtp(PHONE, lastCode(), {})).session_token).toBeTruthy()
   })
 
-  it('rejects the master code when no code was requested — request-otp is still the front door', async () => {
-    const result = await devServiceAt(NOW).confirmOtp(id('9002'), PHONE, DEV_OTP_CODE, {})
-    expect(result).toMatchObject({ status: 'rejected', reason: 'invalid code' })
+  it('refuses the master code when no code was requested — POST /otp is still the front door', async () => {
+    await expectRefusal(devServiceAt(NOW).confirmOtp(PHONE, DEV_OTP_CODE, {}), 'invalid code')
   })
 
-  it('rejects the master code on an expired row — the gates run before the comparison', async () => {
-    await devServiceAt(NOW).requestOtp(id('9001'), PHONE, '10.0.0.1')
+  it('refuses the master code on an expired row — the gates run before the comparison', async () => {
+    await devServiceAt(NOW).requestOtp(PHONE, '10.0.0.1')
     const tooLate = new Date(NOW.getTime() + 11 * 60_000)
-    const result = await devServiceAt(tooLate).confirmOtp(id('9002'), PHONE, DEV_OTP_CODE, {})
-    expect(result).toMatchObject({ status: 'rejected', reason: 'expired' })
+    await expectRefusal(devServiceAt(tooLate).confirmOtp(PHONE, DEV_OTP_CODE, {}), 'expired')
   })
 
-  it('rejects the master code when devOtpCode is null — the production wiring — and counts the attempt', async () => {
+  it('refuses the master code when devOtpCode is null — the production wiring — and counts the attempt', async () => {
     const svc = serviceAt(NOW)
-    await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
+    await svc.requestOtp(PHONE, '10.0.0.1')
 
-    const result = await svc.confirmOtp(id('9002'), PHONE, DEV_OTP_CODE, {})
-    expect(result).toMatchObject({ status: 'rejected', reason: 'invalid code' })
+    await expectRefusal(svc.confirmOtp(PHONE, DEV_OTP_CODE, {}), 'invalid code')
 
     const [row] = await db.select().from(otpCodes)
     expect(row!.attempts).toBe(1)
@@ -341,10 +321,8 @@ describe('confirmOtp with the dev master code', () => {
 describe('issueAccessToken', () => {
   const signIn = async () => {
     const svc = serviceAt(NOW)
-    await svc.requestOtp(id('9001'), PHONE, '10.0.0.1')
-    const result = await svc.confirmOtp(id('9002'), PHONE, lastCode(), {})
-    if (result.status !== 'accepted') throw new Error('sign-in failed')
-    return result
+    await svc.requestOtp(PHONE, '10.0.0.1')
+    return svc.confirmOtp(PHONE, lastCode(), {})
   }
 
   it("mints a token scoped to the company, carrying that company's roles", async () => {
@@ -355,8 +333,6 @@ describe('issueAccessToken', () => {
       .values({ id: id('7001'), userId: user!.id, companyId: COMPANY, roles: ['admin', 'driver'] })
 
     const result = await serviceAt(NOW).issueAccessToken(session_token!, COMPANY)
-    expect(result.status).toBe('accepted')
-    if (result.status !== 'accepted') return
 
     const claims = await tokens.decode(accessToken, result.access_token, NOW)
     expect(claims).toMatchObject({ company_id: COMPANY, roles: ['admin', 'driver'] })
@@ -367,8 +343,10 @@ describe('issueAccessToken', () => {
     const other = id('6001')
     await db.insert(companies).values({ id: other, name: 'Someone Else' })
 
-    const result = await serviceAt(NOW).issueAccessToken(session_token!, other)
-    expect(result).toMatchObject({ status: 'rejected', reason: 'no membership in this company' })
+    await expectRefusal(
+      serviceAt(NOW).issueAccessToken(session_token!, other),
+      'no membership in this company',
+    )
   })
 
   it('refuses a company where the membership is INACTIVE', async () => {
@@ -382,8 +360,10 @@ describe('issueAccessToken', () => {
       active: false,
     })
 
-    const result = await serviceAt(NOW).issueAccessToken(session_token!, COMPANY)
-    expect(result).toMatchObject({ status: 'rejected' })
+    await expectRefusal(
+      serviceAt(NOW).issueAccessToken(session_token!, COMPANY),
+      'no membership in this company',
+    )
   })
 
   it('refuses to mint from a REVOKED session — this is the point of checking at refresh', async () => {
@@ -395,8 +375,10 @@ describe('issueAccessToken', () => {
 
     await serviceAt(NOW).endSession(session_token!, 'current')
 
-    const result = await serviceAt(NOW).issueAccessToken(session_token!, COMPANY)
-    expect(result).toMatchObject({ status: 'rejected', reason: 'invalid or expired session' })
+    await expectRefusal(
+      serviceAt(NOW).issueAccessToken(session_token!, COMPANY),
+      'invalid or expired session',
+    )
   })
 
   it('issueAccessTokenForSession mints from a resolved session id — the guard path', async () => {
@@ -409,8 +391,6 @@ describe('issueAccessToken', () => {
     const [session] = await db.select().from(sessions)
 
     const result = await serviceAt(NOW).issueAccessTokenForSession(session!.id, COMPANY)
-    expect(result.status).toBe('accepted')
-    if (result.status !== 'accepted') return
     const claims = await tokens.decode(accessToken, result.access_token, NOW)
     expect(claims).toMatchObject({ session_id: session!.id, company_id: COMPANY })
   })
@@ -425,7 +405,9 @@ describe('issueAccessToken', () => {
 
     await serviceAt(NOW).endSessionById(session!.id, session!.userId, 'current')
 
-    const result = await serviceAt(NOW).issueAccessTokenForSession(session!.id, COMPANY)
-    expect(result).toMatchObject({ status: 'rejected', reason: 'invalid or expired session' })
+    await expectRefusal(
+      serviceAt(NOW).issueAccessTokenForSession(session!.id, COMPANY),
+      'invalid or expired session',
+    )
   })
 })
