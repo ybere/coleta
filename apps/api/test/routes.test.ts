@@ -12,7 +12,7 @@ import { buildApp } from '../src/server'
 import { AUTH_FIXTURE, TEST_ACTIVE_KID, TEST_JWKS } from './support/auth'
 import { databaseConfigOf } from './support/database-config'
 
-// The tenant this suite acts as. It arrives on every request inside the access token (requireCompany),
+// The tenant this suite acts as. It arrives on every request inside the access token (requireCompanyScope),
 // exactly as it will in production — never in the body or query. Valid UUIDv7 literal.
 const TENANT = '01890000-0000-7000-8000-000000000099'
 
@@ -48,7 +48,7 @@ describe('catalog routes (full stack)', () => {
     })
     await app.ready()
 
-    // An admin access token scoped to TENANT — requireCompany reads the tenant from it (signature only,
+    // An admin access token scoped to TENANT — requireCompanyScope reads the tenant from it (signature only,
     // no db lookup), so session_id/user_id can be any valid uuids.
     const token = await createTokenService(TEST_JWKS, TEST_ACTIVE_KID).encode(
       accessToken,

@@ -139,7 +139,7 @@ describe('requireSession', () => {
   })
 })
 
-describe('requireCompany', () => {
+describe('requireCompanyScope', () => {
   it('accepts a valid access token and scopes the request to its company', async () => {
     const access = await tokens.encode(
       accessToken,

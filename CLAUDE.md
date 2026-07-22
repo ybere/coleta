@@ -81,7 +81,7 @@ is exchanged at `auth/issue-access-token` for a short-lived JWT scoped to ONE co
 The database is consulted at that exchange, not on every request — so a revoked session cannot mint a
 new access token, while an already-issued one dies within 15 minutes. Two Fastify guards enforce the
 split: `requireSession` for cross-company endpoints (all mounted under `/v1/auth`, where the web
-session cookie's `Path` reaches), `requireCompany` for company-scoped ones. In production, messaging is
+session cookie's `Path` reaches), `requireCompanyScope` for company-scoped ones. In production, messaging is
 deliberately absent until the provider slice lands: the API boots, and `request-otp` answers
 `rejected('messaging_unavailable')` — the dev stub that logs OTP codes never runs there. Outside
 production, `start()` mounts `devAuthModule` (`src/modules/auth/dev.ts`) — same interface as

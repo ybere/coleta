@@ -1,11 +1,11 @@
 import type { ClientHints, CompanySummary, Phone, Role } from '@coleta/contracts'
 import { checkOtpAttempt, checkOtpSend, OTP_POLICY } from '@coleta/core'
-import { and, desc, eq, gt, isNull, type SQL, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, type SQL, sql } from 'drizzle-orm'
 import { SESSION_TTL_DAYS, type Secrets } from '../../auth/secrets'
 import type { TokenService } from '../../auth/token-service'
 import { newUuidV7 } from '../../lib/ids'
 import type { Db, Transaction } from '../catalog/repository'
-import { ensureUserByPhone } from '../identity/repository'
+import { ensureUserByPhone, liveSession } from '../identity/repository'
 import { companies, invites, memberships, otpCodes, sessions, users } from '../identity/schema'
 import type { MessagingPort } from '../messaging/port'
 import { accessToken } from './token-types'
@@ -129,7 +129,7 @@ export function createAuthService({
     const [session] = await db
       .select({ id: sessions.id, userId: sessions.userId })
       .from(sessions)
-      .where(and(sessionFilter, isNull(sessions.revokedAt), gt(sessions.expiresAt, at)))
+      .where(and(sessionFilter, liveSession(at)))
       .limit(1)
     if (!session) return rejected('invalid or expired session')
 

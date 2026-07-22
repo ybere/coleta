@@ -1,11 +1,8 @@
 import type { Role } from '@coleta/contracts'
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import fp from 'fastify-plugin'
-import type { Secrets } from '../auth/secrets'
 import type { TokenService } from '../auth/token-service'
 import { accessToken } from '../modules/auth/token-types'
-import type { Db } from '../modules/catalog/repository'
-import { identityRepository } from '../modules/identity/repository'
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -14,20 +11,37 @@ declare module 'fastify' {
     company_id: string
     roles: Role[]
   }
+  /**
+   * A ladder of scopes, narrowing at each rung — which is what the names describe, deliberately, rather
+   * than the credential format that happens to carry each one.
+   */
   interface FastifyInstance {
-    /** Cross-company: authenticated by the SESSION (cookie or header). */
+    /** No company yet: identifies the USER across all of them. Authenticated by the session. */
     requireSession: (req: FastifyRequest, reply: FastifyReply) => Promise<void>
-    /** Company-scoped: authenticated by the ACCESS token (JWT). */
-    requireCompany: (req: FastifyRequest, reply: FastifyReply) => Promise<void>
-    /** Layers on top of requireCompany. */
+    /** Narrows to ONE company: guarantees a trustworthy `req.company_id` — the tenant every query filters by. */
+    requireCompanyScope: (req: FastifyRequest, reply: FastifyReply) => Promise<void>
+    /** Narrows to a role WITHIN that company. Layers on top of requireCompanyScope. */
     requireRole: (role: Role) => (req: FastifyRequest, reply: FastifyReply) => Promise<void>
   }
 }
 
+/**
+ * The port the session guard consumes, declared HERE because the guard is what needs it — the plugin
+ * must not know that sessions live in a table, are looked up by hash, or that anything is recorded on
+ * the way past. It needs one answer: does this credential identify a live session, and whose?
+ *
+ * `createSessionAuthenticator` (modules/identity) is the adapter that satisfies it.
+ */
+export interface SessionAuthenticator {
+  authenticateSession(
+    presented: string,
+    now: Date,
+  ): Promise<{ session_id: string; user_id: string } | null>
+}
+
 interface AuthPluginOptions {
-  db: Db
   tokens: TokenService
-  secrets: Secrets
+  sessions: SessionAuthenticator
 }
 
 /** The cookie name the web uses. The app sends the same token as a Bearer instead (ADR-0005). */
@@ -40,15 +54,14 @@ const bearerFrom = (header: string | undefined): string | undefined =>
  * Replaces dev-auth. Two credentials travel in the same place, and the distinction is semantic, not
  * syntactic: an access token cannot list your companies, and a session cannot create a producer.
  *
- * The database is touched by `requireSession` only. `requireCompany` verifies a signature and nothing
- * else — which is the whole point of the access token being a JWT (ADR-0004).
+ * `requireSession` delegates to a port; `requireCompanyScope` verifies a signature and nothing else —
+ * which is the whole point of the access token being a JWT (ADR-0004). Neither knows a database exists,
+ * so both are exercised in test/auth-guards.test.ts without one.
  *
  * NEITHER is a global hook. Both are decorators, attached per route as a `preHandler`, so a route with no
  * guard has no guard: `request-otp` and `confirm-otp` are reachable unauthenticated by construction.
  */
-export const authPlugin = fp<AuthPluginOptions>(async (app, { db, tokens, secrets }) => {
-  const repo = identityRepository(db)
-
+export const authPlugin = fp<AuthPluginOptions>(async (app, { tokens, sessions }) => {
   // Fastify 5 forbids a reference-type default on decorateRequest (it would be shared across requests).
   // `roles` is declared with no default and set per-request by the guards, which run before any handler.
   app.decorateRequest('user_id', '')
@@ -62,19 +75,14 @@ export const authPlugin = fp<AuthPluginOptions>(async (app, { db, tokens, secret
     const presented = req.cookies[SESSION_COOKIE] ?? bearerFrom(req.headers.authorization)
     if (!presented) return reply.code(401).send({ message: 'authentication required' })
 
-    const now = new Date()
-    const session = await repo.findValidSession(secrets.hashToken(presented), now)
-    // A JWT presented here hashes to nothing that matches a session row, so it lands exactly here.
+    const session = await sessions.authenticateSession(presented, new Date())
     if (!session) return reply.code(401).send({ message: 'invalid or expired session' })
 
-    req.session_id = session.id
-    req.user_id = session.userId
-    // Fire-and-forget, and it MEANS it: last-activity is metadata, and a failed touch must never
-    // turn a valid request into a 500. No await, and the rejection is swallowed.
-    void repo.touchSession(session.id, now).catch(() => {})
+    req.session_id = session.session_id
+    req.user_id = session.user_id
   })
 
-  app.decorate('requireCompany', async (req: FastifyRequest, reply: FastifyReply) => {
+  app.decorate('requireCompanyScope', async (req: FastifyRequest, reply: FastifyReply) => {
     const presented = bearerFrom(req.headers.authorization)
     if (!presented) return reply.code(401).send({ message: 'authentication required' })
 

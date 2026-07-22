@@ -47,7 +47,7 @@ describe('identity detail queries answer a miss with the house 404 shape', () =>
     app.setValidatorCompiler(validatorCompiler)
     app.setSerializerCompiler(serializerCompiler)
     app.decorateRequest('company_id', '')
-    app.decorate('requireCompany', async (req: FastifyRequest, _reply: FastifyReply) => {
+    app.decorate('requireCompanyScope', async (req: FastifyRequest, _reply: FastifyReply) => {
       req.company_id = COMPANY
     })
     app.decorate('requireRole', () => async () => {})

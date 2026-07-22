@@ -57,7 +57,21 @@ verificando.
   de uma vez, como o resto do parser. Um conjunto quebrado derruba o start; deixado para o runtime, o
   mesmo erro apareceria como "ninguém consegue logar" muito depois do deploy.
 
-- **Os guards não mudaram.** `requireSession` e `requireCompany` continuam sendo decorators aplicados por
-  rota como `preHandler`, sem nenhum hook global — a divisão do [ADR-0004](0004-sessao-opaca-e-access-token-jwt.md)
-  segue intacta. A única alteração é que `requireCompany` agora chama `tokens.decode(accessToken, …)`, que
-  resolve a chave pelo `kid` sozinho: o guard não sabe que existe rotação.
+- **A semântica dos guards não mudou; as dependências e os nomes, sim.** Continuam sendo decorators
+  aplicados por rota como `preHandler`, sem nenhum hook global, e a divisão do
+  [ADR-0004](0004-sessao-opaca-e-access-token-jwt.md) segue intacta. Três ajustes acompanharam este ADR:
+
+  1. `requireCompanyScope` chama `tokens.decode(accessToken, …)`, que resolve a chave pelo `kid` sozinho —
+     o guard não sabe que existe rotação.
+  2. O plugin deixou de receber `db` e de montar um repositório. Ele declara a porta `SessionAuthenticator`
+     e recebe um adaptador (`modules/identity/session-authenticator.ts`), porque autenticar uma credencial
+     é lógica de transporte e não deveria exigir um container para ser testada. `test/auth-guards.test.ts`
+     exercita os três guards sem banco, em ~100 ms.
+  3. `requireCompany` virou `requireCompanyScope`. Os três guards são uma **escada de escopo** —
+     usuário → uma empresa → um papel dentro dela — e o nome descreve a garantia (existe um
+     `req.company_id` confiável, o tenant por onde toda query filtra), não o formato da credencial que
+     por ora a carrega.
+
+- **De quebra, uma duplicação de regra de segurança sumiu.** "Sessão viva" (não revogada, não expirada)
+  estava escrita duas vezes: no repositório e no `mintAccessToken`. Agora é `liveSession(now)`, uma
+  definição só, usada pelos dois.

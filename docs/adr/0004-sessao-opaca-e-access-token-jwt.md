@@ -53,7 +53,7 @@ importa. Uma sessão revogada não consegue forjar um access token novo.
 - **Dois tipos de credencial trafegam no mesmo header `Authorization`**, e a distinção é semântica:
   endpoints cross-company (`issue-access-token`, `end-session`, `profile`, `my-companies`) são
   autenticados pela **sessão**; endpoints escopados (`access/*` de admin, `catalog/*`) exigem o
-  **access token**. O plugin de auth expõe dois guards — `requireSession` e `requireCompany` — e cada
+  **access token**. O plugin de auth expõe dois guards — `requireSession` e `requireCompanyScope` — e cada
   rota declara o seu.
 
 - **Todo endpoint autenticado pela sessão vive sob `/v1/auth` — inclusive `my-companies`.** Não é

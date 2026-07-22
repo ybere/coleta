@@ -28,7 +28,9 @@ feeds the web (Vite) and mobile (Expo) apps, which each expose only their `VITE_
 | `PORT`              | API port (default 3000)                                                              |
 | `NODE_ENV`          | `production` disables the dev OTP-in-the-log messaging stub and the `000000` dev master code (ADR-0006) |
 | `POSTGRES_*`        | `HOST` `PORT` `USER` `PASSWORD` `DB` — the connection options                         |
-| `AUTH_HASH_SECRET` | HKDF root for the JWT signing key and stored-hash pepper — at least 32 characters    |
+| `AUTH_HASH_SECRET` | HKDF root for the stored-hash pepper (sessions, OTP codes, invites) — at least 32 characters |
+| `AUTH_JWT_KEYS` | Ed25519 signing keys as a JWK Set — generate with `pnpm --filter @coleta/api keys:generate` |
+| `AUTH_JWT_ACTIVE_KID` | Which key in the set signs; the others keep verifying, which is what makes rotation seamless |
 | `CORS_ORIGINS`      | Comma-separated browser allowlist (bare origins). Required in production             |
 | `TRUST_PROXY`       | `true` only behind a known proxy, so `req.ip` is the real client (default `false`)   |
 
@@ -45,7 +47,7 @@ them at their Testcontainers database.
 ## Authentication
 
 `src/plugins/auth.ts` decorates the app with `requireSession` (cross-company, authenticated by the opaque
-session token in the cookie or a Bearer header) and `requireCompany` / `requireRole` (company-scoped,
+session token in the cookie or a Bearer header) and `requireCompanyScope` / `requireRole` (company-scoped,
 authenticated by the signed access-token JWT). The tenant and roles always come from the verified token —
 never from the request payload. See ADR-0004 (why the session is opaque and the access token is a JWT) and
 ADR-0005 (the cookie/Bearer split).
@@ -98,7 +100,7 @@ tenant-scoped. A missing detail (`producer` / `locality`) → 404.
 
 ## HTTP surface (under `/v1/routes`)
 
-**Every routes endpoint — commands AND queries — is admin-only** (`requireCompany` + `requireRole('admin')`):
+**Every routes endpoint — commands AND queries — is admin-only** (`requireCompanyScope` + `requireRole('admin')`):
 the driver never reads the route model over HTTP; the future sync pull will deliver the resolved roster
 snapshot to the app instead. Commands follow the same `commandResult` contract as catalog (HTTP 200 even on
 a domain rejection; malformed input → 400). Only composition changes create a `route_versions` row (#26):

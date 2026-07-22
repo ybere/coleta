@@ -13,7 +13,7 @@ import { buildApp } from '../src/server'
 import { AUTH_FIXTURE, TEST_ACTIVE_KID, TEST_JWKS } from './support/auth'
 import { databaseConfigOf } from './support/database-config'
 
-// The tenant this suite acts as — it arrives in the access token (requireCompany), never in the body.
+// The tenant this suite acts as — it arrives in the access token (requireCompanyScope), never in the body.
 const TENANT = '01890000-0000-7000-8000-000000000099'
 
 // Catalog + identity ids (valid UUIDv7: version nibble 7, variant 8-b).
@@ -84,7 +84,7 @@ describe('routes routes (full stack)', () => {
     })
     await app.ready()
 
-    // An admin access token scoped to TENANT. requireCompany reads the tenant from the signature only
+    // An admin access token scoped to TENANT. requireCompanyScope reads the tenant from the signature only
     // (no db lookup), so session_id/user_id can be any valid uuids.
     const adminToken = await createTokenService(TEST_JWKS, TEST_ACTIVE_KID).encode(
       accessToken,

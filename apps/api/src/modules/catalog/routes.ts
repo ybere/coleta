@@ -31,7 +31,7 @@ const notFound = z.object({ message: z.string() })
 
 /**
  * Registers the 11 Catalog routes under whatever prefix the caller mounts this plugin at (server.ts uses
- * `/v1/catalog`). The tenant ALWAYS comes from `req.company_id` (set by requireCompany), never the body/query.
+ * `/v1/catalog`). The tenant ALWAYS comes from `req.company_id` (set by requireCompanyScope), never the body/query.
  *
  * - Commands (POST): the body is validated against the command schema (the validator compiler returns 400
  *   on malformed input). The handler returns the service `CommandResult` with HTTP 200 — including
@@ -43,8 +43,8 @@ export const catalogRoutes: FastifyPluginAsyncZod<CatalogRoutesOptions> = async 
   const { service, queries } = opts
 
   // Commands are admin-only; queries are open to ANY active member, because the driver reads the catalog.
-  const admin = [app.requireCompany, app.requireRole('admin')]
-  const member = app.requireCompany
+  const admin = [app.requireCompanyScope, app.requireRole('admin')]
+  const member = app.requireCompanyScope
 
   app.post(
     '/create-producer',

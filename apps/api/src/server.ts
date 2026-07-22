@@ -17,6 +17,7 @@ import { type AuthModuleOptions, authModule } from './modules/auth'
 import { devAuthModule } from './modules/auth/dev'
 import { catalogPlugin } from './modules/catalog'
 import type { Db } from './modules/catalog/repository'
+import { createSessionAuthenticator } from './modules/identity/session-authenticator'
 import { createDevMessaging } from './modules/messaging/dev-stub'
 import type { MessagingPort } from './modules/messaging/port'
 import { routesPlugin } from './modules/routes'
@@ -90,7 +91,10 @@ export function buildApp(opts: {
     const secrets = createSecrets(opts.hashSecret)
     const messaging = opts.messaging ?? null
 
-    app.register(authPlugin, { db: opts.db, tokens, secrets })
+    // The guard gets an authenticator, not a database: it authenticates credentials, it does not query.
+    const sessions = createSessionAuthenticator({ db: opts.db, secrets })
+
+    app.register(authPlugin, { tokens, sessions })
     app.register(opts.auth ?? authModule, {
       prefix: '/v1/auth',
       db: opts.db,

@@ -33,7 +33,7 @@ const notFound = z.object({ message: z.string() })
  */
 export const routesRoutes: FastifyPluginAsyncZod<RoutesRoutesOptions> = async (app, opts) => {
   const { service, queries } = opts
-  const admin = [app.requireCompany, app.requireRole('admin')]
+  const admin = [app.requireCompanyScope, app.requireRole('admin')]
 
   app.post(
     '/create',

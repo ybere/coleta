@@ -32,24 +32,26 @@ export async function ensureUserByPhone(
   return userId
 }
 
+/**
+ * What makes a session usable: not revoked, not expired. THE one definition — the guard and the
+ * access-token mint both filter through it, so the rule cannot be tightened in one place and left loose
+ * in the other. It is a security predicate; two copies of it is two chances to drift.
+ */
+export const liveSession = (now: Date) =>
+  and(isNull(sessions.revokedAt), gt(sessions.expiresAt, now))
+
 /** Reads the identity tables need on the hot path of a request. Other writes live in the auth/access services. */
 export function identityRepository(db: Db) {
   return {
     /**
-     * A session is valid only when it is neither revoked nor expired. Looking it up by HASH is the point:
-     * the token itself is never stored, so a database dump yields no usable credential.
+     * Looking a session up by HASH is the point: the token itself is never stored, so a database dump
+     * yields no usable credential.
      */
     async findValidSession(tokenHash: string, now: Date) {
       const [row] = await db
         .select({ id: sessions.id, userId: sessions.userId })
         .from(sessions)
-        .where(
-          and(
-            eq(sessions.tokenHash, tokenHash),
-            isNull(sessions.revokedAt),
-            gt(sessions.expiresAt, now),
-          ),
-        )
+        .where(and(eq(sessions.tokenHash, tokenHash), liveSession(now)))
         .limit(1)
       return row ?? null
     },

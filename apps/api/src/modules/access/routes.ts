@@ -30,7 +30,7 @@ export const accessRoutes: FastifyPluginAsyncZod<AccessRoutesOptions> = async (
   app,
   { service, queries },
 ) => {
-  const admin = [app.requireCompany, app.requireRole('admin')]
+  const admin = [app.requireCompanyScope, app.requireRole('admin')]
 
   app.post(
     '/create-invite',
