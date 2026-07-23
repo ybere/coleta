@@ -36,6 +36,13 @@
       "when": 1784249571191,
       "tag": "0004_cool_magik",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1784835022306,
+      "tag": "0005_yellow_beast",
+      "breakpoints": true
     }
   ]
 }

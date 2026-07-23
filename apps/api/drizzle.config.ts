@@ -6,6 +6,7 @@ export default defineConfig({
   schema: [
     './src/modules/catalog/schema.ts',
     './src/modules/identity/schema.ts',
+    './src/modules/media/schema.ts',
     './src/modules/routes/schema.ts',
   ],
   out: './migrations',

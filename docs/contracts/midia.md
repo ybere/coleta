@@ -61,5 +61,75 @@ promover para `available`. Sem confirmação verificada, o ativo não vira `avai
 > assinatura de evento, peso que só se justifica quando não der mais para confiar
 > no passo de confirmação verificada.
 
-<!-- Próximas seções (storage-como-porta, schema, referência cruzada,
-     serving/scope, limites, GC) são preenchidas conforme a grelha avança. -->
+## Storage como porta ✅
+
+Diferente da mensageria (ADR-0006), **não** há stub-dev e provedor-prod atrás desta porta: MinIO é
+S3-compatível, então **uma** implementação S3 (`createS3Storage`) serve dev (MinIO) e prod (S3),
+diferindo só no `endpoint`. A `StoragePort` existe por **outro** motivo — **testabilidade e vedação do
+SDK**: o serviço de mídia recebe a interface, então os testes injetam um fake in-memory (nunca sobem
+MinIO) e o `@aws-sdk/client-s3` não vaza para a camada de serviço.
+
+```ts
+interface StoragePort {
+  createUploadUrl(i: { key; contentType; expiresInSeconds }): Promise<{ url; expiresAt }>
+  statObject(i: { key }): Promise<{ size; contentType } | null>  // o HEAD da reconciliação
+  createDownloadUrl(i: { key; expiresInSeconds }): Promise<{ url; expiresAt }>
+  deleteObject(i: { key }): Promise<void>
+}
+```
+
+A API **nunca vê os bytes**: upload e download são URLs pré-assinadas usadas direto contra o storage.
+A chave é **derivada** e carimba o tenant: `key = ${company_id}/${media_id}` — nenhuma leitura
+cross-company adivinha o path de outra. Injetada no `buildApp` como a `MessagingPort`; `start()` monta a
+S3 a partir de `config.storage` (bloco `MINIO_*`).
+
+## Modelo (schema) ✅
+
+`media_assets` (agregado único; a Biblioteca é o subconjunto curado — o que tem `name`):
+
+| Coluna | Tipo | Nota |
+| --- | --- | --- |
+| `id` | uuid PK | `media_id` gerado pelo cliente (UUIDv7) |
+| `company_id` | uuid FK | tenant |
+| `type` | enum `media_type` | `photo \| audio \| video` |
+| `status` | enum `media_status` | `pending \| uploading \| available \| failed` |
+| `name` | text? | presente só quando curado na Biblioteca |
+| `content_type`, `size` | text?, int? | nulos até a verificação do upload |
+| `uploaded_at` | timestamptz? | carimbado na conclusão verificada |
+
+Operações são **single-row** → o serviço **não** usa `db.transaction` (a PK em `id` é a trava de
+idempotência; o HEAD de conclusão fica fora de qualquer transação aberta).
+
+## Papéis (guards) ✅
+
+Capturar evidência é ação de **campo**, então `POST /assets`, `.../uploads`, `.../completion` e ler um
+asset referenciado (`GET /assets/{id}`, `.../content`) são abertos a **qualquer membro**
+(`requireCompanyScope`). Navegar e curar a Biblioteca (`GET /assets` lista, `PATCH`, `DELETE`) é
+**admin** (`requireRole('admin')`).
+
+## Limites (política por tipo) ✅
+
+Validados **no início do upload** (MIME + tamanho declarado) antes de assinar a URL; o tamanho **real** é
+re-verificado pelo HEAD na conclusão (um cliente que sub-declara ainda cai em `failed`).
+
+| Tipo | MIME | Cap |
+| --- | --- | --- |
+| photo | `image/jpeg`, `image/png` | 10 MB |
+| audio | `audio/mp4`, `audio/mpeg` | 25 MB |
+| video | `video/mp4`, `video/quicktime` | 200 MB |
+
+Recusas: `415 unsupported media type`, `413 media too large` (problem+json).
+
+## Seams (entram na integração, não nesta fatia) ⏳
+
+- **`DELETE → 409 media_in_use` + `GET /assets/{id}/routes` + `used_by_routes_count`**: dependem de Rotas
+  referenciar `media_id`. Hoje `DELETE` responde **204**; o guard 409 chega com a integração de Rotas,
+  espelhando `localityReferencedByRoutes` do catalog.
+- **Referência cruzada**: `quality/submit`, `auth/update-profile` (o campo `users.photo_media_id` **já
+  existe**) e `routes/configure-quality` passam a gravar o `media_id`. O vínculo mora no comando de cada
+  domínio; Mídia só fornece o acervo.
+- **`duration`, `thumbnail`, `tags[]`**: exigem pipeline de extração/transcodificação — fatia futura.
+- **Multipart resumível**: hoje é PUT pré-assinado único (S3/MinIO não retomam um PUT único). Retomar por
+  chunk é aditivo (o `uploads` ganharia id e parts) e não muda o resto do contrato.
+- **Evento/webhook do storage** para reconciliação: alternativa ao passo de conclusão verificada, adiada
+  como o provedor real de mensageria (ADR-0006).

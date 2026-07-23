@@ -18,6 +18,9 @@ import { devAuthModule } from './modules/auth/dev'
 import { catalogPlugin } from './modules/catalog'
 import type { Db } from './modules/catalog/repository'
 import { createSessionAuthenticator } from './modules/identity/session-authenticator'
+import { mediaPlugin } from './modules/media'
+import { type StoragePort, unconfiguredStorage } from './modules/media/port'
+import { createS3Storage } from './modules/media/s3'
 import { createDevMessaging } from './modules/messaging/dev-stub'
 import type { MessagingPort } from './modules/messaging/port'
 import { routesPlugin } from './modules/routes'
@@ -50,6 +53,12 @@ export function buildApp(opts: {
    * mirroring the messaging stub.
    */
   auth?: FastifyPluginAsyncZod<AuthModuleOptions>
+  /**
+   * The object store behind the media lane. Omitted means "no store": the media routes still register
+   * (so the response-encoding test covers them), but any media endpoint reached fails loudly instead of
+   * silently misbehaving. `start()` always passes the real S3 port.
+   */
+  storage?: StoragePort
   /** Hops to trust for X-Forwarded-For. False unless the deployment is behind a known proxy. */
   trustProxy?: boolean
   /**
@@ -119,6 +128,13 @@ export function buildApp(opts: {
     app.register(accessModule, { prefix: '/v1/access', db: opts.db, secrets, messaging })
     app.register(catalogPlugin, { prefix: '/v1/catalog', db: opts.db })
     app.register(routesPlugin, { prefix: '/v1/routes', db: opts.db })
+    // Media routes always register when there is a database; without a configured store they answer with
+    // a loud failure rather than a silent one (see `unconfiguredStorage`).
+    app.register(mediaPlugin, {
+      prefix: '/v1/media',
+      db: opts.db,
+      storage: opts.storage ?? unconfiguredStorage,
+    })
   }
   return app
 }
@@ -165,6 +181,7 @@ export async function start() {
   const { db } = createDb(config.database)
   const app = buildApp({
     db,
+    storage: createS3Storage(config.storage),
     jwtKeys: config.auth.jwtKeys,
     activeKid: config.auth.activeKid,
     hashSecret: config.auth.hashSecret,

@@ -20,6 +20,7 @@ export const problemCode = z.enum([
   'membership not found',
   'driver not found',
   'user not found',
+  'media not found',
   'destination locality not found',
   'unknown or inactive locality',
   // 409 — well-formed, but the current state refuses it
@@ -44,6 +45,9 @@ export const problemCode = z.enum([
   'cooldown',
   'hourly-cap',
   'too-many-attempts',
+  // 413/415 — the upload lane refuses the declared bytes before minting a presigned URL
+  'media too large',
+  'unsupported media type',
   // the rest
   'messaging_unavailable',
   'validation failed',
@@ -61,6 +65,7 @@ export const PROBLEM_STATUS: Record<ProblemCode, number> = {
   'membership not found': 404,
   'driver not found': 404,
   'user not found': 404,
+  'media not found': 404,
   'destination locality not found': 404,
   'unknown or inactive locality': 404,
 
@@ -84,6 +89,9 @@ export const PROBLEM_STATUS: Record<ProblemCode, number> = {
   cooldown: 429,
   'hourly-cap': 429,
   'too-many-attempts': 429,
+
+  'media too large': 413,
+  'unsupported media type': 415,
 
   messaging_unavailable: 503,
   'validation failed': 400,

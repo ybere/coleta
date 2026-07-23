@@ -89,6 +89,15 @@ const envSchema = z
     AUTH_HASH_SECRET: required.min(32, 'must be at least 32 characters'),
     AUTH_JWT_KEYS: jwkSetSchema,
     AUTH_JWT_ACTIVE_KID: required,
+    // Object store for the media lane. Endpoint/keys point at MinIO in dev and S3 (or any S3-compatible
+    // store) in prod — the same two credentials docker-compose gives the MinIO server. `forcePathStyle`
+    // is on by default because MinIO does not do virtual-host bucket addressing.
+    MINIO_ENDPOINT: required,
+    MINIO_ACCESS_KEY: required,
+    MINIO_SECRET_KEY: required,
+    MINIO_BUCKET: required,
+    MINIO_REGION: required.default('us-east-1'),
+    MINIO_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('true'),
     TRUST_PROXY: z.enum(['true', 'false']).default('false'),
     // Pino's levels. 'info' logs one line per request plus every 5xx; 'silent' turns logging off
     // entirely, which is a deliberate operational choice, never a default.
@@ -156,6 +165,8 @@ export type AppConfig = {
    * logged out. Tying the two to one secret is exactly what used to make this impossible.
    */
   auth: { hashSecret: string; jwtKeys: JwkSet; activeKid: string; cookieSecure: boolean }
+  /** Object store for the media lane, taken as-is by `createS3Storage`. */
+  storage: StorageConfig
 }
 
 /** Connection options, taken as-is by postgres-js. No connection string anywhere. */
@@ -165,6 +176,16 @@ export type DatabaseConfig = {
   user: string
   password: string
   database: string
+}
+
+/** S3-compatible object-store options, taken as-is by the AWS SDK client in `createS3Storage`. */
+export type StorageConfig = {
+  endpoint: string
+  region: string
+  accessKey: string
+  secretKey: string
+  bucket: string
+  forcePathStyle: boolean
 }
 
 /** Throws on an incomplete or invalid environment, naming every offending variable at once. */
@@ -199,6 +220,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       activeKid: e.AUTH_JWT_ACTIVE_KID,
       // A Secure cookie is refused by the browser over plain http, so it cannot be on in local dev.
       cookieSecure: isProduction,
+    },
+    storage: {
+      endpoint: e.MINIO_ENDPOINT,
+      region: e.MINIO_REGION,
+      accessKey: e.MINIO_ACCESS_KEY,
+      secretKey: e.MINIO_SECRET_KEY,
+      bucket: e.MINIO_BUCKET,
+      forcePathStyle: e.MINIO_FORCE_PATH_STYLE === 'true',
     },
   }
 }

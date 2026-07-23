@@ -45,7 +45,7 @@ startup rather than at first use.
 
 | App | Parser | Shape | May call `loadConfig()` |
 | --- | --- | --- | --- |
-| `api` | `src/config.ts` | `server`, `database`, `auth` | `start()` in `src/server.ts`, the migration CLI in `src/db/migrate.ts`, the seed CLI in `src/db/seed.ts` |
+| `api` | `src/config.ts` | `server`, `database`, `auth`, `storage` | `start()` in `src/server.ts`, the migration CLI in `src/db/migrate.ts`, the seed CLI in `src/db/seed.ts` |
 | `web` | `src/config.ts` | `api` | `src/main.tsx` |
 | `mobile` | `config.ts` | `api` | `app/_layout.tsx` (the expo-router entry) |
 
@@ -58,8 +58,9 @@ silently falls back to its defaults if you put `//` comments in them.
 
 - **Importing the config *types* is fine; calling the loader is not.**
 - **API — pass values down as parameters:** `createDb(config.database)`,
-  `buildApp({ db, authSecret, cookieSecure, corsOrigins, messaging, auth })`. Modules, plugins,
-  services and repositories take what they need.
+  `buildApp({ db, authSecret, cookieSecure, corsOrigins, messaging, auth, storage })`. Modules, plugins,
+  services and repositories take what they need — the media slice takes a `StoragePort` built from
+  `config.storage` (`createS3Storage`), injected the same way messaging is.
 - **Clients — inject by context:** the entry point parses the config and hands it to `<AppProviders config>`,
   which builds the SDK client from it. Components and hooks reach the API through `useSdk()`. Neither client
   has an SDK module singleton.
@@ -70,10 +71,11 @@ silently falls back to its defaults if you put `//` comments in them.
   diffs `schema.ts` against the migrations folder and never opens a connection. Migrations are applied by
   `src/db/migrate.ts`, which has the config.
 
-**Validate what the app uses, and nothing else.** The API's parser does not declare the `MINIO_*` vars: they
-are read by `docker-compose.yml` today, and the slice that first uploads a file will declare them. Requiring
-secrets for a subsystem the process never opens a socket to is ceremony, and ceremony is what gets
-`.optional()`-ed away later.
+**Validate what the app uses, and nothing else.** The API's parser now declares the `MINIO_*` vars as the
+`storage` block, because the media slice uploads files through them — a missing bucket or endpoint is a boot
+failure, not a first-upload one. They are the same two credentials `docker-compose.yml` gives the MinIO
+server. The rule still holds for subsystems the process never opens a socket to: requiring their secrets is
+ceremony, and ceremony is what gets `.optional()`-ed away later.
 
 **Authentication is real, and the API has a production mode.** Identity is a phone plus a 6-digit OTP;
 a login opens an opaque, hashed, cross-company session (90 days, FIXED — after that, a new OTP), which

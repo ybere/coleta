@@ -24,6 +24,15 @@ const AUTH = {
   AUTH_JWT_ACTIVE_KID: 'k1',
 }
 
+// The object store the media lane needs. The API now owns these — endpoint/keys are the same two the
+// MinIO server takes in docker-compose.
+const MINIO = {
+  MINIO_ENDPOINT: 'http://localhost:9000',
+  MINIO_ACCESS_KEY: 'coleta',
+  MINIO_SECRET_KEY: 'coleta12345',
+  MINIO_BUCKET: 'coleta-media',
+}
+
 const env = {
   PORT: '3000',
   NODE_ENV: 'development',
@@ -33,6 +42,7 @@ const env = {
   POSTGRES_PASSWORD: 'coleta',
   POSTGRES_DB: 'coleta',
   ...AUTH,
+  ...MINIO,
 }
 
 const base = {
@@ -42,6 +52,7 @@ const base = {
   POSTGRES_PASSWORD: 'secret',
   POSTGRES_DB: 'coleta',
   ...AUTH,
+  ...MINIO,
 }
 
 describe('loadConfig', () => {
@@ -68,12 +79,30 @@ describe('loadConfig', () => {
         activeKid: 'k1',
         cookieSecure: false,
       },
+      storage: {
+        endpoint: 'http://localhost:9000',
+        region: 'us-east-1',
+        accessKey: 'coleta',
+        secretKey: 'coleta12345',
+        bucket: 'coleta-media',
+        forcePathStyle: true,
+      },
     })
   })
 
-  it('ignores variables it does not own, such as the MinIO ones docker-compose reads', () => {
-    const withMinio = { ...env, MINIO_ACCESS_KEY: 'coleta', MINIO_SECRET_KEY: 'coleta12345' }
-    expect(loadConfig(withMinio)).toEqual(loadConfig(env))
+  it('owns the MinIO vars now that the media slice uploads files', () => {
+    // They used to be ignored (docker-compose's business only). The slice that uploads declares them, so
+    // a missing bucket or endpoint is now a boot failure, not a first-upload failure.
+    const { MINIO_BUCKET: _b, ...withoutBucket } = env
+    expect(() => loadConfig(withoutBucket)).toThrow(/MINIO_BUCKET/)
+    const { MINIO_ENDPOINT: _e, ...withoutEndpoint } = env
+    expect(() => loadConfig(withoutEndpoint)).toThrow(/MINIO_ENDPOINT/)
+  })
+
+  it('defaults the storage region and path-style, which MinIO needs', () => {
+    const { storage } = loadConfig(env)
+    expect(storage.region).toBe('us-east-1')
+    expect(storage.forcePathStyle).toBe(true)
   })
 
   it('defaults the API port to 3000', () => {
