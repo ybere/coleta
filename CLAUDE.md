@@ -113,10 +113,27 @@ states the desired end state for the parts that DO. Every failure leaves as RFC 
 service threw; the `code` is stable and switchable by the clients, and the status comes from the single
 table in `packages/contracts/src/common/problem.ts`. Creation stays idempotent because the client
 generates the uuidV7 and it IS the resource id: re-posting it answers 200 with the existing resource,
-never 409. Two traps worth knowing — a refusal that must leave a written trace (the OTP attempt
+never 409. Three traps worth knowing — a refusal that must leave a written trace (the OTP attempt
 counter) has to be RETURNED from the transaction and thrown after the commit, or the exception rolls
-the write back; and a static path segment must be registered before its `/:id` sibling. See
-[ADR-0008](docs/adr/0008-api-rest-orientada-a-recursos.md).
+the write back; a static path segment must be registered before its `/:id` sibling; and **a response
+schema is ENCODED, not merely validated** (`fastify-type-provider-zod` serialises with `safeEncode`),
+so a `.transform()` anywhere inside it has no inverse and turns every read of that route into a 500.
+Normalisation belongs to the REQUEST schema — hence the pair `phone` (normalises, for bodies) and
+`phoneValue` (the already-normalised value, for responses) in `common/phone.ts`. The rule is enforced
+by `apps/api/test/response-encoding.test.ts`, which walks the app's own route table, so a new route is
+covered the day it is registered. See [ADR-0008](docs/adr/0008-api-rest-orientada-a-recursos.md).
+
+**A 500 says nothing on the wire, so it has to say everything in the log.** The problem plugin
+deliberately withholds internal messages from the client, which makes the log the only account of the
+failure: it records the route, the tenant (`company_id`/`user_id`) and the flattened `cause` chain —
+the real reason for a query or serialization failure is one or two `cause` links below the wrapper
+that surfaces, and pino's default error serializer stops at the first. The running server therefore
+ALWAYS logs: `LOG_LEVEL` defaults to `info` and only an explicit `silent` turns it off. The log has
+two audiences and `loggerOptions()` in `src/server.ts` is the one place that chooses between them —
+one JSON object per line in production, because that is what an aggregator indexes, and `pino-pretty`
+everywhere else, because a wall of JSON is why a 500 gets scrolled past in a terminal. `buildApp`
+still defaults to `logger: false` so the suites stay quiet — a test that wants the log passes its own
+stream, as `apps/api/test/error-logging.test.ts` does.
 
 The first company and its first admin are created by `pnpm --filter @coleta/api seed` — until the
 super-admin console exists, that script IS company creation, and the first admin cannot be invited

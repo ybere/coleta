@@ -52,6 +52,8 @@ describe('loadConfig', () => {
         isProduction: false,
         corsOrigins: ['http://localhost:5173', 'http://localhost:8081'],
         trustProxy: false,
+        // Absent LOG_LEVEL means 'info', never silence: a server nobody can hear is undebuggable.
+        logLevel: 'info',
       },
       database: {
         host: 'localhost',

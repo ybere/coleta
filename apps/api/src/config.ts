@@ -90,6 +90,11 @@ const envSchema = z
     AUTH_JWT_KEYS: jwkSetSchema,
     AUTH_JWT_ACTIVE_KID: required,
     TRUST_PROXY: z.enum(['true', 'false']).default('false'),
+    // Pino's levels. 'info' logs one line per request plus every 5xx; 'silent' turns logging off
+    // entirely, which is a deliberate operational choice, never a default.
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
   })
   .superRefine((e, ctx) => {
     if (e.NODE_ENV === 'production' && !e.CORS_ORIGINS) {
@@ -116,6 +121,8 @@ const envSchema = z
     }
   })
 
+export type LogLevel = 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent'
+
 export type AppConfig = {
   /** `corsOrigins` is the exact allowlist echoed back to the browser — never a wildcard. */
   server: {
@@ -129,6 +136,11 @@ export type AppConfig = {
      * X-Forwarded-For, which un-limits the OTP send cap AND falsifies the session audit trail.
      */
     trustProxy: boolean
+    /**
+     * How much the process says about itself. A 500 the operator cannot see is a 500 nobody fixes, so
+     * the floor is 'info' — the server always logs, and only an explicit LOG_LEVEL=silent stops it.
+     */
+    logLevel: LogLevel
   }
   database: DatabaseConfig
   /**
@@ -172,6 +184,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       // The superRefine above has already made CORS_ORIGINS non-optional in production.
       corsOrigins: splitList(e.CORS_ORIGINS ?? DEV_ORIGINS),
       trustProxy: e.TRUST_PROXY === 'true',
+      logLevel: e.LOG_LEVEL,
     },
     database: {
       host: e.POSTGRES_HOST,

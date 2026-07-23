@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { uuidV7 } from '../common/ids'
-import { phone } from '../common/phone'
+import { phoneValue } from '../common/phone'
 import { role } from './commands'
 
 /** One company the signed-in user belongs to, with the roles they hold there. */
@@ -36,7 +36,7 @@ export type AccessTokenResult = z.infer<typeof accessTokenResult>
 export const profileResult = z.object({
   user_id: uuidV7,
   name: z.string(),
-  phone,
+  phone: phoneValue,
   initials: z.string(),
   language: z.enum(['pt-BR', 'es']),
   photo_media_id: uuidV7.nullable().optional(),

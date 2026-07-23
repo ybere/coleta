@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import cookie from '@fastify/cookie'
 import cors from '@fastify/cors'
-import Fastify from 'fastify'
+import Fastify, { type FastifyServerOptions } from 'fastify'
 import {
   type FastifyPluginAsyncZod,
   serializerCompiler,
@@ -10,7 +10,7 @@ import {
 } from 'fastify-type-provider-zod'
 import { createSecrets } from './auth/secrets'
 import { createTokenService, type JwkSet } from './auth/token-service'
-import { loadConfig } from './config'
+import { type AppConfig, loadConfig } from './config'
 import { createDb } from './db/client'
 import { accessModule } from './modules/access'
 import { type AuthModuleOptions, authModule } from './modules/auth'
@@ -52,9 +52,15 @@ export function buildApp(opts: {
   auth?: FastifyPluginAsyncZod<AuthModuleOptions>
   /** Hops to trust for X-Forwarded-For. False unless the deployment is behind a known proxy. */
   trustProxy?: boolean
+  /**
+   * Pino options, or false for a silent app. `start()` always passes a level, so a running server
+   * always logs; the default is false so the test suites stay quiet unless a test asks for the log
+   * (which is how the 500-is-logged tests assert — they pass their own stream).
+   */
+  logger?: FastifyServerOptions['logger']
 }) {
   const app = Fastify({
-    logger: false,
+    logger: opts.logger ?? false,
     trustProxy: opts.trustProxy ?? false,
   }).withTypeProvider<ZodTypeProvider>()
   app.setValidatorCompiler(validatorCompiler)
@@ -117,6 +123,42 @@ export function buildApp(opts: {
   return app
 }
 
+/**
+ * The log has two audiences and they want opposite things, so this is the one place that chooses.
+ *
+ * In production the reader is a machine — one JSON object per line is what an aggregator indexes, and
+ * prettifying it would make the log unqueryable. Everywhere else the reader is a person watching a
+ * terminal, and a wall of JSON is why a 500 gets scrolled past: `pino-pretty` gives it a clock, a
+ * colour and an indented stack trace. It runs in a worker thread, so the formatting never blocks a
+ * request.
+ *
+ * `redact` applies to both. It is not decoration: pino's default request serializer prints no headers,
+ * but an error thrown from a hook can carry the request on it, and the two headers below ARE the
+ * credentials of this API (ADR-0005) — a 500 must never leak the session that triggered it.
+ */
+function loggerOptions(server: AppConfig['server']): FastifyServerOptions['logger'] {
+  const redact = {
+    paths: ['req.headers.authorization', 'req.headers.cookie', 'headers.authorization'],
+    remove: true,
+  }
+  if (server.isProduction) return { level: server.logLevel, redact }
+  return {
+    level: server.logLevel,
+    redact,
+    transport: {
+      target: 'pino-pretty',
+      options: {
+        // The clock a person reads, not the epoch milliseconds a machine does.
+        translateTime: 'HH:MM:ss.l',
+        // pid/hostname are constant on a laptop, and reqId is already in the prefix below — repeating
+        // it in the body pushes the fields that DO differ further down the screen.
+        ignore: 'pid,hostname,reqId',
+        messageFormat: '{if reqId}[{reqId}] {end}{msg}',
+      },
+    },
+  }
+}
+
 // A top-level script: it reads the config once and passes the values down.
 export async function start() {
   const config = loadConfig()
@@ -136,10 +178,24 @@ export async function start() {
     // Same reasoning as the stub: a module that also signs in with the dev master code must not
     // exist in production, so the ONLY place that ever mounts it is this line, gated on isProduction.
     auth: config.server.isProduction ? authModule : devAuthModule,
+    logger: loggerOptions(config.server),
   })
+
+  /**
+   * A rejection nobody awaited and a throw outside a request both kill the process; without these the
+   * exit is silent and the cause dies with it. They log through the app's own logger, so the crash
+   * lands in the same stream as the 500s.
+   */
+  process.on('unhandledRejection', (reason) => {
+    app.log.fatal({ err: reason }, 'unhandled rejection')
+  })
+  process.on('uncaughtException', (err) => {
+    app.log.fatal({ err }, 'uncaught exception')
+    process.exit(1)
+  })
+
   await app.listen({ port: config.server.port, host: '0.0.0.0' })
-  // eslint-disable-next-line no-console
-  console.log(`api listening on :${config.server.port}`)
+  app.log.info({ port: config.server.port }, 'api listening')
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
