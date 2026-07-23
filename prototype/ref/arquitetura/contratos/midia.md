@@ -1,5 +1,11 @@
 # Contrato — Domínio Mídia (transversal: fotos / áudios / vídeos)
 
+> ⚠️ **ATUALIZADO — este documento foi superado.** A forma de superfície descrita
+> aqui é RPC-sobre-HTTP, anterior ao [ADR-0008](../../../../docs/adr/0008-api-rest-orientada-a-recursos.md).
+> O contrato **vigente**, resource-oriented, vive em
+> [`docs/contracts/midia.md`](../../../../docs/contracts/midia.md). Este arquivo
+> permanece apenas como registro da **intenção de produto** original.
+
 > Domínio **transversal**: mídia não pertence a uma tela; é referenciada por vários domínios (Qualidade, Rotas, Perfil) via `media_id`. A **Biblioteca** (tela 28) é o subconjunto **curado e reutilizável** desse acervo — **ativos de mídia (vídeo/foto/áudio)** curados. Ver fundamentos em [`../dominios.md`](../dominios.md); convenções de transporte e marcadores em [`00-indice.md`](./00-indice.md). A lane física aparece também em [`sync.md`](./sync.md).
 >
 > Convenções (decididas — ver `00-indice.md` e princípio 7 em `dominios.md`): `company` e papéis vêm do **token** (nunca do payload); o cliente gera `media_id` (**UUIDv7**) na captura; ids são **opacos** ao usuário e ficam **fora do path** (vão em query/body) — endereçamento por **UUIDv7 interno**, sem slug (convenção 1 do índice). Exceção: `GET /v1/media/{media_id}` (fetch de binário).
