@@ -14,7 +14,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   if (status === 'loading')
     return (
       <main className="flex min-h-screen items-center justify-center bg-background p-4">
-        <p className="text-muted text-md">Carregando…</p>
+        <p className="text-muted-foreground text-md">Carregando…</p>
       </main>
     )
   if (status === 'signed-out') return <LoginPage />

@@ -19,7 +19,7 @@ export function MemberDetail() {
   const resend = useResendInvite()
   const [error, setError] = useState<string>()
 
-  if (isPending || !member) return <p className="text-muted">Carregando…</p>
+  if (isPending || !member) return <p className="text-muted-foreground">Carregando…</p>
 
   const run = async (action: Promise<unknown>) => {
     setError(undefined)

@@ -149,3 +149,29 @@ Database credentials are never assembled into a connection string. The `POSTGRES
 connection **options** object that postgres-js and drizzle-kit both accept directly, so nothing needs
 escaping. There is no `DATABASE_URL`: `docker-compose.yml` provisions the container from the same
 `POSTGRES_*` names (with `:-` defaults), which makes the root `.env` the single source of truth.
+
+## Frontend UI
+
+**Primitives are vendored, not hand-rolled, and the two clients share one vocabulary.** The web uses
+**shadcn/ui** (`apps/web/src/components/ui`) and the mobile app uses **react-native-reusables**
+(`apps/mobile/components/ui`) — same component and variant names, so a `Button` reads the same on both.
+The code lives in the repo (copy-paste ownership, like the rest of the system), imported through the `@/`
+alias (`@/components/ui/...`, `@/lib/utils`). Add a web component with
+`pnpm dlx shadcn@latest add <name>`; author the mobile counterpart to match. `cn()` (`clsx` +
+`tailwind-merge`) lives in each app's `lib/utils.ts`.
+
+**Colors flow from `@coleta/tokens` through CSS variables — never re-theme a component.** The hex in
+`packages/tokens/src/tokens.ts` stays the single source of truth; `buildThemeCss()` derives the shadcn/RNR
+**HSL variables** (`--primary`, `--primary-foreground`, `--ring`, `--radius`, …) and the preset maps every
+color to `hsl(var(--x))`. `pnpm --filter @coleta/tokens gen:css` materialises the `:root`/`.dark` block
+into `apps/web/src/index.css` (selector `.dark`) and `apps/mobile/global.css` (selector `.dark:root`, what
+NativeWind v4 class-based dark expects) — **run it after touching tokens or `semantic.ts`**, or the
+anti-drift test (`packages/tokens/test/gen-css.test.ts`) fails. Dark mode is `darkMode: class` on both.
+See [ADR-0009](docs/adr/0009-shadcn-rnr-e-tokens-css-vars-hsl.md).
+
+Two traps. **`muted` is a background now, not text** — shadcn's semantics: use `text-muted-foreground`
+for subtitles/metadata; `bg-muted` is a subtle surface. And **TypeScript 7 dropped `baseUrl`** — the `@/`
+alias is declared with `paths` alone (`"@/*": ["./src/*"]` web, `["./*"]` mobile), plus `resolve.alias` in
+`vite.config.ts` for the web bundler; adding a `baseUrl` is now a hard `tsc` error. The generated
+`components/ui/**` gets a Biome style override in each app's `biome.json`, since CLI-authored code does not
+follow the repo's lint rules.

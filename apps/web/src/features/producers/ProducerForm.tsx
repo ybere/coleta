@@ -45,7 +45,7 @@ export function ProducerForm({ producer, localities, onSaved }: ProducerFormProp
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       <label className="flex flex-col gap-1">
-        <span className="text-muted text-sm">Nome</span>
+        <span className="text-muted-foreground text-sm">Nome</span>
         <input
           value={values.name}
           onChange={(event) => setValues((prev) => ({ ...prev, name: event.target.value }))}
@@ -54,7 +54,7 @@ export function ProducerForm({ producer, localities, onSaved }: ProducerFormProp
       </label>
 
       <label className="flex flex-col gap-1">
-        <span className="text-muted text-sm">Telefone</span>
+        <span className="text-muted-foreground text-sm">Telefone</span>
         <input
           value={values.phone ?? ''}
           onChange={(event) =>
@@ -65,7 +65,7 @@ export function ProducerForm({ producer, localities, onSaved }: ProducerFormProp
       </label>
 
       <label className="flex flex-col gap-1">
-        <span className="text-muted text-sm">Localidade</span>
+        <span className="text-muted-foreground text-sm">Localidade</span>
         <select
           value={values.locality_id}
           onChange={(event) => setValues((prev) => ({ ...prev, locality_id: event.target.value }))}

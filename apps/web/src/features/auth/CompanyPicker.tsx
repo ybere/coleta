@@ -12,7 +12,7 @@ export function CompanyPicker() {
       <main className="flex min-h-screen items-center justify-center bg-background p-4 text-foreground">
         <div className="flex w-full max-w-md flex-col gap-3 rounded-lg bg-surface p-5">
           <h1 className="font-semibold text-2xl">Nenhuma empresa</h1>
-          <p className="text-muted text-md">
+          <p className="text-muted-foreground text-md">
             Você ainda não faz parte de nenhuma empresa. Peça a um administrador para convidar o seu
             telefone.
           </p>

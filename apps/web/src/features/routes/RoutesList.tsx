@@ -37,7 +37,7 @@ export function RoutesList() {
 
       <div className="flex gap-4">
         <label className="flex flex-col gap-1">
-          <span className="text-muted text-sm">Dia da semana</span>
+          <span className="text-muted-foreground text-sm">Dia da semana</span>
           <select
             aria-label="Dia da semana"
             value={weekday}
@@ -53,7 +53,7 @@ export function RoutesList() {
           </select>
         </label>
         <label className="flex flex-col gap-1">
-          <span className="text-muted text-sm">Motorista</span>
+          <span className="text-muted-foreground text-sm">Motorista</span>
           <select
             aria-label="Motorista"
             value={driverId}
@@ -71,7 +71,7 @@ export function RoutesList() {
       </div>
 
       {isLoading ? (
-        <p className="text-muted">Carregando...</p>
+        <p className="text-muted-foreground">Carregando...</p>
       ) : data && data.items.length > 0 ? (
         <ul className="flex flex-col gap-2">
           {data.items.map((route) => (
@@ -82,9 +82,11 @@ export function RoutesList() {
                 className="flex w-full items-center justify-between rounded-sm border border-border bg-surface px-4 py-3 text-left"
               >
                 <span className="flex flex-col">
-                  <span className="text-muted text-sm">{WEEKDAY_LABEL[route.weekday]}</span>
+                  <span className="text-muted-foreground text-sm">
+                    {WEEKDAY_LABEL[route.weekday]}
+                  </span>
                   <span className="font-medium text-foreground">{route.name}</span>
-                  <span className="text-muted text-sm">{route.driver.name}</span>
+                  <span className="text-muted-foreground text-sm">{route.driver.name}</span>
                 </span>
                 <span className="flex items-center gap-3">
                   {route.quality_active ? (
@@ -92,7 +94,7 @@ export function RoutesList() {
                       Qualidade
                     </span>
                   ) : null}
-                  <span className="text-muted text-sm">
+                  <span className="text-muted-foreground text-sm">
                     {route.localities_count} localidades · {route.producers_count} produtores
                   </span>
                 </span>
@@ -101,7 +103,7 @@ export function RoutesList() {
           ))}
         </ul>
       ) : (
-        <p className="text-muted">Nenhuma rota encontrada</p>
+        <p className="text-muted-foreground">Nenhuma rota encontrada</p>
       )}
     </section>
   )

@@ -56,7 +56,7 @@ export function InviteForm() {
       )}
       <form onSubmit={submit} className="flex flex-col gap-4">
         <label className="flex flex-col gap-1">
-          <span className="text-muted text-sm">Telefone</span>
+          <span className="text-muted-foreground text-sm">Telefone</span>
           <input
             inputMode="numeric"
             value={number}
@@ -66,7 +66,7 @@ export function InviteForm() {
         </label>
 
         <label className="flex flex-col gap-1">
-          <span className="text-muted text-sm">Nome</span>
+          <span className="text-muted-foreground text-sm">Nome</span>
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}

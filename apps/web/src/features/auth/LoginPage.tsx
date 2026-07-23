@@ -85,7 +85,7 @@ export function LoginPage() {
           )}
 
           <label htmlFor="phone" className="flex flex-col gap-1">
-            <span className="text-muted text-sm">Telefone</span>
+            <span className="text-muted-foreground text-sm">Telefone</span>
             <input
               id="phone"
               inputMode="numeric"
@@ -122,7 +122,7 @@ export function LoginPage() {
           )}
 
           <label htmlFor="code" className="flex flex-col gap-1">
-            <span className="text-muted text-sm">Código</span>
+            <span className="text-muted-foreground text-sm">Código</span>
             <input
               id="code"
               inputMode="numeric"

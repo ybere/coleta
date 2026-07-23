@@ -21,7 +21,7 @@ export function RouteDetail() {
   const { data: changelog } = useRouteChangelog(id)
 
   if (isLoading || !model) {
-    return <p className="text-muted">Carregando...</p>
+    return <p className="text-muted-foreground">Carregando...</p>
   }
 
   const enabledTests = model.quality.tests.filter((test) => test.enabled)
@@ -30,11 +30,13 @@ export function RouteDetail() {
     <section className="flex flex-col gap-4">
       <header className="flex items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
-          <span className="text-muted text-sm">{WEEKDAY_LABEL[model.weekday]}</span>
+          <span className="text-muted-foreground text-sm">{WEEKDAY_LABEL[model.weekday]}</span>
           <h1 className="font-semibold text-2xl">{model.name}</h1>
-          <span className="text-muted text-sm">{model.driver.name}</span>
+          <span className="text-muted-foreground text-sm">{model.driver.name}</span>
           {model.substitute_driver ? (
-            <span className="text-muted text-sm">Substituto: {model.substitute_driver.name}</span>
+            <span className="text-muted-foreground text-sm">
+              Substituto: {model.substitute_driver.name}
+            </span>
           ) : null}
         </div>
         <Link
@@ -51,7 +53,9 @@ export function RouteDetail() {
           {model.localities.map((locality) => (
             <li key={locality.id} className="flex items-center justify-between">
               <span className="text-foreground">{locality.name}</span>
-              <span className="text-muted text-sm">{locality.producers_count} produtores</span>
+              <span className="text-muted-foreground text-sm">
+                {locality.producers_count} produtores
+              </span>
             </li>
           ))}
         </ul>
@@ -64,12 +68,12 @@ export function RouteDetail() {
             <span className="rounded-pill bg-primary-wash px-3 py-1 text-primary-ink text-sm">
               Qualidade ativa
             </span>
-            <span className="text-muted text-sm">
+            <span className="text-muted-foreground text-sm">
               {enabledTests.map((test) => TEST_LABEL[test.type]).join(' · ')}
             </span>
           </div>
         ) : (
-          <p className="text-muted text-sm">Exame desativado nesta rota</p>
+          <p className="text-muted-foreground text-sm">Exame desativado nesta rota</p>
         )}
       </div>
 
@@ -83,14 +87,14 @@ export function RouteDetail() {
                 className="flex flex-col"
               >
                 <span className="text-foreground">{changelogSentence(item)}</span>
-                <span className="text-muted text-sm">
+                <span className="text-muted-foreground text-sm">
                   {new Date(item.date).toLocaleDateString('pt-BR')}
                 </span>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-muted text-sm">Sem alterações registradas</p>
+          <p className="text-muted-foreground text-sm">Sem alterações registradas</p>
         )}
       </div>
     </section>

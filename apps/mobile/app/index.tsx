@@ -15,7 +15,7 @@ export default function LocalitiesScreen() {
     return (
       <View className="flex-1 items-center justify-center bg-background">
         <ActivityIndicator color="#0d6f45" />
-        <Text className="mt-2 text-md text-muted">Carregando localidades...</Text>
+        <Text className="mt-2 text-md text-muted-foreground">Carregando localidades...</Text>
       </View>
     )
   }
@@ -25,7 +25,7 @@ export default function LocalitiesScreen() {
   if (items.length === 0) {
     return (
       <View className="flex-1 items-center justify-center bg-background p-4">
-        <Text className="text-md text-muted">Nenhuma localidade encontrada.</Text>
+        <Text className="text-md text-muted-foreground">Nenhuma localidade encontrada.</Text>
       </View>
     )
   }
@@ -39,7 +39,7 @@ export default function LocalitiesScreen() {
         <View className="border-border border-b p-4">
           <Text className="text-base text-foreground">{item.name}</Text>
           {item.producers_count !== undefined ? (
-            <Text className="text-sm text-muted">{item.producers_count} produtores</Text>
+            <Text className="text-sm text-muted-foreground">{item.producers_count} produtores</Text>
           ) : null}
         </View>
       )}

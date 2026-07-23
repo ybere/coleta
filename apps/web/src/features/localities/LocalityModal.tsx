@@ -104,7 +104,7 @@ export function LocalityModal({ localityId, onClose, onSaved }: LocalityModalPro
         </h2>
 
         <label className="flex flex-col gap-1">
-          <span className="text-muted text-sm">Nome</span>
+          <span className="text-muted-foreground text-sm">Nome</span>
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
@@ -113,7 +113,7 @@ export function LocalityModal({ localityId, onClose, onSaved }: LocalityModalPro
         </label>
 
         <label className="flex flex-col gap-1">
-          <span className="text-muted text-sm">Endereço</span>
+          <span className="text-muted-foreground text-sm">Endereço</span>
           <input
             value={address}
             onChange={(event) => setAddress(event.target.value)}
@@ -125,7 +125,7 @@ export function LocalityModal({ localityId, onClose, onSaved }: LocalityModalPro
 
         {linkedProducers.length > 0 ? (
           <div className="flex flex-col gap-2">
-            <span className="text-muted text-sm">Produtores vinculados</span>
+            <span className="text-muted-foreground text-sm">Produtores vinculados</span>
             <ul className="flex flex-wrap gap-2">
               {linkedProducers.map((producer) => (
                 <li

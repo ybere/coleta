@@ -17,9 +17,9 @@ function MemberRow({ member }: { member: MemberSummary }) {
       <li className="flex items-center justify-between rounded-sm border border-border bg-surface px-4 py-3">
         <div className="flex flex-col">
           <span className="font-medium text-foreground">{member.name || member.phone.number}</span>
-          <span className="text-muted text-md">{roles}</span>
+          <span className="text-muted-foreground text-md">{roles}</span>
         </div>
-        <span className="text-muted">Convite pendente</span>
+        <span className="text-muted-foreground">Convite pendente</span>
       </li>
     )
   }
@@ -32,7 +32,7 @@ function MemberRow({ member }: { member: MemberSummary }) {
       >
         <div className="flex flex-col">
           <span className="font-medium text-foreground">{member.name || member.phone.number}</span>
-          <span className="text-muted text-md">{roles}</span>
+          <span className="text-muted-foreground text-md">{roles}</span>
         </div>
         <span className={member.status === 'active' ? 'text-success' : 'text-faint'}>
           {member.status === 'active' ? 'Ativo' : 'Inativo'}
@@ -71,7 +71,7 @@ export function TeamList() {
         className="rounded-sm border border-border px-3 py-2"
       />
 
-      {isPending && <p className="text-muted">Carregando…</p>}
+      {isPending && <p className="text-muted-foreground">Carregando…</p>}
       {isError && (
         <p role="alert" className="text-danger text-sm">
           Não foi possível carregar a equipe.

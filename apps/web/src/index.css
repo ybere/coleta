@@ -1,3 +1,64 @@
+:root {
+  --background: 60 27% 96%;
+  --surface: 0 0% 100%;
+  --surface2: 82 44% 96%;
+  --foreground: 140 17% 10%;
+  --muted: 82 44% 96%;
+  --faint: 127 4% 57%;
+  --border: 97 12% 87%;
+  --border2: 102 11% 82%;
+  --primary: 154 79% 24%;
+  --primary-press: 155 100% 18%;
+  --primary-bright: 139 55% 40%;
+  --primary-wash: 129 50% 92%;
+  --primary-ink: 152 100% 14%;
+  --milk: 41 72% 65%;
+  --milk-deep: 39 56% 38%;
+  --success: 138 47% 38%;
+  --success-wash: 131 63% 92%;
+  --warning: 38 100% 43%;
+  --warning-wash: 39 100% 89%;
+  --danger: 359 62% 52%;
+  --danger-wash: 8 100% 94%;
+  --card: 0 0% 100%;
+  --card-foreground: 140 17% 10%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 140 17% 10%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 82 44% 96%;
+  --secondary-foreground: 140 17% 10%;
+  --muted-foreground: 132 5% 40%;
+  --accent: 129 50% 92%;
+  --accent-foreground: 152 100% 14%;
+  --destructive: 359 62% 52%;
+  --destructive-foreground: 0 0% 100%;
+  --input: 97 12% 87%;
+  --ring: 154 79% 24%;
+  --radius: 18px;
+}
+
+.dark {
+  --background: 140 17% 10%;
+  --foreground: 60 27% 96%;
+  --card: 140 17% 10%;
+  --card-foreground: 60 27% 96%;
+  --popover: 140 17% 10%;
+  --popover-foreground: 60 27% 96%;
+  --primary: 139 55% 40%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 140 17% 10%;
+  --secondary-foreground: 60 27% 96%;
+  --muted: 140 17% 10%;
+  --muted-foreground: 127 4% 57%;
+  --accent: 152 100% 14%;
+  --accent-foreground: 60 27% 96%;
+  --destructive: 359 62% 52%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 132 5% 40%;
+  --input: 132 5% 40%;
+  --ring: 139 55% 40%;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

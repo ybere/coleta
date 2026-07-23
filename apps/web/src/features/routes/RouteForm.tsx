@@ -94,7 +94,7 @@ export function RouteForm({ route, drivers, localities, onSaved }: RouteFormProp
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       <label className="flex flex-col gap-1">
-        <span className="text-muted text-sm">Nome</span>
+        <span className="text-muted-foreground text-sm">Nome</span>
         <input
           value={values.name}
           onChange={(event) => setValues((prev) => ({ ...prev, name: event.target.value }))}
@@ -103,7 +103,7 @@ export function RouteForm({ route, drivers, localities, onSaved }: RouteFormProp
       </label>
 
       <label className="flex flex-col gap-1">
-        <span className="text-muted text-sm">Dia da semana</span>
+        <span className="text-muted-foreground text-sm">Dia da semana</span>
         <select
           value={values.weekday}
           onChange={(event) =>
@@ -123,7 +123,7 @@ export function RouteForm({ route, drivers, localities, onSaved }: RouteFormProp
       </label>
 
       <label className="flex flex-col gap-1">
-        <span className="text-muted text-sm">Motorista responsável</span>
+        <span className="text-muted-foreground text-sm">Motorista responsável</span>
         <select
           value={values.driver_id}
           onChange={(event) => setValues((prev) => ({ ...prev, driver_id: event.target.value }))}
@@ -138,7 +138,7 @@ export function RouteForm({ route, drivers, localities, onSaved }: RouteFormProp
       </label>
 
       <label className="flex flex-col gap-1">
-        <span className="text-muted text-sm">Motorista substituto</span>
+        <span className="text-muted-foreground text-sm">Motorista substituto</span>
         <select
           value={values.substitute_driver_id ?? ''}
           onChange={(event) =>
@@ -170,10 +170,12 @@ export function RouteForm({ route, drivers, localities, onSaved }: RouteFormProp
               />{' '}
               {locality.name}
             </span>
-            <span className="text-muted text-sm">{locality.producers_count} produtores</span>
+            <span className="text-muted-foreground text-sm">
+              {locality.producers_count} produtores
+            </span>
           </label>
         ))}
-        <p className="text-muted text-sm">
+        <p className="text-muted-foreground text-sm">
           As mudanças de localidades valem a partir de agora; coletas já feitas continuam como
           estavam.
         </p>
@@ -181,7 +183,9 @@ export function RouteForm({ route, drivers, localities, onSaved }: RouteFormProp
 
       <section className="flex flex-col gap-2">
         <h2 className="font-medium text-foreground">Exame de qualidade</h2>
-        <p className="text-muted text-sm">Sem nenhum teste ligado, o exame fica desativado.</p>
+        <p className="text-muted-foreground text-sm">
+          Sem nenhum teste ligado, o exame fica desativado.
+        </p>
         {values.tests.map((test) => (
           <div
             key={test.type}
@@ -218,7 +222,7 @@ export function RouteForm({ route, drivers, localities, onSaved }: RouteFormProp
             ) : null}
           </div>
         ))}
-        <p className="text-muted text-sm">{qualitySummary}</p>
+        <p className="text-muted-foreground text-sm">{qualitySummary}</p>
       </section>
 
       {error ? (

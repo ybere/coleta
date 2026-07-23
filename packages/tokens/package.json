@@ -12,7 +12,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "biome check ."
+    "lint": "biome check .",
+    "gen:css": "vite-node scripts/gen-css.mts"
   },
   "devDependencies": {
     "@coleta/config": "workspace:*",

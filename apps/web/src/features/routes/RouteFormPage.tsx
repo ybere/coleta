@@ -22,7 +22,7 @@ export function RouteFormPage() {
   }
 
   if (loadingOptions || loadingRoute) {
-    return <p className="text-muted">Carregando...</p>
+    return <p className="text-muted-foreground">Carregando...</p>
   }
 
   // The editor's raw ids all come out of the model — which is why the API stopped sending them twice.
