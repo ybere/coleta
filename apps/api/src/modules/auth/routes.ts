@@ -5,8 +5,10 @@ import {
   endSessionQuery,
   issueAccessToken,
   myCompaniesResult,
+  photoUploadGrant,
   profileResult,
   requestOtp,
+  startPhotoUpload,
 } from '@coleta/contracts'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { SESSION_TTL_DAYS } from '../../auth/secrets'
@@ -117,6 +119,42 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRoutesOptions> = async (
       return profile
     },
   )
+
+  /**
+   * The avatar upload lane. It lives HERE, not in the media slice, because the photo hangs off identity
+   * (cross-company) rather than off a tenant — and because each domain owns its own format policy. The
+   * bytes go straight to storage via the presigned PUT; this API never sees them.
+   *
+   * The server mints the object key, so the client cannot choose where bytes land, and completion reads
+   * the key back from the user row rather than trusting one from the request.
+   */
+  app.post(
+    '/me/photo/uploads',
+    {
+      preHandler: app.requireSession,
+      schema: { body: startPhotoUpload, response: { 201: photoUploadGrant } },
+    },
+    async (req, reply) => {
+      const grant = await service.startPhotoUpload(req.user_id, req.body.content_type)
+      return reply.code(201).send(grant)
+    },
+  )
+
+  /** Verifies the bytes landed and flips the photo to available/failed, answering with the fresh profile. */
+  app.post(
+    '/me/photo/completion',
+    { preHandler: app.requireSession, schema: { response: { 200: profileResult } } },
+    async (req) => {
+      const profile = await service.completePhotoUpload(req.user_id, [])
+      if (!profile) reject('user not found')
+      return profile
+    },
+  )
+
+  app.delete('/me/photo', { preHandler: app.requireSession }, async (req, reply) => {
+    await service.deletePhoto(req.user_id)
+    return reply.code(204).send()
+  })
 
   /**
    * Cross-tenant and session-authenticated: the Admin Web's entire silent refresh on boot ("who am I,

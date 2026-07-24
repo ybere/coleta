@@ -1,7 +1,9 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { TEST_ACTIVE_KID, TEST_HASH_SECRET, TEST_JWKS } from '../../../test/support/auth'
 import { databaseConfigOf } from '../../../test/support/database-config'
+import { createFakeStorage } from '../../../test/support/fake-storage'
 import { createSecrets } from '../../auth/secrets'
 import { createTokenService } from '../../auth/token-service'
 import { createDb } from '../../db/client'
@@ -23,6 +25,8 @@ let container: StartedPostgreSqlContainer
 let db: ReturnType<typeof createDb>['db']
 let close: () => Promise<void>
 let logged: string[]
+/** In-memory object store for the profile-photo lane. `put` simulates the client's direct PUT landing. */
+const photoStorage = createFakeStorage()
 
 /** Builds the service with the clock frozen wherever the test needs it. Production semantics: no dev code. */
 const serviceAt = (now: Date) =>
@@ -31,6 +35,7 @@ const serviceAt = (now: Date) =>
     tokens,
     secrets,
     messaging: createDevMessaging((m) => logged.push(m)),
+    storage: photoStorage.port,
     devOtpCode: null,
     now: () => now,
   })
@@ -42,6 +47,7 @@ const devServiceAt = (now: Date) =>
     tokens,
     secrets,
     messaging: createDevMessaging((m) => logged.push(m)),
+    storage: photoStorage.port,
     devOtpCode: DEV_OTP_CODE,
     now: () => now,
   })
@@ -121,6 +127,7 @@ describe('requestOtp', () => {
       tokens,
       secrets,
       messaging: null,
+      storage: photoStorage.port,
       devOtpCode: null,
       now: () => NOW,
     })
@@ -409,5 +416,129 @@ describe('issueAccessToken', () => {
       serviceAt(NOW).issueAccessTokenForSession(session!.id, COMPANY),
       'invalid or expired session',
     )
+  })
+})
+
+/**
+ * The profile photo is a file reference embedded on the USER — the pair (photo_key, photo_status) — not a
+ * row in a shared media table, because identity is cross-company and follows the person into every
+ * company. The key is minted by the server; the URL is presigned on every read and never stored.
+ */
+describe('profile photo', () => {
+  // Not id('8001') — that is COMPANY's uuid, and reusing it would make the two impossible to tell apart.
+  const USER = id('9001')
+
+  /** A user to hang the photo off. Inserted directly: the OTP flow is exercised by its own suites. */
+  const seedUser = async () => {
+    await db.insert(users).values({
+      id: USER,
+      name: 'Ana Paula',
+      phoneCountryCode: PHONE.country_code,
+      phoneNumber: PHONE.number,
+    })
+  }
+
+  const userRow = async () => {
+    const [row] = await db.select().from(users).where(eq(users.id, USER)).limit(1)
+    return row
+  }
+
+  it('starts with no photo and falls back to initials', async () => {
+    await seedUser()
+    const profile = await serviceAt(NOW).profile(USER, [])
+    expect(profile).toMatchObject({ photo_url: null, photo_status: null, initials: 'AP' })
+  })
+
+  it('mints a server-side key namespaced by user and moves to uploading', async () => {
+    await seedUser()
+    const grant = await serviceAt(NOW).startPhotoUpload(USER, 'image/jpeg')
+
+    const row = await userRow()
+    expect(row?.photoStatus).toBe('uploading')
+    // Owner-first layout: the photo hangs off the USER, not off any tenant — identity is cross-company.
+    expect(row?.photoKey).toMatch(new RegExp(`^users/${USER}/photos/[0-9a-f-]+\\.jpg$`))
+    // The presigned PUT points at exactly the stored key.
+    expect(grant.upload_url).toContain(row?.photoKey as string)
+    // Still no url while the bytes are in flight — the UI shows the uploading state.
+    expect((await serviceAt(NOW).profile(USER, []))?.photo_url).toBeNull()
+  })
+
+  it('refuses a content type outside the avatar policy, minting nothing', async () => {
+    await seedUser()
+    await expectRefusal(
+      serviceAt(NOW).startPhotoUpload(USER, 'video/mp4'),
+      'unsupported media type',
+    )
+    expect((await userRow())?.photoKey).toBeNull()
+  })
+
+  it('completes to available and serves a freshly presigned url', async () => {
+    await seedUser()
+    await serviceAt(NOW).startPhotoUpload(USER, 'image/jpeg')
+    const key = (await userRow())?.photoKey as string
+    photoStorage.put(key, { size: 120_000, contentType: 'image/jpeg' })
+
+    const profile = await serviceAt(NOW).completePhotoUpload(USER, [])
+
+    expect(profile?.photo_status).toBe('available')
+    // The url is signed from the STORED key; the key itself never leaves the server.
+    expect(profile?.photo_url).toContain(key)
+  })
+
+  it('marks failed when the bytes never landed', async () => {
+    await seedUser()
+    await serviceAt(NOW).startPhotoUpload(USER, 'image/jpeg')
+    // No photoStorage.put — the client never completed the PUT.
+    const profile = await serviceAt(NOW).completePhotoUpload(USER, [])
+    expect(profile?.photo_status).toBe('failed')
+    expect(profile?.photo_url).toBeNull()
+  })
+
+  it('marks failed when the real object exceeds the avatar cap', async () => {
+    await seedUser()
+    await serviceAt(NOW).startPhotoUpload(USER, 'image/png')
+    const key = (await userRow())?.photoKey as string
+    // Nothing was declared up front, so only this HEAD can catch an oversized avatar.
+    photoStorage.put(key, { size: 20 * 1024 * 1024, contentType: 'image/png' })
+    const profile = await serviceAt(NOW).completePhotoUpload(USER, [])
+    expect(profile?.photo_status).toBe('failed')
+  })
+
+  it('refuses completing when no upload lane was ever opened', async () => {
+    await seedUser()
+    await expectRefusal(serviceAt(NOW).completePhotoUpload(USER, []), 'media not found')
+  })
+
+  it('re-uploading mints a NEW key and returns to uploading', async () => {
+    await seedUser()
+    await serviceAt(NOW).startPhotoUpload(USER, 'image/jpeg')
+    const first = (await userRow())?.photoKey as string
+    photoStorage.put(first, { size: 1000, contentType: 'image/jpeg' })
+    await serviceAt(NOW).completePhotoUpload(USER, [])
+
+    await serviceAt(NOW).startPhotoUpload(USER, 'image/jpeg')
+    const second = (await userRow())?.photoKey as string
+    expect(second).not.toBe(first)
+    expect((await userRow())?.photoStatus).toBe('uploading')
+  })
+
+  it('deleting clears the pair and removes the object', async () => {
+    await seedUser()
+    await serviceAt(NOW).startPhotoUpload(USER, 'image/jpeg')
+    const key = (await userRow())?.photoKey as string
+    photoStorage.put(key, { size: 1000, contentType: 'image/jpeg' })
+    await serviceAt(NOW).completePhotoUpload(USER, [])
+
+    await serviceAt(NOW).deletePhoto(USER)
+
+    const row = await userRow()
+    expect(row?.photoKey).toBeNull()
+    expect(row?.photoStatus).toBeNull()
+    expect(photoStorage.has(key)).toBe(false)
+  })
+
+  it('deleting with no photo is a no-op, not a refusal', async () => {
+    await seedUser()
+    await expect(serviceAt(NOW).deletePhoto(USER)).resolves.toBeUndefined()
   })
 })

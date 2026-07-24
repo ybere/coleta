@@ -17,15 +17,16 @@ import { type AuthModuleOptions, authModule } from './modules/auth'
 import { devAuthModule } from './modules/auth/dev'
 import { catalogPlugin } from './modules/catalog'
 import type { Db } from './modules/catalog/repository'
+import { companiesPlugin } from './modules/companies'
 import { createSessionAuthenticator } from './modules/identity/session-authenticator'
 import { mediaPlugin } from './modules/media'
-import { type StoragePort, unconfiguredStorage } from './modules/media/port'
-import { createS3Storage } from './modules/media/s3'
 import { createDevMessaging } from './modules/messaging/dev-stub'
 import type { MessagingPort } from './modules/messaging/port'
 import { routesPlugin } from './modules/routes'
 import { authPlugin } from './plugins/auth'
 import { problemPlugin } from './plugins/problem'
+import { type StoragePort, unconfiguredStorage } from './storage/port'
+import { createS3Storage } from './storage/s3'
 
 /**
  * Builds the app from values passed in — it never reads the environment, so tests can construct any
@@ -122,10 +123,18 @@ export function buildApp(opts: {
       tokens,
       secrets,
       messaging,
+      // The profile photo reuses the same store as the media library — one port, two domains, each with
+      // its own routes and its own format policy.
+      storage: opts.storage ?? unconfiguredStorage,
       cookieSecure: opts.cookieSecure,
     })
     // Invites are opaque tokens looked up by hash — no JWT involved, so no signing key here.
     app.register(accessModule, { prefix: '/v1/access', db: opts.db, secrets, messaging })
+    app.register(companiesPlugin, {
+      prefix: '/v1/companies',
+      db: opts.db,
+      storage: opts.storage ?? unconfiguredStorage,
+    })
     app.register(catalogPlugin, { prefix: '/v1/catalog', db: opts.db })
     app.register(routesPlugin, { prefix: '/v1/routes', db: opts.db })
     // Media routes always register when there is a database; without a configured store they answer with

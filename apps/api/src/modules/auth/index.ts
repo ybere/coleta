@@ -1,6 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import type { Secrets } from '../../auth/secrets'
 import type { TokenService } from '../../auth/token-service'
+import type { StoragePort } from '../../storage/port'
 import type { Db } from '../catalog/repository'
 import type { MessagingPort } from '../messaging/port'
 import { authRoutes } from './routes'
@@ -14,6 +15,8 @@ export interface AuthModuleOptions {
   secrets: Secrets
   /** Null in production until the provider slice lands — requesting a code refuses, nothing is logged. */
   messaging: MessagingPort | null
+  /** Where the profile photo's bytes live. Reuses the shared storage core; auth owns its own policy. */
+  storage: StoragePort
   cookieSecure: boolean
 }
 
@@ -30,6 +33,7 @@ export const authModuleWith =
       tokens: opts.tokens,
       secrets: opts.secrets,
       messaging: opts.messaging,
+      storage: opts.storage,
       devOtpCode,
       now: () => new Date(),
     })

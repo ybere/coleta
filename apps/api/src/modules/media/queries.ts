@@ -1,8 +1,8 @@
 import type { MediaAsset, MediaAssetsQuery, MediaAssetsResult } from '@coleta/contracts'
 import { and, asc, eq, gt, ilike, type SQL } from 'drizzle-orm'
 import type { Db } from './repository'
-import type { MediaAsset as MediaAssetRow } from './schema'
-import { mediaAssets } from './schema'
+import type { Media } from './schema'
+import { media } from './schema'
 
 /** Keyset page size when the caller omits `limit`. The schema already caps `limit` at 200. */
 const DEFAULT_LIMIT = 20
@@ -11,8 +11,11 @@ const DEFAULT_LIMIT = 20
  * Maps a row to the read DTO. `null` columns become `undefined` (absent), and `uploaded_at` is an ISO
  * STRING: a response schema is ENCODED, so the Date must be serialised HERE, never in the schema via a
  * `.transform()` that would have no inverse (ADR-0008).
+ *
+ * The storage `key` is deliberately NOT exposed: clients address bytes through `/content`, which
+ * presigns from the stored key. A key on the wire would be a capability nobody needs to hold.
  */
-function toDto(row: MediaAssetRow): MediaAsset {
+function toDto(row: Media): MediaAsset {
   return {
     media_id: row.id,
     type: row.type,
@@ -25,35 +28,36 @@ function toDto(row: MediaAssetRow): MediaAsset {
 }
 
 /**
- * Media read side — a tenant-scoped query factory kept SEPARATE from the write `mediaRepository`. Every
- * method filters by `companyId` and returns the contract DTOs verbatim. Pagination is keyset by `id` ASC
- * (UUIDv7 ⇒ creation order); `next_cursor` is the last id of a FULL page (convention 6, no `total`).
+ * Media library read side — a tenant-scoped query factory kept SEPARATE from the write
+ * `mediaRepository`. Every method filters by `companyId` and returns the contract DTOs verbatim.
+ * Pagination is keyset by `id` ASC (UUIDv7 ⇒ creation order); `next_cursor` is the last id of a FULL
+ * page (convention 6, no `total`).
  */
 export function mediaQueries(db: Db) {
   return {
-    async getAsset(companyId: string, id: string): Promise<MediaAsset | undefined> {
+    async getItem(companyId: string, id: string): Promise<MediaAsset | undefined> {
       const rows = await db
         .select()
-        .from(mediaAssets)
-        .where(and(eq(mediaAssets.id, id), eq(mediaAssets.companyId, companyId)))
+        .from(media)
+        .where(and(eq(media.id, id), eq(media.companyId, companyId)))
         .limit(1)
       const row = rows[0]
       return row ? toDto(row) : undefined
     },
 
-    /** Page of assets. Filters: tenant, `type`, and `search` (case-insensitive on the curated name). */
-    async listAssets(companyId: string, query: MediaAssetsQuery): Promise<MediaAssetsResult> {
+    /** Page of library items. Filters: tenant, `type`, and `search` (case-insensitive on the name). */
+    async listItems(companyId: string, query: MediaAssetsQuery): Promise<MediaAssetsResult> {
       const limit = query.limit ?? DEFAULT_LIMIT
-      const where: (SQL | undefined)[] = [eq(mediaAssets.companyId, companyId)]
-      if (query.type) where.push(eq(mediaAssets.type, query.type))
-      if (query.search) where.push(ilike(mediaAssets.name, `%${query.search}%`))
-      if (query.cursor) where.push(gt(mediaAssets.id, query.cursor))
+      const where: (SQL | undefined)[] = [eq(media.companyId, companyId)]
+      if (query.type) where.push(eq(media.type, query.type))
+      if (query.search) where.push(ilike(media.name, `%${query.search}%`))
+      if (query.cursor) where.push(gt(media.id, query.cursor))
 
       const rows = await db
         .select()
-        .from(mediaAssets)
+        .from(media)
         .where(and(...where))
-        .orderBy(asc(mediaAssets.id))
+        .orderBy(asc(media.id))
         .limit(limit)
 
       // A short page is the last page: only a FULL page can have more behind it.

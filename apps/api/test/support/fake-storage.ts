@@ -1,4 +1,4 @@
-import type { PresignedUrl, StoragePort, StoredObject } from '../../src/modules/media/port'
+import type { PresignedUrl, StoragePort, StoredObject } from '../../src/storage/port'
 
 const grant = (path: string, expiresInSeconds: number): PresignedUrl => ({
   url: `https://fake-storage.test/${path}`,

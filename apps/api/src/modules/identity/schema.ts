@@ -12,7 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
-import { activeFlag, createdAt, timestamps } from '../../db/columns'
+import { activeFlag, createdAt, fileRef, timestamps } from '../../db/columns'
 
 /** Exactly the two roles the system has — matches the `role` enum in @coleta/contracts. */
 export const roleEnum = pgEnum('role', ['admin', 'driver'])
@@ -37,7 +37,13 @@ export const users = pgTable(
     phoneCountryCode: text('phone_country_code').notNull(),
     phoneNumber: text('phone_number').notNull(),
     language: text('language').notNull().default('pt-BR'),
-    photoMediaId: uuid('photo_media_id'),
+    /**
+     * The profile photo as an embedded file reference: `photo_key` + `photo_status`. It lives on the
+     * USER, not on a tenant row, because identity is cross-company — the same photo follows the person
+     * into every company they belong to. The key is server-minted under `profile/{user_id}/`; the URL is
+     * presigned on each read (see the auth service), so no URL is ever stored.
+     */
+    ...fileRef('photo'),
     ...timestamps,
   },
   (t) => [unique('users_phone_uq').on(t.phoneCountryCode, t.phoneNumber)],
@@ -51,6 +57,11 @@ export const companies = pgTable('companies', {
   city: text('city'),
   state: text('state'),
   active: activeFlag,
+  /**
+   * The company logo as an embedded file reference: `logo_key` + `logo_status` — the same pair the
+   * user's photo carries. Stored under `companies/{id}/logos/`, presigned on every read.
+   */
+  ...fileRef('logo'),
   ...timestamps,
 })
 

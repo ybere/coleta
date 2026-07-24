@@ -1,17 +1,10 @@
 import { z } from 'zod'
 import { cursorParams, paginated } from '../common/envelope'
 import { uuidV7 } from '../common/ids'
+// The file lifecycle enum is shared with the profile photo — it lives in common/ now, re-exported at the
+// package root. Imported here for the `mediaAsset` DTO.
+import { mediaStatus } from '../common/media-status'
 import { mediaType } from './commands'
-
-/**
- * The lifecycle of an asset's bytes, decoupled from the business command that references it. The command
- * never waits on the upload — the UI shows this status separately. Matches the `media_status` pgEnum.
- *
- * `pending` (registered, no upload opened) → `uploading` (lane open, bytes in flight) →
- * `available` (verified in storage) | `failed` (verification found no/short object).
- */
-export const mediaStatus = z.enum(['pending', 'uploading', 'available', 'failed'])
-export type MediaStatus = z.infer<typeof mediaStatus>
 
 // --- GET /v1/media/assets (list / Library) ---
 export const mediaAssetsQuery = cursorParams.extend({

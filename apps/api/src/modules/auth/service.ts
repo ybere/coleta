@@ -5,6 +5,9 @@ import { SESSION_TTL_DAYS, type Secrets } from '../../auth/secrets'
 import type { TokenService } from '../../auth/token-service'
 import { reject } from '../../lib/domain-error'
 import { newUuidV7 } from '../../lib/ids'
+import { userPhotoFolder } from '../../storage/keys'
+import type { StoragePort } from '../../storage/port'
+import { createStorageService } from '../../storage/service'
 import type { Db, Transaction } from '../catalog/repository'
 import { ensureUserByPhone, liveSession } from '../identity/repository'
 import { companies, invites, memberships, otpCodes, sessions, users } from '../identity/schema'
@@ -91,9 +94,21 @@ export interface AuthServiceDeps {
    * the day a real provider lands, messaging becomes non-null in production and this must not come along.
    */
   devOtpCode: string | null
+  /**
+   * Where the profile photo's bytes live. The auth slice reuses the shared storage core (key minting,
+   * presigning, verification) but owns its OWN format/size policy and its OWN routes — upload rules are
+   * deliberately decoupled per domain.
+   */
+  storage: StoragePort
   /** The clock, injected — see the Global Constraints. */
   now: () => Date
 }
+
+/** ~5min. The profile is read on load and the URL is consumed immediately by an <img>. Per-domain TTL. */
+const PROFILE_PHOTO_URL_TTL_SECONDS = 5 * 60
+/** The avatar policy — auth's own, never shared with the media library's. */
+const AVATAR_CONTENT_TYPES = ['image/jpeg', 'image/png']
+const AVATAR_MAX_BYTES = 5 * 1024 * 1024
 
 export function createAuthService({
   db,
@@ -101,8 +116,42 @@ export function createAuthService({
   secrets,
   messaging,
   devOtpCode,
+  storage,
   now,
 }: AuthServiceDeps) {
+  const files = createStorageService(storage)
+  /**
+   * The profile as the clients read it. The photo travels as a FRESHLY PRESIGNED url, never as a key:
+   * the key is a storage capability with no reason to leave the server. Only an `available` photo has
+   * bytes to sign for; `photo_status` still goes out so the UI can show uploading/failed instead of
+   * silently falling back to initials. Shared by `profile` and the photo completion.
+   */
+  async function buildProfile(userId: string, roles: Role[]) {
+    const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1)
+    if (!user) return null
+    const initials =
+      user.name
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((part) => part[0]!.toUpperCase())
+        .slice(0, 2)
+        .join('') || '?'
+    const photoUrl =
+      user.photoStatus === 'available' && user.photoKey
+        ? (await files.presignRead(user.photoKey, PROFILE_PHOTO_URL_TTL_SECONDS)).url
+        : null
+    return {
+      user_id: user.id,
+      name: user.name,
+      phone: { country_code: user.phoneCountryCode, number: user.phoneNumber },
+      initials,
+      language: user.language as 'pt-BR' | 'es',
+      photo_url: photoUrl,
+      photo_status: user.photoStatus,
+      roles,
+    }
+  }
+
   /** The companies a user may act in, with the roles they hold there. Inactive memberships grant nothing. */
   async function companiesOf(tx: Transaction, userId: string): Promise<CompanySummary[]> {
     const rows = await tx
@@ -370,25 +419,54 @@ export function createAuthService({
         .where(scope === 'all' ? eq(sessions.userId, session.userId) : eq(sessions.id, session.id))
     },
 
-    async profile(userId: string, roles: Role[]) {
+    profile: buildProfile,
+
+    /**
+     * Opens the avatar upload lane. The SERVER mints the key under `profile/{user_id}/`, so the client
+     * never chooses where bytes land and can never bind the photo to somebody else's object. Format is
+     * checked here (auth's own policy) and the presigned PUT is bound to it, so storage itself refuses a
+     * mismatching Content-Type.
+     */
+    async startPhotoUpload(userId: string, contentType: string) {
+      if (!AVATAR_CONTENT_TYPES.includes(contentType)) reject('unsupported media type')
+      const target = await files.mintUpload({
+        folder: userPhotoFolder(userId),
+        contentType,
+      })
+      await db
+        .update(users)
+        .set({ photoKey: target.key, photoStatus: 'uploading', updatedAt: now() })
+        .where(eq(users.id, userId))
+      return { upload_url: target.uploadUrl, expires_at: target.expiresAt.toISOString() }
+    },
+
+    /**
+     * Verifies the upload landed. It reads the key from the USER ROW — a client-supplied key is never
+     * accepted, so there is nothing to spoof. Absent, empty or over the avatar cap → `failed`.
+     */
+    async completePhotoUpload(userId: string, roles: Role[]) {
       const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1)
-      if (!user) return null
-      const initials =
-        user.name
-          .split(/\s+/)
-          .filter(Boolean)
-          .map((part) => part[0]!.toUpperCase())
-          .slice(0, 2)
-          .join('') || '?'
-      return {
-        user_id: user.id,
-        name: user.name,
-        phone: { country_code: user.phoneCountryCode, number: user.phoneNumber },
-        initials,
-        language: user.language as 'pt-BR' | 'es',
-        photo_media_id: user.photoMediaId,
-        roles,
-      }
+      if (!user) reject('user not found')
+      if (!user.photoKey) reject('media not found', 'no photo upload was opened')
+      const object = await files.verifyObject(user.photoKey)
+      const landed = object !== null && object.size > 0 && object.size <= AVATAR_MAX_BYTES
+      await db
+        .update(users)
+        .set({ photoStatus: landed ? 'available' : 'failed', updatedAt: now() })
+        .where(eq(users.id, userId))
+      return buildProfile(userId, roles)
+    },
+
+    /** Clears the photo and removes the object. Idempotent: no photo is already the desired end state. */
+    async deletePhoto(userId: string) {
+      const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1)
+      if (!user) reject('user not found')
+      if (!user.photoKey) return
+      await db
+        .update(users)
+        .set({ photoKey: null, photoStatus: null, updatedAt: now() })
+        .where(eq(users.id, userId))
+      await files.deleteObject(user.photoKey)
     },
 
     companiesOfUser(userId: string): Promise<CompanySummary[]> {

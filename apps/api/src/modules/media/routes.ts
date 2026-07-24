@@ -34,7 +34,7 @@ export const mediaRoutes: FastifyPluginAsyncZod<MediaRoutesOptions> = async (app
   const member = app.requireCompanyScope
 
   const assetOf = async (companyId: string, id: string) => {
-    const asset = await queries.getAsset(companyId, id)
+    const asset = await queries.getItem(companyId, id)
     if (!asset) reject('media not found')
     return asset
   }
@@ -46,7 +46,7 @@ export const mediaRoutes: FastifyPluginAsyncZod<MediaRoutesOptions> = async (app
       schema: { body: createMediaAsset, response: { 200: mediaAsset, 201: mediaAsset } },
     },
     async (req, reply) => {
-      const { created } = await service.createAsset(req.company_id, req.body)
+      const { created } = await service.createItem(req.company_id, req.body)
       const asset = await assetOf(req.company_id, req.body.id)
       return reply
         .code(created ? 201 : 200)
@@ -92,7 +92,7 @@ export const mediaRoutes: FastifyPluginAsyncZod<MediaRoutesOptions> = async (app
     '/assets/:id',
     { preHandler: admin, schema: { params: resourceParams } },
     async (req, reply) => {
-      await service.deleteAsset(req.company_id, req.params.id)
+      await service.deleteItem(req.company_id, req.params.id)
       return reply.code(204).send()
     },
   )
@@ -103,7 +103,7 @@ export const mediaRoutes: FastifyPluginAsyncZod<MediaRoutesOptions> = async (app
       preHandler: admin,
       schema: { querystring: mediaAssetsQuery, response: { 200: mediaAssetsResult } },
     },
-    (req) => queries.listAssets(req.company_id, req.query),
+    (req) => queries.listItems(req.company_id, req.query),
   )
 
   app.get(

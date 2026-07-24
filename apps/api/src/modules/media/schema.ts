@@ -1,46 +1,36 @@
 import { index, integer, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
-import { timestamps } from '../../db/columns'
+import { mediaStatusEnum, timestamps } from '../../db/columns'
 import { companyRef } from '../identity/schema'
 
-/** Matches @coleta/contracts `mediaType` exactly: the kind of binary an asset holds. */
+/** Matches @coleta/contracts `mediaType` exactly: the kind of binary a library item holds. */
 export const mediaTypeEnum = pgEnum('media_type', ['photo', 'audio', 'video'])
 
 /**
- * Matches @coleta/contracts `mediaStatus`. The byte lifecycle, decoupled from the business command that
- * references the asset: `pending` → `uploading` → `available` | `failed`.
- */
-export const mediaStatusEnum = pgEnum('media_status', [
-  'pending',
-  'uploading',
-  'available',
-  'failed',
-])
-
-/**
- * media_assets — one row per binary owned by a company (tenant). Transversal: referenced by Quality,
- * Routes and Profile via the asset id (`media_id`), never the other way around.
+ * media — the company's curated media LIBRARY. One row per item owned by a company (tenant); the
+ * Biblioteca is the subset that has been given a `name`.
  *
- * The id is the CLIENT-generated UUIDv7 and IS the media id, which is what makes registration idempotent
- * under the offline outbox's retries. `name` is set only when the asset is curated into the Library.
- * `content_type`, `size` and `uploaded_at` are NULL until the upload is verified at completion. The
- * storage key is NOT stored — it is derived as `${company_id}/${id}` (see `storageKey` in port.ts), so
- * there is one rule and nothing to drift.
+ * The row embeds a file reference the same way any other row does: a STORED `key` plus a `status`
+ * (`mediaStatusEnum`, shared with `users.photo_status`). The key is minted by the storage service at
+ * upload time — it is NOT derived from `company_id`/`id`, so nothing has to agree on a derivation rule.
+ * `content_type`, `size` and `uploaded_at` are NULL until the upload is verified at completion.
  */
-export const mediaAssets = pgTable(
-  'media_assets',
+export const media = pgTable(
+  'media',
   {
     id: uuid('id').primaryKey(),
     companyId: companyRef(),
     type: mediaTypeEnum('type').notNull(),
     status: mediaStatusEnum('status').notNull().default('pending'),
+    /** The server-minted storage key. NULL until an upload lane is opened for this item. */
+    key: text('key'),
     name: text('name'),
     contentType: text('content_type'),
     size: integer('size'),
     uploadedAt: timestamp('uploaded_at', { withTimezone: true }),
     ...timestamps,
   },
-  (t) => [index('media_assets_company_id_idx').on(t.companyId)],
+  (t) => [index('media_company_id_idx').on(t.companyId)],
 )
 
-export type MediaAsset = typeof mediaAssets.$inferSelect
-export type NewMediaAsset = typeof mediaAssets.$inferInsert
+export type Media = typeof media.$inferSelect
+export type NewMedia = typeof media.$inferInsert

@@ -6,7 +6,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
-import type { StorageConfig } from '../../config'
+import type { StorageConfig } from '../config'
 import type { PresignedUrl, StoragePort, StoredObject } from './port'
 
 const expiryFrom = (expiresInSeconds: number): Date =>
@@ -15,7 +15,7 @@ const expiryFrom = (expiresInSeconds: number): Date =>
 /**
  * The ONE `StoragePort` implementation. It signs URLs and issues a HEAD/DELETE; it never streams bytes
  * through the API. A 404 from HEAD is an ABSENT object, not an error — the completion flow reads that as
- * "the upload did not land" and marks the asset `failed`.
+ * "the upload did not land" and marks the file `failed`.
  */
 export function createS3Storage(config: StorageConfig): StoragePort {
   const client = new S3Client({

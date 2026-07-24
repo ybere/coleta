@@ -52,3 +52,13 @@ export const endSessionQuery = z.object({
   scope: z.enum(['current', 'all']).default('current'),
 })
 export type EndSessionQuery = z.infer<typeof endSessionQuery>
+
+/**
+ * POST /v1/auth/me/photo/uploads — opens the avatar upload lane. Only the declared content type travels;
+ * the SERVER mints the object key (namespaced by user), so the client never chooses where bytes land.
+ * Format/size policy is enforced in the auth module, decoupled from other domains' upload rules.
+ */
+export const startPhotoUpload = z.object({
+  content_type: z.string().min(1),
+})
+export type StartPhotoUpload = z.infer<typeof startPhotoUpload>
