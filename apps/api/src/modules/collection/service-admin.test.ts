@@ -1,5 +1,5 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 import { v7 } from 'uuid'
@@ -30,9 +30,11 @@ const ADMIN_USER = uuidv7()
 // Catalog seeded through the catalog service so the genesis versions exist like production rows.
 const LOC_A = uuidv7()
 const LOC_B = uuidv7()
+const LOC_C = uuidv7() // deliberately NOT on ROUTE_A, so its producer never enters a snapshot
 const LOC_TENANT_B = uuidv7()
 const PROD_A1 = uuidv7() // in LOC_A
 const PROD_A2 = uuidv7() // in LOC_B
+const PROD_A3 = uuidv7() // in LOC_C — the producer a loose collection may legitimately be linked to
 const PROD_B1 = uuidv7() // owned by TENANT_B: never linkable from TENANT_A
 
 // The route every run starts from — composed of LOC_A + LOC_B, driven by DRIVER_USER.
@@ -40,10 +42,11 @@ const ROUTE_A = uuidv7()
 
 /**
  * A conflict IS a (producer, date) pair, so the day is what isolates one case from another: every test
- * takes a day of its own and nothing it writes can be mistaken for another test's conflict.
+ * takes a day of its own and nothing it writes can be mistaken for another test's conflict. It rolls
+ * into the next month rather than minting `2026-07-32`, which would fail as an opaque date cast.
  */
 let days = 0
-const nextDay = (): string => `2026-07-${String(++days).padStart(2, '0')}`
+const nextDay = (): string => new Date(Date.UTC(2026, 6, 1 + days++)).toISOString().slice(0, 10)
 
 describe('collection service (admin ledger)', () => {
   let container: StartedPostgreSqlContainer
@@ -78,6 +81,7 @@ describe('collection service (admin ledger)', () => {
 
     await catalog.createLocality(TENANT_A, { id: LOC_A, name: 'Loc A' })
     await catalog.createLocality(TENANT_A, { id: LOC_B, name: 'Loc B' })
+    await catalog.createLocality(TENANT_A, { id: LOC_C, name: 'Loc C' })
     await catalog.createProducer(TENANT_A, {
       id: PROD_A1,
       name: 'Ana',
@@ -88,6 +92,12 @@ describe('collection service (admin ledger)', () => {
       id: PROD_A2,
       name: 'Bia',
       locality_id: LOC_B,
+      active: true,
+    })
+    await catalog.createProducer(TENANT_A, {
+      id: PROD_A3,
+      name: 'Ciro',
+      locality_id: LOC_C,
       active: true,
     })
 
@@ -123,6 +133,24 @@ describe('collection service (admin ledger)', () => {
       collection_date: collectionDate,
     })
     return runId
+  }
+
+  /**
+   * The pair's current values, recomputed HERE from the raw rows rather than through the repository:
+   * a test that asks the production query whether the production query is right proves nothing.
+   */
+  const currentValuesOf = async (producerId: string, collectionDate: string) => {
+    const rows = await db
+      .select()
+      .from(collectionEvents)
+      .where(
+        and(
+          eq(collectionEvents.producerId, producerId),
+          eq(collectionEvents.collectionDate, collectionDate),
+        ),
+      )
+    const replaced = new Set(rows.flatMap((row) => row.supersedesIds ?? []))
+    return rows.filter((row) => !replaced.has(row.id))
   }
 
   /** Two independent measurements for the same (producer, date), from DIFFERENT runs. */
@@ -390,6 +418,55 @@ describe('collection service (admin ledger)', () => {
     )
   })
 
+  /**
+   * A resolution counts as a current value of the pair, so a run that turns up LATE contests it and the
+   * dairy can decide again through the same endpoint. Without that, the pair would be stuck holding two
+   * current values with no way out: `resolveConflict` would answer `no conflict`, and correcting either
+   * side would leave the other standing.
+   */
+  it('a late run re-opens a resolved conflict, and deciding again leaves ONE current value', async () => {
+    const day = nextDay()
+    const { first, second } = await conflictingMeasurements(PROD_A1, day)
+    const firstResolution = uuidv7()
+    await service.resolveConflict(TENANT_A, ADMIN_USER, {
+      id: firstResolution,
+      producer_id: PROD_A1,
+      collection_date: day,
+      liters: 240,
+    })
+    expect((await currentValuesOf(PROD_A1, day)).map((row) => row.id)).toEqual([firstResolution])
+
+    // A third run hands in its measurement after the dairy had already decided.
+    const runThree = await startedRun(day)
+    const late = uuidv7()
+    await service.recordEntry(TENANT_A, DRIVER_USER, runThree, {
+      id: late,
+      producer_id: PROD_A1,
+      liters: 250,
+    })
+    expect((await currentValuesOf(PROD_A1, day)).map((row) => row.id).sort()).toEqual(
+      [firstResolution, late].sort(),
+    )
+
+    const secondResolution = uuidv7()
+    await service.resolveConflict(TENANT_A, ADMIN_USER, {
+      id: secondResolution,
+      producer_id: PROD_A1,
+      collection_date: day,
+      liters: 248,
+    })
+    const [resolution] = await db
+      .select()
+      .from(collectionEvents)
+      .where(eq(collectionEvents.id, secondResolution))
+    // It supersedes the earlier RESOLUTION and the late measurement — never the pair's originals,
+    // which the first resolution had already replaced.
+    expect([...(resolution?.supersedesIds ?? [])].sort()).toEqual([firstResolution, late].sort())
+    expect(resolution?.supersedesIds).not.toContain(first)
+    expect(resolution?.supersedesIds).not.toContain(second)
+    expect((await currentValuesOf(PROD_A1, day)).map((row) => row.id)).toEqual([secondResolution])
+  })
+
   it('refuses a source entry that is not one of the conflicting measurements', async () => {
     const day = nextDay()
     const runId = await startedRun(day)
@@ -411,24 +488,134 @@ describe('collection service (admin ledger)', () => {
     )
   })
 
+  it('refuses a source entry the pair has ALREADY replaced', async () => {
+    const day = nextDay()
+    const runOne = await startedRun(day)
+    const runTwo = await startedRun(day, SECOND_DRIVER)
+    const original = uuidv7()
+    const rival = uuidv7()
+    await service.recordEntry(TENANT_A, DRIVER_USER, runOne, {
+      id: original,
+      producer_id: PROD_A1,
+      liters: 245,
+    })
+    await service.recordEntry(TENANT_A, SECOND_DRIVER, runTwo, {
+      id: rival,
+      producer_id: PROD_A1,
+      liters: 230,
+    })
+    await service.correctEntry(TENANT_A, ADMIN_USER, original, { id: uuidv7(), liters: 240 })
+    // `original` IS of this pair — it is simply no longer one of its current values, and choosing it
+    // would resurrect a number the admin already replaced.
+    await expectRefusal(
+      service.resolveConflict(TENANT_A, ADMIN_USER, {
+        id: uuidv7(),
+        producer_id: PROD_A1,
+        collection_date: day,
+        source_entry_id: original,
+      }),
+      'source entry is not part of this conflict',
+    )
+  })
+
+  it('every admin write is tenant-scoped', async () => {
+    const day = nextDay()
+    const runId = await startedRun(day)
+    const entryId = uuidv7()
+    await service.recordEntry(TENANT_A, DRIVER_USER, runId, {
+      id: entryId,
+      producer_id: PROD_A1,
+      liters: 10,
+    })
+    const looseId = uuidv7()
+    await service.recordLooseEntry(TENANT_A, DRIVER_USER, runId, { id: looseId, liters: 20 })
+    await conflictingMeasurements(PROD_A2, day)
+
+    await expectRefusal(
+      service.correctEntry(TENANT_B, ADMIN_USER, entryId, { id: uuidv7(), liters: 5 }),
+      'entry not found',
+    )
+    await expectRefusal(
+      service.resolveLooseEntry(TENANT_B, ADMIN_USER, looseId, { id: uuidv7(), action: 'discard' }),
+      'entry not found',
+    )
+    // TENANT_B cannot see the pair that IS in conflict for TENANT_A, so there is nothing to resolve.
+    await expectRefusal(
+      service.resolveConflict(TENANT_B, ADMIN_USER, {
+        id: uuidv7(),
+        producer_id: PROD_A2,
+        collection_date: day,
+        liters: 1,
+      }),
+      'no conflict for this producer and date',
+    )
+  })
+
   it('linking a loose collection attributes the SAME litres to a producer (F10/C6)', async () => {
     const runId = await startedRun(nextDay())
     const looseId = uuidv7()
     await service.recordLooseEntry(TENANT_A, DRIVER_USER, runId, { id: looseId, liters: 120 })
     const linkId = uuidv7()
+    // PROD_A3 is off this route: the producer a loose collection legitimately turns out to belong to.
     await service.resolveLooseEntry(TENANT_A, ADMIN_USER, looseId, {
       id: linkId,
       action: 'link',
-      producer_id: PROD_A1,
+      producer_id: PROD_A3,
     })
     const [link] = await db.select().from(collectionEvents).where(eq(collectionEvents.id, linkId))
     expect(link).toMatchObject({
       liters: 120,
-      producerId: PROD_A1,
+      producerId: PROD_A3,
       origin: 'admin',
       runId,
       supersedesIds: [looseId],
     })
+  })
+
+  /**
+   * Linking to a producer the run already carries would count the same litres TWICE in `projectRun` —
+   * once on the producer's line (`latestPerProducer` elects the link) and once in `loose` (the original
+   * still reads as a loose collection, and `resolveValue` reaches the same link). `totalLiters` is the
+   * number that becomes money, so the invalid state is kept out of the ledger instead of projected away.
+   */
+  it('refuses to link a loose collection to a producer the run already carries', async () => {
+    const day = nextDay()
+    const runId = await startedRun(day)
+    const looseId = uuidv7()
+    await service.recordLooseEntry(TENANT_A, DRIVER_USER, runId, { id: looseId, liters: 120 })
+    await expectRefusal(
+      service.resolveLooseEntry(TENANT_A, ADMIN_USER, looseId, {
+        id: uuidv7(),
+        action: 'link',
+        producer_id: PROD_A1,
+      }),
+      'producer already in run snapshot',
+    )
+    // Refused means refused: no event was appended, so the run's producer line stays empty.
+    expect(await currentValuesOf(PROD_A1, day)).toHaveLength(0)
+  })
+
+  it('a replayed link is still a no-op, even one the snapshot guard would now refuse', async () => {
+    const runId = await startedRun(nextDay())
+    const looseId = uuidv7()
+    await service.recordLooseEntry(TENANT_A, DRIVER_USER, runId, { id: looseId, liters: 45 })
+    const linkId = uuidv7()
+    expect(
+      await service.resolveLooseEntry(TENANT_A, ADMIN_USER, looseId, {
+        id: linkId,
+        action: 'link',
+        producer_id: PROD_A3,
+      }),
+    ).toEqual({ created: true })
+    // The idempotency probe runs BEFORE every state guard, so a retry answers created:false rather
+    // than the refusal the now-superseded original would otherwise earn.
+    expect(
+      await service.resolveLooseEntry(TENANT_A, ADMIN_USER, looseId, {
+        id: linkId,
+        action: 'link',
+        producer_id: PROD_A3,
+      }),
+    ).toEqual({ created: false })
   })
 
   it('discarding keeps the record and zeroes it — nothing is deleted (#22)', async () => {

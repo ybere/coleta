@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import type { Transaction } from '../catalog/repository'
 import { localities, producers } from '../catalog/schema'
 import type { NewCollectionEvent, NewRun, NewRunSnapshotProducer } from './schema'
@@ -74,11 +74,16 @@ export function collectionRepository(exec: Transaction) {
     },
 
     /**
-     * The current measurements of a (producer, date) pair — the raw material of a conflict. "Current"
-     * is the same rule as everywhere: no other event replaces it. Reducing several events of the SAME
-     * run to the last one is the caller's job (the "last wins" rule lives in one place).
+     * The current values of a (producer, date) pair — the raw material of a conflict. "Current" is the
+     * same rule as everywhere: no other event replaces it. Grouping them into the parts a conflict is
+     * counted over is the caller's job (`currentParts`), so that rule lives in exactly one place.
+     *
+     * A resolution is INCLUDED even though it belongs to no run. It is a current value of the pair, so
+     * a run that hands in its measurement late genuinely contests it and the dairy can decide again
+     * through the same endpoint. Filtering run-less events out here used to strand such a pair: two
+     * current values in the ledger, and `no conflict for this producer and date` on the wire.
      */
-    async currentMeasurements(companyId: string, producerId: string, collectionDate: string) {
+    async currentValues(companyId: string, producerId: string, collectionDate: string) {
       return exec
         .select({
           id: collectionEvents.id,
@@ -91,7 +96,6 @@ export function collectionRepository(exec: Transaction) {
             eq(collectionEvents.companyId, companyId),
             eq(collectionEvents.producerId, producerId),
             eq(collectionEvents.collectionDate, collectionDate),
-            isNotNull(collectionEvents.runId),
             sql`not exists (
               select 1 from collection_events replacement
               where replacement.company_id = ${companyId}

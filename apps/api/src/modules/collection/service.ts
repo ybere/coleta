@@ -11,7 +11,7 @@ import { reject } from '../../lib/domain-error'
 import type { Db } from '../catalog/repository'
 import type { CreateOutcome } from '../catalog/service'
 import { resolveRoster } from '../routes/roster'
-import { latestPerRun } from './latest-per-run'
+import { currentParts } from './current-parts'
 import type { CollectionRepository } from './repository'
 import { collectionRepository } from './repository'
 import type { CollectionEvent, Run } from './schema'
@@ -27,6 +27,36 @@ const looseDetails = (cmd: RecordLooseEntry) => ({
   lat: cmd.lat ?? null,
   lng: cmd.lng ?? null,
 })
+
+/** What the admin's decision states about the loose collection: whose litres, and how many (F10). */
+const looseDecision = (cmd: ResolveLooseEntry, entry: CollectionEvent) =>
+  cmd.action === 'link'
+    ? { producerId: cmd.producer_id, liters: entry.liters }
+    : { producerId: null, liters: 0 }
+
+/**
+ * The two things a link must be true of. Refuses; the caller may assume both afterwards.
+ *
+ * The producer must be ACTIVE, unlike `recordEntry`, which only asks the frozen snapshot: a producer in
+ * the snapshot was visited and the milk exists, whereas linking is a fresh act of filing. And the run
+ * must NOT already carry the producer — it would then have a line of its own, so `projectRun` would
+ * count the same litres twice, once on that line and once in `loose`. What the admin wants in that case
+ * is a correction of the producer's entry, not a link.
+ *
+ * `entry` comes from `withEntry` company-scoped, which is what makes its run's snapshot — a table with
+ * no company_id of its own — attributable to this tenant.
+ */
+const assertLinkable = async (
+  repo: CollectionRepository,
+  companyId: string,
+  entry: CollectionEvent,
+  producerId: string,
+): Promise<void> => {
+  if (!(await repo.activeProducerExists(companyId, producerId))) reject('producer not found')
+  if (entry.runId && (await repo.snapshotHas(entry.runId, producerId))) {
+    reject('producer already in run snapshot')
+  }
+}
 
 /**
  * Collection write side. Every write runs inside ONE db.transaction; the tenant and the author always
@@ -114,6 +144,8 @@ export function createCollectionService(db: Db) {
     ): Promise<CreateOutcome> {
       return withRun(companyId, runId, async (repo, run) => {
         if (await repo.findEvent(companyId, cmd.id)) return { created: false }
+        // The frozen roster only — NOT `active`: a producer deactivated mid-run was still visited, and
+        // the milk in the tank is not undone by a catalog edit (contrast `resolveLooseEntry`).
         if (!(await repo.snapshotHas(runId, cmd.producer_id))) {
           reject('producer not in run snapshot')
         }
@@ -213,17 +245,13 @@ export function createCollectionService(db: Db) {
         const repo = collectionRepository(tx)
         if (await repo.findEvent(companyId, cmd.id)) return { created: false }
 
-        const measurements = await repo.currentMeasurements(
-          companyId,
-          cmd.producer_id,
-          cmd.collection_date,
-        )
-        const perRun = [...latestPerRun(measurements).values()]
-        if (perRun.length < 2) reject('no conflict for this producer and date')
+        const values = await repo.currentValues(companyId, cmd.producer_id, cmd.collection_date)
+        const parts = currentParts(values)
+        if (parts.length < 2) reject('no conflict for this producer and date')
 
         let liters = cmd.liters
         if (cmd.source_entry_id !== undefined) {
-          const source = perRun.find((row) => row.id === cmd.source_entry_id)
+          const source = parts.find((row) => row.id === cmd.source_entry_id)
           if (!source) reject('source entry is not part of this conflict')
           liters = source.liters
         }
@@ -240,7 +268,7 @@ export function createCollectionService(db: Db) {
           liters,
           origin: 'admin',
           authorId,
-          supersedesIds: perRun.map((row) => row.id),
+          supersedesIds: parts.map((row) => row.id),
           occurredAt: new Date(),
         })
         return { created: true }
@@ -262,19 +290,13 @@ export function createCollectionService(db: Db) {
         if (entry.producerId !== null) reject('entry is not a loose collection')
         if (await repo.findEvent(companyId, cmd.id)) return { created: false }
         if (await repo.isSuperseded(companyId, entryId)) reject('entry already superseded')
-        if (
-          cmd.action === 'link' &&
-          !(await repo.activeProducerExists(companyId, cmd.producer_id))
-        ) {
-          reject('producer not found')
-        }
+        if (cmd.action === 'link') await assertLinkable(repo, companyId, entry, cmd.producer_id)
         await repo.insertEvent({
           id: cmd.id,
           companyId,
           runId: entry.runId,
-          producerId: cmd.action === 'link' ? cmd.producer_id : null,
           collectionDate: entry.collectionDate,
-          liters: cmd.action === 'link' ? entry.liters : 0,
+          ...looseDecision(cmd, entry),
           origin: 'admin',
           authorId,
           supersedesIds: [entryId],
