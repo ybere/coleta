@@ -33,6 +33,7 @@
   },
   "devDependencies": {
     "@coleta/config": "workspace:*",
+    "@coleta/sdk": "workspace:*",
     "@testcontainers/postgresql": "^12.0.4",
     "@types/node": "^26.1.1",
     "drizzle-kit": "^0.31.10",
