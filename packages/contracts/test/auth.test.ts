@@ -118,13 +118,41 @@ describe('profileResult', () => {
       phone: PHONE,
       initials: 'A',
       language: 'pt-BR',
+      photo_url: 'https://storage.example.com/photos/ana.jpg?signature=abc',
+      photo_status: 'available',
       roles: ['driver'],
     })
     expect(parsed.language).toBe('pt-BR')
+    expect(parsed.photo_url).toBe('https://storage.example.com/photos/ana.jpg?signature=abc')
+    expect(parsed.photo_status).toBe('available')
+  })
+
+  it('accepts a profile without a photo — both fields null', () => {
+    const parsed = profileResult.parse({
+      user_id: ID,
+      name: 'Ana',
+      phone: PHONE,
+      initials: 'A',
+      language: 'pt-BR',
+      photo_url: null,
+      photo_status: null,
+      roles: [],
+    })
+    expect(parsed.photo_url).toBeNull()
+    expect(parsed.photo_status).toBeNull()
   })
 
   it('rejects an unsupported language', () => {
-    const bad = { user_id: ID, name: 'Ana', phone: PHONE, initials: 'A', language: 'fr', roles: [] }
+    const bad = {
+      user_id: ID,
+      name: 'Ana',
+      phone: PHONE,
+      initials: 'A',
+      language: 'fr',
+      photo_url: null,
+      photo_status: null,
+      roles: [],
+    }
     expect(profileResult.safeParse(bad).success).toBe(false)
   })
 })
