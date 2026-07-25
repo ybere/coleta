@@ -1,11 +1,20 @@
-import type { RecordEntry, RecordLooseEntry, SetRunDelivery, StartRun } from '@coleta/contracts'
+import type {
+  CorrectEntry,
+  RecordEntry,
+  RecordLooseEntry,
+  ResolveConflict,
+  ResolveLooseEntry,
+  SetRunDelivery,
+  StartRun,
+} from '@coleta/contracts'
 import { reject } from '../../lib/domain-error'
 import type { Db } from '../catalog/repository'
 import type { CreateOutcome } from '../catalog/service'
 import { resolveRoster } from '../routes/roster'
+import { latestPerRun } from './latest-per-run'
 import type { CollectionRepository } from './repository'
 import { collectionRepository } from './repository'
-import type { Run } from './schema'
+import type { CollectionEvent, Run } from './schema'
 
 /** The client's clock when it sent one, the server's when it did not — display only (§ordenação). */
 const occurredAtOf = (occurredAt: string | undefined): Date =>
@@ -42,6 +51,23 @@ export function createCollectionService(db: Db) {
       const run = await repo.findRun(companyId, runId)
       if (!run) reject('run not found')
       return body(repo, run)
+    })
+
+  /**
+   * The same seam for the admin's writes, which address an EVENT rather than a run: open the
+   * transaction, load the event TENANT-SCOPED, refuse if it is absent. Everything the body then
+   * derives — the run, the producer, the day — comes off a row that already belongs to the tenant.
+   */
+  const withEntry = <T>(
+    companyId: string,
+    entryId: string,
+    body: (repo: CollectionRepository, entry: CollectionEvent) => Promise<T>,
+  ): Promise<T> =>
+    db.transaction(async (tx) => {
+      const repo = collectionRepository(tx)
+      const entry = await repo.findEvent(companyId, entryId)
+      if (!entry) reject('entry not found')
+      return body(repo, entry)
     })
 
   return {
@@ -133,6 +159,126 @@ export function createCollectionService(db: Db) {
           lateEntry: run.status === 'finalized',
           ...looseDetails(cmd),
           occurredAt: occurredAtOf(cmd.occurred_at),
+        })
+        return { created: true }
+      })
+    },
+
+    /**
+     * The admin's correction: a NEW origin=admin event that supersedes the entry, in the same run and
+     * for the same producer and day. `liters: 0` IS the delete (#22). Correcting an already-superseded
+     * event is refused — two current values for one producer is exactly the ambiguity the chain exists
+     * to prevent (C3).
+     */
+    correctEntry(
+      companyId: string,
+      authorId: string,
+      entryId: string,
+      cmd: CorrectEntry,
+    ): Promise<CreateOutcome> {
+      return withEntry(companyId, entryId, async (repo, entry) => {
+        if (entry.producerId === null) reject('entry is not a producer collection')
+        if (await repo.findEvent(companyId, cmd.id)) return { created: false }
+        if (await repo.isSuperseded(companyId, entryId)) reject('entry already superseded')
+        await repo.insertEvent({
+          id: cmd.id,
+          companyId,
+          runId: entry.runId,
+          producerId: entry.producerId,
+          collectionDate: entry.collectionDate,
+          liters: cmd.liters,
+          origin: 'admin',
+          authorId,
+          supersedesIds: [entryId],
+          occurredAt: new Date(),
+        })
+        return { created: true }
+      })
+    },
+
+    /**
+     * The dairy's decision on a conflict (F9). It supersedes EVERY current measurement of the pair at
+     * once — which is why `supersedes_ids` is a list — and belongs to NO run: a typed value is nobody's
+     * measurement, and hosting it in one of the conflicting runs would be arbitrary.
+     *
+     * When a measurement wins, its litres are read from the ROW, never from the payload: the client
+     * chooses WHICH value, never WHAT value.
+     */
+    resolveConflict(
+      companyId: string,
+      authorId: string,
+      cmd: ResolveConflict,
+    ): Promise<CreateOutcome> {
+      return db.transaction(async (tx) => {
+        const repo = collectionRepository(tx)
+        if (await repo.findEvent(companyId, cmd.id)) return { created: false }
+
+        const measurements = await repo.currentMeasurements(
+          companyId,
+          cmd.producer_id,
+          cmd.collection_date,
+        )
+        const perRun = [...latestPerRun(measurements).values()]
+        if (perRun.length < 2) reject('no conflict for this producer and date')
+
+        let liters = cmd.liters
+        if (cmd.source_entry_id !== undefined) {
+          const source = perRun.find((row) => row.id === cmd.source_entry_id)
+          if (!source) reject('source entry is not part of this conflict')
+          liters = source.liters
+        }
+        // Unreachable through the contract (the refine guarantees one of the two), but the type is
+        // optional and a service must never write an undefined litre count.
+        if (liters === undefined) reject('validation failed', 'no litres to record')
+
+        await repo.insertEvent({
+          id: cmd.id,
+          companyId,
+          runId: null,
+          producerId: cmd.producer_id,
+          collectionDate: cmd.collection_date,
+          liters,
+          origin: 'admin',
+          authorId,
+          supersedesIds: perRun.map((row) => row.id),
+          occurredAt: new Date(),
+        })
+        return { created: true }
+      })
+    },
+
+    /**
+     * The admin's decision on a loose collection (F10). Both branches APPEND: `link` re-states the same
+     * litres against a producer, `discard` states a zero. The original stays readable either way (#22),
+     * and the queue stops showing it because it is now superseded.
+     */
+    resolveLooseEntry(
+      companyId: string,
+      authorId: string,
+      entryId: string,
+      cmd: ResolveLooseEntry,
+    ): Promise<CreateOutcome> {
+      return withEntry(companyId, entryId, async (repo, entry) => {
+        if (entry.producerId !== null) reject('entry is not a loose collection')
+        if (await repo.findEvent(companyId, cmd.id)) return { created: false }
+        if (await repo.isSuperseded(companyId, entryId)) reject('entry already superseded')
+        if (
+          cmd.action === 'link' &&
+          !(await repo.activeProducerExists(companyId, cmd.producer_id))
+        ) {
+          reject('producer not found')
+        }
+        await repo.insertEvent({
+          id: cmd.id,
+          companyId,
+          runId: entry.runId,
+          producerId: cmd.action === 'link' ? cmd.producer_id : null,
+          collectionDate: entry.collectionDate,
+          liters: cmd.action === 'link' ? entry.liters : 0,
+          origin: 'admin',
+          authorId,
+          supersedesIds: [entryId],
+          occurredAt: new Date(),
         })
         return { created: true }
       })
