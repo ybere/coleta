@@ -18,6 +18,7 @@
     "@biomejs/biome": "^2.5.3",
     "@coleta/config": "workspace:*",
     "@google/design.md": "^0.3.0",
+    "fallow": "^3.5.0",
     "turbo": "^2.10.4",
     "typescript": "^7.0.0",
     "vitest": "^3.0.0"

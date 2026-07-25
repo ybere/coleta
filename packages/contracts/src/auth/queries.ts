@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { uuidV7 } from '../common/ids'
-import { phone } from '../common/phone'
+import { mediaStatus } from '../common/media-status'
+import { phoneValue } from '../common/phone'
 import { role } from './commands'
 
 /** One company the signed-in user belongs to, with the roles they hold there. */
@@ -36,14 +37,28 @@ export type AccessTokenResult = z.infer<typeof accessTokenResult>
 export const profileResult = z.object({
   user_id: uuidV7,
   name: z.string(),
-  phone,
+  phone: phoneValue,
   initials: z.string(),
   language: z.enum(['pt-BR', 'es']),
-  photo_media_id: uuidV7.nullable().optional(),
+  /**
+   * The photo is a stored file referenced by an embedded `(key, status)` on the user — the key never
+   * leaves the server. `photo_url` is a SHORT-LIVED presigned GET the server signs on each read (null
+   * until the upload is `available`); `photo_status` lets the UI show uploading/failed and fall back to
+   * `initials`. See docs/contracts/midia.md.
+   */
+  photo_url: z.string().nullable(),
+  photo_status: mediaStatus.nullable(),
   /** From the current token, not from the user: the same person holds different roles per company. */
   roles: z.array(role),
 })
 export type ProfileResult = z.infer<typeof profileResult>
+
+/** POST /v1/auth/me/photo/uploads response — the presigned PUT the client uploads the avatar bytes to. */
+export const photoUploadGrant = z.object({
+  upload_url: z.string(),
+  expires_at: z.string(),
+})
+export type PhotoUploadGrant = z.infer<typeof photoUploadGrant>
 
 /**
  * Cross-tenant: served by the SESSION, not by a company-scoped token — which is why it lives in auth.

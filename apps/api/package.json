@@ -9,10 +9,14 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "lint": "biome check .",
+    "keys:generate": "tsx src/auth/generate-keys.ts",
     "db:generate": "drizzle-kit generate",
-    "migrate": "tsx --env-file-if-exists=../../.env src/db/migrate.ts"
+    "migrate": "tsx --env-file-if-exists=../../.env src/db/migrate.ts",
+    "seed": "tsx --env-file-if-exists=../../.env src/db/seed.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1094.0",
+    "@aws-sdk/s3-request-presigner": "^3.1094.0",
     "@coleta/contracts": "workspace:*",
     "@coleta/core": "workspace:*",
     "@fastify/cookie": "^11.1.1",
@@ -22,7 +26,9 @@
     "fastify-plugin": "^6.0.0",
     "fastify-type-provider-zod": "^7.0.0",
     "jose": "^6.2.3",
+    "pino-pretty": "^13.1.3",
     "postgres": "^3.4.9",
+    "uuid": "^14.0.1",
     "zod": "^4.4.3"
   },
   "devDependencies": {
@@ -30,6 +36,7 @@
     "@testcontainers/postgresql": "^12.0.4",
     "@types/node": "^26.1.1",
     "drizzle-kit": "^0.31.10",
+    "light-my-request": "^6.6.0",
     "tsx": "^4.19.0",
     "typescript": "^7.0.0",
     "vitest": "^3.0.0"

@@ -1,6 +1,6 @@
-import { UUID_V7_RE } from '@coleta/contracts'
+import { SdkError } from '@coleta/sdk'
 import { describe, expect, it, vi } from 'vitest'
-import { type ProducerFormValues, planProducerCommands, runProducerPlan } from './diff'
+import { type ProducerFormValues, planProducerWrites, runProducerPlan } from './diff'
 
 const PRODUCER_ID = '018f0000-0000-7000-8000-000000000001'
 const LOCALITY_A = '018f0000-0000-7000-8000-0000000000aa'
@@ -13,12 +13,14 @@ const base: ProducerFormValues = {
   active: true,
 }
 
-describe('planProducerCommands', () => {
-  it('emits a single create-producer for a new producer (original null)', () => {
-    const plan = planProducerCommands(null, base)
-    expect(plan).toEqual([
+const problem = (code: string, status: number) =>
+  new SdkError(status, { type: `/errors/${code}`, title: code, status, code })
+
+describe('planProducerWrites', () => {
+  it('emits a single create for a new producer (original null)', () => {
+    expect(planProducerWrites(null, base)).toEqual([
       {
-        kind: 'create-producer',
+        kind: 'create',
         payload: {
           id: PRODUCER_ID,
           name: 'Sítio Boa Vista',
@@ -29,104 +31,109 @@ describe('planProducerCommands', () => {
     ])
   })
 
-  it('emits only a describe-producer when only the name changed', () => {
-    const plan = planProducerCommands(base, { ...base, name: 'Novo Nome' })
-    expect(plan).toEqual([
-      { kind: 'describe-producer', payload: { id: PRODUCER_ID, name: 'Novo Nome' } },
+  it('emits only a patch when only the name changed', () => {
+    expect(planProducerWrites(base, { ...base, name: 'Novo Nome' })).toEqual([
+      { kind: 'patch', payload: { name: 'Novo Nome' } },
     ])
   })
 
-  it('emits only a describe-producer when only the phone changed', () => {
-    const plan = planProducerCommands(base, { ...base, phone: '11999990000' })
-    expect(plan).toEqual([
-      { kind: 'describe-producer', payload: { id: PRODUCER_ID, phone: '11999990000' } },
+  it('emits only a patch when only the phone changed', () => {
+    expect(planProducerWrites(base, { ...base, phone: '11999990000' })).toEqual([
+      { kind: 'patch', payload: { phone: '11999990000' } },
     ])
   })
 
-  it('emits only a move-producer when only the locality changed', () => {
-    const plan = planProducerCommands(base, { ...base, locality_id: LOCALITY_B })
-    expect(plan).toHaveLength(1)
-    expect(plan[0]?.kind).toBe('move-producer')
-    expect(plan[0]?.payload).toMatchObject({
-      producer_id: PRODUCER_ID,
-      to_locality_id: LOCALITY_B,
-    })
-    expect((plan[0]?.payload as { id: string } | undefined)?.id).toMatch(UUID_V7_RE)
+  it('never repeats the producer id in a body — the path names it once', () => {
+    const [step] = planProducerWrites(base, { ...base, name: 'Novo Nome' })
+    expect(step && 'payload' in step && 'id' in step.payload).toBe(false)
   })
 
-  it('emits only a set-producer-active when only the active flag toggled', () => {
-    const plan = planProducerCommands(base, { ...base, active: false })
-    expect(plan).toHaveLength(1)
-    expect(plan[0]?.kind).toBe('set-producer-active')
-    expect(plan[0]?.payload).toMatchObject({ producer_id: PRODUCER_ID, active: false })
-    expect((plan[0]?.payload as { id: string } | undefined)?.id).toMatch(UUID_V7_RE)
+  it('emits only the locality sub-resource when only the locality changed', () => {
+    expect(planProducerWrites(base, { ...base, locality_id: LOCALITY_B })).toEqual([
+      { kind: 'locality', locality_id: LOCALITY_B },
+    ])
   })
 
-  it('emits describe, move and set-active in a stable order for a combined edit', () => {
-    const plan = planProducerCommands(base, {
+  it('emits only the active sub-resource when only the active flag toggled', () => {
+    expect(planProducerWrites(base, { ...base, active: false })).toEqual([
+      { kind: 'active', active: false },
+    ])
+  })
+
+  it('emits patch, locality and active in a stable order for a combined edit', () => {
+    const plan = planProducerWrites(base, {
       ...base,
       name: 'Novo Nome',
       locality_id: LOCALITY_B,
       active: false,
     })
-    expect(plan.map((command) => command.kind)).toEqual([
-      'describe-producer',
-      'move-producer',
-      'set-producer-active',
-    ])
+    expect(plan.map((step) => step.kind)).toEqual(['patch', 'locality', 'active'])
   })
 
   it('emits an empty plan when nothing changed', () => {
-    expect(planProducerCommands(base, { ...base })).toEqual([])
+    expect(planProducerWrites(base, { ...base })).toEqual([])
   })
 })
 
 describe('runProducerPlan', () => {
-  it('executes serially and stops at the first non-accepted result', async () => {
-    const describeProducer = vi.fn().mockResolvedValue({ status: 'accepted', id: PRODUCER_ID })
-    const moveProducer = vi
+  it('executes serially and stops at the first refusal, surfacing its code', async () => {
+    const patchProducer = vi.fn().mockResolvedValue({})
+    const setProducerLocality = vi
       .fn()
-      .mockResolvedValue({ status: 'rejected', id: LOCALITY_B, reason: 'locality inactive' })
+      .mockRejectedValue(problem('destination locality not found', 404))
     const setProducerActive = vi.fn()
 
     const catalog = {
-      describeProducer,
-      moveProducer,
+      patchProducer,
+      setProducerLocality,
       setProducerActive,
     } as unknown as Parameters<typeof runProducerPlan>[0]
 
-    const plan = planProducerCommands(base, {
+    const plan = planProducerWrites(base, {
       ...base,
       name: 'Novo Nome',
       locality_id: LOCALITY_B,
       active: false,
     })
 
-    const outcome = await runProducerPlan(catalog, plan)
+    const outcome = await runProducerPlan(catalog, PRODUCER_ID, plan)
 
-    expect(describeProducer).toHaveBeenCalledTimes(1)
-    expect(moveProducer).toHaveBeenCalledTimes(1)
+    expect(patchProducer).toHaveBeenCalledTimes(1)
+    expect(setProducerLocality).toHaveBeenCalledTimes(1)
     expect(setProducerActive).not.toHaveBeenCalled()
-    expect(outcome.ok).toBe(false)
-    expect(outcome.rejected).toMatchObject({ status: 'rejected', reason: 'locality inactive' })
-    expect(outcome.results).toHaveLength(2)
+    expect(outcome).toEqual({ ok: false, code: 'destination locality not found' })
   })
 
-  it('treats a duplicate result as success and does not abort the plan', async () => {
-    const describeProducer = vi.fn().mockResolvedValue({ status: 'duplicate', id: PRODUCER_ID })
-    const setProducerActive = vi.fn().mockResolvedValue({ status: 'accepted', id: PRODUCER_ID })
+  it('passes the producer id in the path position, never in the body', async () => {
+    const setProducerActive = vi.fn().mockResolvedValue({})
+    const catalog = { setProducerActive } as unknown as Parameters<typeof runProducerPlan>[0]
 
-    const catalog = {
-      describeProducer,
-      setProducerActive,
-    } as unknown as Parameters<typeof runProducerPlan>[0]
+    await runProducerPlan(catalog, PRODUCER_ID, [{ kind: 'active', active: false }])
 
-    const plan = planProducerCommands(base, { ...base, name: 'Novo Nome', active: false })
+    expect(setProducerActive).toHaveBeenCalledWith(PRODUCER_ID, { active: false })
+  })
 
-    const outcome = await runProducerPlan(catalog, plan)
+  it('rethrows anything that is not an API refusal — a bug must not read as a rejected save', async () => {
+    const patchProducer = vi.fn().mockRejectedValue(new TypeError('boom'))
+    const catalog = { patchProducer } as unknown as Parameters<typeof runProducerPlan>[0]
 
-    expect(describeProducer).toHaveBeenCalledTimes(1)
+    await expect(
+      runProducerPlan(catalog, PRODUCER_ID, [{ kind: 'patch', payload: { name: 'x' } }]),
+    ).rejects.toBeInstanceOf(TypeError)
+  })
+
+  it('reports success when every step went through', async () => {
+    const patchProducer = vi.fn().mockResolvedValue({})
+    const setProducerActive = vi.fn().mockResolvedValue({})
+    const catalog = { patchProducer, setProducerActive } as unknown as Parameters<
+      typeof runProducerPlan
+    >[0]
+
+    const plan = planProducerWrites(base, { ...base, name: 'Novo Nome', active: false })
+    const outcome = await runProducerPlan(catalog, PRODUCER_ID, plan)
+
+    expect(patchProducer).toHaveBeenCalledTimes(1)
     expect(setProducerActive).toHaveBeenCalledTimes(1)
-    expect(outcome.ok).toBe(true)
+    expect(outcome).toEqual({ ok: true })
   })
 })

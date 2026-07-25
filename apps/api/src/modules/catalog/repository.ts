@@ -1,7 +1,8 @@
-import { randomFillSync } from 'node:crypto'
 import type { VersionIntent } from '@coleta/core'
-import { and, asc, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
+import { v7 as uuidv7 } from 'uuid'
+import { routes, routeVersions } from '../routes/schema'
 import type { LocalityVersion, NewLocality, NewProducer } from './schema'
 import { localities, localityVersions, producers } from './schema'
 
@@ -17,23 +18,11 @@ export type Db = PostgresJsDatabase<Record<string, unknown>>
 export type Transaction = Parameters<Parameters<Db['transaction']>[0]>[0]
 
 /**
- * Minimal UUIDv7 generator (RFC 9562): 48-bit big-endian Unix-millis prefix + 74 random bits, with the
- * version (`7`) and variant (`10xx`) nibbles patched in. Monotonic-by-millisecond, so freshly minted
- * `locality_versions` ids sort in creation order. Kept local to avoid a runtime dependency; the command's
- * own `id` is the event/aggregate id, while each version row needs its own id minted here.
+ * UUIDv7 (RFC 9562): 48-bit big-endian Unix-millis prefix + random tail. Monotonic-by-millisecond, so
+ * freshly minted `locality_versions` ids sort in creation order. The command's own `id` is the
+ * event/aggregate id, while each version row needs its own id minted here.
  */
-export function uuidv7(): string {
-  const bytes = new Uint8Array(16)
-  randomFillSync(bytes)
-  const ts = Date.now()
-  const view = new DataView(bytes.buffer)
-  view.setUint16(0, Math.floor(ts / 2 ** 32)) // high 16 bits of a 48-bit timestamp
-  view.setUint32(2, ts >>> 0) // low 32 bits
-  bytes[6] = (view.getUint8(6) & 0x0f) | 0x70 // version 7
-  bytes[8] = (view.getUint8(8) & 0x3f) | 0x80 // variant 10xx
-  const hex = Buffer.from(bytes).toString('hex')
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
+export { uuidv7 }
 
 /** Attributes patchable by the describe-* commands. Only defined keys are written. */
 export interface LocalityAttrs {
@@ -121,6 +110,26 @@ export function catalogRepository(exec: Transaction) {
         .where(and(eq(producers.id, id), eq(producers.companyId, companyId)))
     },
 
+    /**
+     * Whether the locality appears in the CURRENT version of any route of this tenant — the archival
+     * gate's data question. A locality present only in PAST versions is archivable: a version is a
+     * historical snapshot, and rewriting history is exactly what versioning exists to prevent.
+     */
+    async localityReferencedByRoutes(companyId: string, localityId: string): Promise<boolean> {
+      const rows = await exec
+        .select({ id: routes.id })
+        .from(routes)
+        .innerJoin(routeVersions, eq(routes.currentVersionId, routeVersions.id))
+        .where(
+          and(
+            eq(routes.companyId, companyId),
+            sql`${localityId}::uuid = ANY(${routeVersions.localityIds})`,
+          ),
+        )
+        .limit(1)
+      return rows.length > 0
+    },
+
     /** Ids of the currently active producers in a locality — the effective composition fed to core. */
     async activeMemberIds(companyId: string, localityId: string): Promise<string[]> {
       const rows = await exec
@@ -170,5 +179,3 @@ export function catalogRepository(exec: Transaction) {
     },
   }
 }
-
-export type CatalogRepository = ReturnType<typeof catalogRepository>

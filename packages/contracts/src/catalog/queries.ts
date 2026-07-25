@@ -23,8 +23,7 @@ export const producersResult = paginated(producerListItem).extend({
   active_total: z.number().int().nonnegative(),
 })
 
-// --- catalog/producer (detail) ---
-export const producerQuery = z.object({ producer_id: uuidV7 })
+// --- GET /v1/catalog/producers/{id} — the id is a path param (common/params), not a query ---
 export const producerDetail = z.object({
   producer_id: uuidV7,
   name: z.string(),
@@ -64,8 +63,7 @@ export const localitiesClientQuery = z.object({
   limit: clientLimit,
 })
 
-// --- catalog/locality (detail) ---
-export const localityQuery = z.object({ locality_id: uuidV7 })
+// --- GET /v1/catalog/localities/{id} ---
 export const localityDetail = z.object({
   locality_id: uuidV7,
   name: z.string(),

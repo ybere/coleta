@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
-import { tokens } from '../src'
+import { semantic, tokens } from '../src'
 
 const require = createRequire(import.meta.url)
 
@@ -31,11 +31,20 @@ describe('tailwind preset', () => {
     expect(extend.borderRadius).toBeTypeOf('object')
   })
 
-  // Guard the FULL bridge, not just `primary`: every token value must appear in the preset under
-  // its mapped key, so a silent edit to either side fails the suite instead of drifting unnoticed.
-  it('mirrors every token color into theme.extend.colors (camelCase -> kebab-case)', () => {
-    for (const [key, value] of Object.entries(tokens.color)) {
-      expect(preset.theme.extend.colors[toPresetColorKey(key)]).toBe(value)
+  // Colors now flow through CSS variables (hsl(var(--x))) so shadcn/RNR themes and dark mode work off
+  // the same source. Guard the FULL bridge: every primitive AND every shadcn semantic role must be a
+  // `hsl(var(--<kebab>))` reference, so a silent edit to either side fails instead of drifting.
+  it('maps every primitive token color to hsl(var(--x))', () => {
+    for (const key of Object.keys(tokens.color)) {
+      const kebab = toPresetColorKey(key)
+      expect(preset.theme.extend.colors[kebab]).toBe(`hsl(var(--${kebab}))`)
+    }
+  })
+
+  it('adds the shadcn semantic color keys as hsl(var(--x))', () => {
+    for (const key of Object.keys(semantic.light)) {
+      const kebab = toPresetColorKey(key)
+      expect(preset.theme.extend.colors[kebab]).toBe(`hsl(var(--${kebab}))`)
     }
   })
 

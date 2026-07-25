@@ -1,64 +1,69 @@
 import {
   type CreateLocality,
   type CreateProducer,
-  commandResult,
   createLocality,
   createProducer,
-  type DescribeLocality,
-  type DescribeProducer,
-  describeLocality,
-  describeProducer,
   type LocalitiesClientQuery,
   type LocalitiesResult,
   type LocalityDetail,
   localitiesClientQuery,
   localitiesResult,
   localityDetail,
-  localityQuery,
-  type MoveProducer,
-  moveProducer,
+  type PatchLocality,
+  type PatchProducer,
   type ProducerDetail,
   type ProducersClientQuery,
   type ProducersResult,
+  patchLocality,
+  patchProducer,
   producerDetail,
-  producerQuery,
   producersClientQuery,
   producersResult,
-  type SetLocalityActive,
-  type SetProducerActive,
-  setLocalityActive,
-  setProducerActive,
+  type SetActive,
+  type SetProducerLocality,
+  setActive,
+  setProducerLocality,
 } from '@coleta/contracts'
 import type { Http } from './http'
 
+/**
+ * Every write answers with the resource itself, so a caller never needs a follow-up read — and a
+ * domain refusal arrives as a thrown SdkError carrying `problem.code`, not as a status field the
+ * caller could forget to inspect (ADR-0008).
+ */
 export function createCatalogClient(http: Http) {
   return {
-    // commands — validate input with the schema BEFORE sending; async so validation errors
-    // become rejected Promises (not synchronous throws) for consistent error handling
-    createProducer: async (input: CreateProducer) =>
-      http.post('/v1/catalog/create-producer', createProducer.parse(input), commandResult),
-    describeProducer: async (input: DescribeProducer) =>
-      http.post('/v1/catalog/describe-producer', describeProducer.parse(input), commandResult),
-    moveProducer: async (input: MoveProducer) =>
-      http.post('/v1/catalog/move-producer', moveProducer.parse(input), commandResult),
-    setProducerActive: async (input: SetProducerActive) =>
-      http.post('/v1/catalog/set-producer-active', setProducerActive.parse(input), commandResult),
-    createLocality: async (input: CreateLocality) =>
-      http.post('/v1/catalog/create-locality', createLocality.parse(input), commandResult),
-    describeLocality: async (input: DescribeLocality) =>
-      http.post('/v1/catalog/describe-locality', describeLocality.parse(input), commandResult),
-    setLocalityActive: async (input: SetLocalityActive) =>
-      http.post('/v1/catalog/set-locality-active', setLocalityActive.parse(input), commandResult),
-    // queries — async + validate input with the client-input schema (native booleans) BEFORE sending,
-    // so a bad uuid/limit is a rejected Promise locally; the http layer stringifies booleans for the URL.
+    // Inputs are validated against the contract BEFORE the request goes out, so a bad uuid is a
+    // rejected Promise locally rather than a round trip.
+    createProducer: async (input: CreateProducer): Promise<ProducerDetail> =>
+      http.post('/v1/catalog/producers', createProducer.parse(input), producerDetail),
+    patchProducer: async (id: string, input: PatchProducer): Promise<ProducerDetail> =>
+      http.patch(`/v1/catalog/producers/${id}`, patchProducer.parse(input), producerDetail),
+    setProducerLocality: async (id: string, input: SetProducerLocality): Promise<ProducerDetail> =>
+      http.put(
+        `/v1/catalog/producers/${id}/locality`,
+        setProducerLocality.parse(input),
+        producerDetail,
+      ),
+    setProducerActive: async (id: string, input: SetActive): Promise<ProducerDetail> =>
+      http.put(`/v1/catalog/producers/${id}/active`, setActive.parse(input), producerDetail),
+
+    createLocality: async (input: CreateLocality): Promise<LocalityDetail> =>
+      http.post('/v1/catalog/localities', createLocality.parse(input), localityDetail),
+    patchLocality: async (id: string, input: PatchLocality): Promise<LocalityDetail> =>
+      http.patch(`/v1/catalog/localities/${id}`, patchLocality.parse(input), localityDetail),
+    setLocalityActive: async (id: string, input: SetActive): Promise<LocalityDetail> =>
+      http.put(`/v1/catalog/localities/${id}/active`, setActive.parse(input), localityDetail),
+
+    // Queries — the client-input schemas hold native booleans; the http layer stringifies them for the URL.
     producers: async (query: ProducersClientQuery = {}): Promise<ProducersResult> =>
       http.get('/v1/catalog/producers', producersClientQuery.parse(query), producersResult),
-    producer: async (query: { producer_id: string }): Promise<ProducerDetail> =>
-      http.get('/v1/catalog/producer', producerQuery.parse(query), producerDetail),
+    producer: async (id: string): Promise<ProducerDetail> =>
+      http.get(`/v1/catalog/producers/${id}`, undefined, producerDetail),
     localities: async (query: LocalitiesClientQuery = {}): Promise<LocalitiesResult> =>
       http.get('/v1/catalog/localities', localitiesClientQuery.parse(query), localitiesResult),
-    locality: async (query: { locality_id: string }): Promise<LocalityDetail> =>
-      http.get('/v1/catalog/locality', localityQuery.parse(query), localityDetail),
+    locality: async (id: string): Promise<LocalityDetail> =>
+      http.get(`/v1/catalog/localities/${id}`, undefined, localityDetail),
   }
 }
 export type CatalogClient = ReturnType<typeof createCatalogClient>

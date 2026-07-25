@@ -1,36 +1,54 @@
 // Mirrors @coleta/tokens into a Tailwind preset (CJS so Vite + Metro can require it).
 // Keep values in sync with src/tokens.ts (this is the bridge to Tailwind/NativeWind).
-// Values derived from prototype/css/app.css oklch custom properties, converted to hex.
+// Colors resolve through CSS variables (hsl(var(--x))) emitted by buildThemeCss() into the apps'
+// entry CSS — that indirection is what lets shadcn/RNR and dark mode share this one source. Spacing,
+// fontSize and borderRadius stay fixed px (only colors need the variable indirection). The anti-drift
+// test (test/tokens.test.ts) guards that every key below is a `hsl(var(--<kebab>))` reference.
 
 module.exports = {
   theme: {
     extend: {
       colors: {
-        // Neutrals
-        background: '#f7f7f1',
-        surface: '#ffffff',
-        surface2: '#f7faf2',
-        foreground: '#161f19',
-        muted: '#626c64',
-        faint: '#8c958d',
-        border: '#dee3db',
-        border2: '#d0d7cd',
+        // Primitives — one per tokens.color key.
+        background: 'hsl(var(--background))',
+        surface: 'hsl(var(--surface))',
+        surface2: 'hsl(var(--surface2))',
+        foreground: 'hsl(var(--foreground))',
+        muted: 'hsl(var(--muted))',
+        faint: 'hsl(var(--faint))',
+        border: 'hsl(var(--border))',
+        border2: 'hsl(var(--border2))',
         // Brand — "verde-pasto"
-        primary: '#0d6f45',
-        'primary-press': '#005d37',
-        'primary-bright': '#2e9e52',
-        'primary-wash': '#e1f5e4',
-        'primary-ink': '#004525',
+        primary: 'hsl(var(--primary))',
+        'primary-press': 'hsl(var(--primary-press))',
+        'primary-bright': 'hsl(var(--primary-bright))',
+        'primary-wash': 'hsl(var(--primary-wash))',
+        'primary-ink': 'hsl(var(--primary-ink))',
         // Milk golden
-        milk: '#e6be68',
-        'milk-deep': '#99732b',
+        milk: 'hsl(var(--milk))',
+        'milk-deep': 'hsl(var(--milk-deep))',
         // Status
-        success: '#348f4f',
-        'success-wash': '#dcf7e1',
-        warning: '#da8a00',
-        'warning-wash': '#ffecc9',
-        danger: '#d03739',
-        'danger-wash': '#ffe5e1',
+        success: 'hsl(var(--success))',
+        'success-wash': 'hsl(var(--success-wash))',
+        warning: 'hsl(var(--warning))',
+        'warning-wash': 'hsl(var(--warning-wash))',
+        danger: 'hsl(var(--danger))',
+        'danger-wash': 'hsl(var(--danger-wash))',
+        // shadcn/RNR semantic roles — the color/foreground pairs the vendored components expect.
+        card: 'hsl(var(--card))',
+        'card-foreground': 'hsl(var(--card-foreground))',
+        popover: 'hsl(var(--popover))',
+        'popover-foreground': 'hsl(var(--popover-foreground))',
+        'primary-foreground': 'hsl(var(--primary-foreground))',
+        secondary: 'hsl(var(--secondary))',
+        'secondary-foreground': 'hsl(var(--secondary-foreground))',
+        'muted-foreground': 'hsl(var(--muted-foreground))',
+        accent: 'hsl(var(--accent))',
+        'accent-foreground': 'hsl(var(--accent-foreground))',
+        destructive: 'hsl(var(--destructive))',
+        'destructive-foreground': 'hsl(var(--destructive-foreground))',
+        input: 'hsl(var(--input))',
+        ring: 'hsl(var(--ring))',
       },
       // NOTE: these px values intentionally SHADOW Tailwind's rem-based defaults (1..7), so `p-4`
       // resolves to a fixed 16px rather than 1rem. This keeps touch targets stable for the prototype.

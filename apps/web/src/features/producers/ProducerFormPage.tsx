@@ -23,7 +23,7 @@ export function ProducerFormPage() {
   }
 
   if (id && isLoading) {
-    return <p className="text-muted">Carregando...</p>
+    return <p className="text-muted-foreground">Carregando...</p>
   }
 
   const original: ProducerFormValues | null = producerDetail

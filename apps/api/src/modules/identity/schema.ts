@@ -1,6 +1,5 @@
 import { sql } from 'drizzle-orm'
 import {
-  boolean,
   index,
   inet,
   integer,
@@ -13,6 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+import { activeFlag, createdAt, fileRef, timestamps } from '../../db/columns'
 
 /** Exactly the two roles the system has — matches the `role` enum in @coleta/contracts. */
 export const roleEnum = pgEnum('role', ['admin', 'driver'])
@@ -37,9 +37,14 @@ export const users = pgTable(
     phoneCountryCode: text('phone_country_code').notNull(),
     phoneNumber: text('phone_number').notNull(),
     language: text('language').notNull().default('pt-BR'),
-    photoMediaId: uuid('photo_media_id'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * The profile photo as an embedded file reference: `photo_key` + `photo_status`. It lives on the
+     * USER, not on a tenant row, because identity is cross-company — the same photo follows the person
+     * into every company they belong to. The key is server-minted under `profile/{user_id}/`; the URL is
+     * presigned on each read (see the auth service), so no URL is ever stored.
+     */
+    ...fileRef('photo'),
+    ...timestamps,
   },
   (t) => [unique('users_phone_uq').on(t.phoneCountryCode, t.phoneNumber)],
 )
@@ -51,10 +56,20 @@ export const companies = pgTable('companies', {
   acronym: text('acronym'),
   city: text('city'),
   state: text('state'),
-  active: boolean('active').notNull().default(true),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  active: activeFlag,
+  /**
+   * The company logo as an embedded file reference: `logo_key` + `logo_status` — the same pair the
+   * user's photo carries. Stored under `companies/{id}/logos/`, presigned on every read.
+   */
+  ...fileRef('logo'),
+  ...timestamps,
 })
+
+/** FK to the tenant root — every company-scoped table, here and in catalog, declares it identically. */
+export const companyRef = () =>
+  uuid('company_id')
+    .notNull()
+    .references(() => companies.id)
 
 /**
  * memberships — (user, company, roles[]). ONE row per pair, with the roles inside it: that is what lets
@@ -68,13 +83,10 @@ export const memberships = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id),
-    companyId: uuid('company_id')
-      .notNull()
-      .references(() => companies.id),
+    companyId: companyRef(),
     roles: roleEnum('roles').array().notNull(),
-    active: boolean('active').notNull().default(true),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    active: activeFlag,
+    ...timestamps,
   },
   (t) => [
     unique('memberships_user_company_uq').on(t.userId, t.companyId),
@@ -94,9 +106,7 @@ export const invites = pgTable(
   'invites',
   {
     id: uuid('id').primaryKey(),
-    companyId: uuid('company_id')
-      .notNull()
-      .references(() => companies.id),
+    companyId: companyRef(),
     phoneCountryCode: text('phone_country_code').notNull(),
     phoneNumber: text('phone_number').notNull(),
     name: text('name'),
@@ -111,7 +121,7 @@ export const invites = pgTable(
     sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     acceptedAt: timestamp('accepted_at', { withTimezone: true }),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt,
   },
   (t) => [
     index('invites_phone_idx').on(t.phoneCountryCode, t.phoneNumber),
@@ -127,7 +137,7 @@ export const invites = pgTable(
 
 /**
  * sessions — the long, CROSS-COMPANY refresh credential. The TTL is FIXED: `expires_at` is written once
- * at confirm-otp and never extended, so after 90 days the user re-authenticates by OTP. `last_activity_at`
+ * at OTP confirmation and never extended, so after 90 days the user re-authenticates by OTP. `last_activity_at`
  * is metadata for the future sessions screen; it feeds no decision.
  *
  * `token_hash` and never the token: if the database leaks, the rows are not reusable credentials.
@@ -150,7 +160,7 @@ export const sessions = pgTable(
     userAgent: text('user_agent'),
     createdIp: inet('created_ip'),
     ipLocation: jsonb('ip_location'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt,
     lastActivityAt: timestamp('last_activity_at', { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
@@ -162,8 +172,10 @@ export const sessions = pgTable(
  * otp_codes — this table IS the rate limit. Cooldown, hourly cap and attempt cap are all count queries
  * over it, scoped by phone AND by IP (see @coleta/core `checkOtpSend` / `checkOtpAttempt`).
  *
- * The row id IS the command id the client sent (idempotency: a network retry of the same request-otp
- * hits the PK and is answered `duplicate`, not a second code).
+ * The row id is minted by the SERVER. It used to be the command id the client sent, so a retry hit the
+ * PK and was answered `duplicate` instead of sending a second code. `POST /v1/auth/otp` dispatches a
+ * message and is therefore not idempotent: a retry is answered by the cooldown (429), which is the
+ * honest answer and costs no second message either (ADR-0008).
  *
  * The code is stored as an HMAC, never in the clear: 6 digits is a million combinations, which a plain
  * hash in a leaked dump gives up instantly. The HMAC key is the server secret, so the dump alone is useless.
@@ -183,7 +195,7 @@ export const otpCodes = pgTable(
     attempts: integer('attempts').notNull().default(0),
     consumedAt: timestamp('consumed_at', { withTimezone: true }),
     requestIp: inet('request_ip'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt,
   },
   (t) => [
     index('otp_codes_phone_created_idx').on(t.phoneCountryCode, t.phoneNumber, t.createdAt),

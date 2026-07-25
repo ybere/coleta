@@ -4,7 +4,10 @@
     "noEmit": true,
     "jsx": "react-jsx",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["node", "vitest/globals", "@testing-library/jest-dom", "vite/client"]
+    "types": ["node", "vitest/globals", "@testing-library/jest-dom", "vite/client"],
+    "paths": {
+      "@/*": ["./src/*"]
+    }
   },
   "include": ["src", "test", "vite.config.ts"]
 }

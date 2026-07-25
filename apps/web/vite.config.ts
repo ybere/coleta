@@ -7,6 +7,11 @@ export default defineConfig({
   // exposed to the browser bundle — POSTGRES_PASSWORD and other server secrets in that file never leak.
   envDir: fileURLToPath(new URL('../../', import.meta.url)),
   plugins: [react()],
+  resolve: {
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+    },
+  },
   test: {
     environment: 'jsdom',
     globals: true,

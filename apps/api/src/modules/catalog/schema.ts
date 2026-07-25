@@ -1,17 +1,16 @@
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import {
-  boolean,
   doublePrecision,
   index,
   integer,
   pgEnum,
   pgTable,
   text,
-  timestamp,
   unique,
   uuid,
 } from 'drizzle-orm/pg-core'
-import { companies } from '../identity/schema'
+import { activeFlag, createdAt, timestamps } from '../../db/columns'
+import { companyRef } from '../identity/schema'
 
 /**
  * Enum matching @coleta/core VersionReason union exactly.
@@ -37,17 +36,14 @@ export const localities = pgTable(
   'localities',
   {
     id: uuid('id').primaryKey(),
-    companyId: uuid('company_id')
-      .notNull()
-      .references(() => companies.id),
+    companyId: companyRef(),
     name: text('name').notNull(),
     address: text('address'),
     lat: doublePrecision('lat'),
     lng: doublePrecision('lng'),
-    active: boolean('active').notNull().default(true),
+    active: activeFlag,
     currentVersionId: uuid('current_version_id').references((): AnyPgColumn => localityVersions.id),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    ...timestamps,
   },
   (t) => [index('localities_company_id_idx').on(t.companyId)],
 )
@@ -67,7 +63,7 @@ export const localityVersions = pgTable(
     /** UUIDs of the active producers composing this version snapshot */
     memberIds: uuid('member_ids').array().notNull(),
     reason: localityVersionReasonEnum('reason').notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt,
   },
   (t) => [
     index('locality_versions_locality_id_idx').on(t.localityId),
@@ -85,17 +81,14 @@ export const producers = pgTable(
   'producers',
   {
     id: uuid('id').primaryKey(),
-    companyId: uuid('company_id')
-      .notNull()
-      .references(() => companies.id),
+    companyId: companyRef(),
     name: text('name').notNull(),
     phone: text('phone'),
     localityId: uuid('locality_id')
       .notNull()
       .references(() => localities.id),
-    active: boolean('active').notNull().default(true),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    active: activeFlag,
+    ...timestamps,
   },
   (t) => [index('producers_company_id_idx').on(t.companyId)],
 )

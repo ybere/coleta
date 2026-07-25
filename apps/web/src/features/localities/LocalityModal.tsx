@@ -1,10 +1,11 @@
+import { SdkError } from '@coleta/sdk'
 import { useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useState } from 'react'
 import { uuidv7 } from '../../lib/ids'
 import { useSdk } from '../../providers/app'
 import { useLocality } from './hooks'
 
-type LocalityModalProps = {
+export type LocalityModalProps = {
   localityId: string | null
   onClose: () => void
   onSaved?: () => void
@@ -32,6 +33,26 @@ export function LocalityModal({ localityId, onClose, onSaved }: LocalityModalPro
   const hasCoordinates = detail?.lat !== undefined && detail?.lng !== undefined
   const linkedProducers = detail?.linked_producers ?? []
 
+  /**
+   * The shared tail of both writes: a success closes the modal over fresh queries, and a refusal
+   * arrives as a thrown SdkError whose `code` is what the screen shows. A retried create is itself a
+   * success on the server (same id → 200 with the existing locality), so there is no duplicate case
+   * left to special-case here (ADR-0008).
+   */
+  async function settleWrite(write: Promise<unknown>, queryKeys: readonly unknown[][]) {
+    try {
+      await write
+    } catch (caught) {
+      setSaving(false)
+      setError(caught instanceof SdkError ? (caught.code ?? null) : 'Não foi possível salvar')
+      return
+    }
+    setSaving(false)
+    for (const queryKey of queryKeys) await queryClient.invalidateQueries({ queryKey })
+    onSaved?.()
+    onClose()
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     setError(null)
@@ -48,36 +69,23 @@ export function LocalityModal({ localityId, onClose, onSaved }: LocalityModalPro
         return
       }
 
-      const result = await sdk.catalog.describeLocality({
-        id: localityId,
-        name,
-        ...(trimmedAddress ? { address: trimmedAddress } : {}),
-      })
-      setSaving(false)
-      if (result.status === 'accepted' || result.status === 'duplicate') {
-        await queryClient.invalidateQueries({ queryKey: ['localities'] })
-        await queryClient.invalidateQueries({ queryKey: ['locality', localityId] })
-        onSaved?.()
-        onClose()
-        return
-      }
-      setError(result.status === 'rejected' ? result.reason : 'Não foi possível salvar')
-      return
+      return settleWrite(
+        sdk.catalog.patchLocality(localityId, {
+          name,
+          ...(trimmedAddress ? { address: trimmedAddress } : {}),
+        }),
+        [['localities'], ['locality', localityId]],
+      )
     }
 
-    const result = await sdk.catalog.createLocality({
-      id: uuidv7(),
-      name,
-      ...(trimmedAddress ? { address: trimmedAddress } : {}),
-    })
-    setSaving(false)
-    if (result.status === 'accepted' || result.status === 'duplicate') {
-      await queryClient.invalidateQueries({ queryKey: ['localities'] })
-      onSaved?.()
-      onClose()
-      return
-    }
-    setError(result.status === 'rejected' ? result.reason : 'Não foi possível salvar')
+    return settleWrite(
+      sdk.catalog.createLocality({
+        id: uuidv7(),
+        name,
+        ...(trimmedAddress ? { address: trimmedAddress } : {}),
+      }),
+      [['localities']],
+    )
   }
 
   return (
@@ -96,7 +104,7 @@ export function LocalityModal({ localityId, onClose, onSaved }: LocalityModalPro
         </h2>
 
         <label className="flex flex-col gap-1">
-          <span className="text-muted text-sm">Nome</span>
+          <span className="text-muted-foreground text-sm">Nome</span>
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
@@ -105,7 +113,7 @@ export function LocalityModal({ localityId, onClose, onSaved }: LocalityModalPro
         </label>
 
         <label className="flex flex-col gap-1">
-          <span className="text-muted text-sm">Endereço</span>
+          <span className="text-muted-foreground text-sm">Endereço</span>
           <input
             value={address}
             onChange={(event) => setAddress(event.target.value)}
@@ -117,7 +125,7 @@ export function LocalityModal({ localityId, onClose, onSaved }: LocalityModalPro
 
         {linkedProducers.length > 0 ? (
           <div className="flex flex-col gap-2">
-            <span className="text-muted text-sm">Produtores vinculados</span>
+            <span className="text-muted-foreground text-sm">Produtores vinculados</span>
             <ul className="flex flex-wrap gap-2">
               {linkedProducers.map((producer) => (
                 <li

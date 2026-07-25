@@ -20,12 +20,16 @@ export const clientHints = z.object({
 })
 export type ClientHints = z.infer<typeof clientHints>
 
-/** Resending is the SAME command — there is no separate resend verb. */
-export const requestOtp = z.object({ id: uuidV7, phone })
+/**
+ * POST /v1/auth/otp — answers 202: the message was dispatched, and there is nothing to GET
+ * afterwards (being unreadable is the whole point of an OTP). Resending is the SAME request, not a
+ * separate verb.
+ */
+export const requestOtp = z.object({ phone })
 export type RequestOtp = z.infer<typeof requestOtp>
 
+/** POST /v1/auth/otp/confirm — 201: the code is exchanged for a session. */
 export const confirmOtp = z.object({
-  id: uuidV7,
   phone,
   code: z.string().regex(/^\d{6}$/, 'the code is exactly 6 digits'),
   client_hints: clientHints.optional(),
@@ -33,14 +37,28 @@ export const confirmOtp = z.object({
 export type ConfirmOtp = z.infer<typeof confirmOtp>
 
 /**
- * Refresh AND company switch, in one command: same session, no new OTP. Emission is ALWAYS explicit —
- * even with a single membership the client calls this after confirm-otp. One path, no special case.
+ * POST /v1/auth/access-tokens — refresh AND company switch in one request: same session, no new OTP.
+ * Emission is ALWAYS explicit; even with a single membership the client posts here after confirming
+ * the OTP. One path, no special case.
  */
-export const issueAccessToken = z.object({ id: uuidV7, company_id: uuidV7 })
+export const issueAccessToken = z.object({ company_id: uuidV7 })
 export type IssueAccessToken = z.infer<typeof issueAccessToken>
 
-export const endSession = z.object({
-  id: uuidV7,
+/**
+ * DELETE /v1/auth/sessions/current — the scope travels in the querystring, because a DELETE with a
+ * body is poorly supported and widely discouraged.
+ */
+export const endSessionQuery = z.object({
   scope: z.enum(['current', 'all']).default('current'),
 })
-export type EndSession = z.infer<typeof endSession>
+export type EndSessionQuery = z.infer<typeof endSessionQuery>
+
+/**
+ * POST /v1/auth/me/photo/uploads — opens the avatar upload lane. Only the declared content type travels;
+ * the SERVER mints the object key (namespaced by user), so the client never chooses where bytes land.
+ * Format/size policy is enforced in the auth module, decoupled from other domains' upload rules.
+ */
+export const startPhotoUpload = z.object({
+  content_type: z.string().min(1),
+})
+export type StartPhotoUpload = z.infer<typeof startPhotoUpload>

@@ -15,7 +15,7 @@ export function useLocality(id: string | null) {
   const sdk = useSdk()
   return useQuery({
     queryKey: ['locality', id],
-    queryFn: () => sdk.catalog.locality({ locality_id: id as string }),
+    queryFn: () => sdk.catalog.locality(id as string),
     enabled: Boolean(id),
   })
 }

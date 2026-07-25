@@ -258,6 +258,25 @@ suffix (e.g. `button-primary` / `button-primary-pressed`).
   tonal layers; `divider` / `divider-strong` are the hairlines.
 - **Loading:** `skeleton` uses `faint` as a neutral placeholder fill.
 
+## Component library
+
+Primitives are not hand-rolled. The web uses **shadcn/ui** and the mobile app
+uses **react-native-reusables** — the same component vocabulary (`Button`,
+`Input`, `Card`, …) and variant names across both platforms, vendored into
+`src/components/ui` (web) and `components/ui` (mobile) so the code is ours to
+tune. Both read their colors from **CSS variables in HSL**, derived from
+`@coleta/tokens` (the hex is still the single source of truth) and materialised
+into each app's entry stylesheet by `pnpm --filter @coleta/tokens gen:css`. This
+is what lets a shadcn/RNR component drop in without re-theming, and it turns on
+**dark mode** (`darkMode: class`) from the same source.
+
+One naming note carried over from the shadcn convention: `muted` is a subtle
+**background**, and the old secondary-text color (#626c64) now lives on
+`muted-foreground` — use `text-muted-foreground` for subtitles and metadata.
+Add a component with `pnpm dlx shadcn@latest add <name>` (web); the mobile
+counterpart is authored to match. See
+[ADR-0009](docs/adr/0009-shadcn-rnr-e-tokens-css-vars-hsl.md).
+
 ## Do's and Don'ts
 
 - **Do** reserve the primary green for the single most important action per

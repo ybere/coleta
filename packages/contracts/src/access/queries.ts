@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { role } from '../auth/commands'
 import { cursorParams } from '../common/envelope'
 import { uuidV7 } from '../common/ids'
-import { phone } from '../common/phone'
+import { phoneValue } from '../common/phone'
 
 export const memberStatus = z.enum(['active', 'inactive', 'pending_invite'])
 
@@ -16,7 +16,7 @@ export const memberSummary = z.discriminatedUnion('type', [
     membership_id: uuidV7,
     user_id: uuidV7,
     name: z.string(),
-    phone,
+    phone: phoneValue,
     roles: z.array(role),
     status: z.enum(['active', 'inactive']),
   }),
@@ -24,7 +24,7 @@ export const memberSummary = z.discriminatedUnion('type', [
     type: z.literal('invite'),
     invite_id: uuidV7,
     name: z.string(),
-    phone,
+    phone: phoneValue,
     roles: z.array(role),
     status: z.literal('pending'),
   }),
@@ -50,16 +50,16 @@ export const membersResult = z.object({
 })
 export type MembersResult = z.infer<typeof membersResult>
 
-export const memberQuery = z.object({ membership_id: uuidV7 })
-export type MemberQuery = z.infer<typeof memberQuery>
-
-/** MemberDetail ⊃ MemberSummary: the list carries the summary, the detail screen gets the rich block. */
+/**
+ * GET /v1/access/members/{id} — the membership id is a path param (common/params), not a query.
+ * MemberDetail ⊃ MemberSummary: the list carries the summary, the detail screen gets the rich block.
+ */
 export const memberDetail = z.object({
   type: z.literal('membership'),
   membership_id: uuidV7,
   user_id: uuidV7,
   name: z.string(),
-  phone,
+  phone: phoneValue,
   roles: z.array(role),
   status: z.enum(['active', 'inactive']),
   pending_invite: z

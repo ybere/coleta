@@ -1,3 +1,4 @@
+import { SdkError } from '@coleta/sdk'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -5,13 +6,13 @@ import { renderWithProviders } from '../../../test/render'
 import type { ProducerFormValues } from './diff'
 import { ProducerForm } from './ProducerForm'
 
-const describeProducer = vi.fn()
-const moveProducer = vi.fn()
+const patchProducer = vi.fn()
+const setProducerLocality = vi.fn()
 const setProducerActive = vi.fn()
 const createProducer = vi.fn()
 
 // The SDK arrives by context, so the test injects a fake client instead of mocking the module.
-const sdk = { catalog: { describeProducer, moveProducer, setProducerActive, createProducer } }
+const sdk = { catalog: { patchProducer, setProducerLocality, setProducerActive, createProducer } }
 
 const PRODUCER_ID = '018f0000-0000-7000-8000-000000000001'
 const LOCALITY_A = '018f0000-0000-7000-8000-0000000000aa'
@@ -29,15 +30,18 @@ const localities = [
   { id: LOCALITY_B, name: 'Serra Azul' },
 ]
 
+// Every write answers with the resource itself now, so the fakes resolve to one.
+const saved = { ...original, locality_name: 'Vale Verde', producer_id: PRODUCER_ID }
+
 beforeEach(() => {
-  describeProducer.mockReset().mockResolvedValue({ status: 'accepted', id: PRODUCER_ID })
-  moveProducer.mockReset().mockResolvedValue({ status: 'accepted', id: PRODUCER_ID })
-  setProducerActive.mockReset().mockResolvedValue({ status: 'accepted', id: PRODUCER_ID })
-  createProducer.mockReset().mockResolvedValue({ status: 'accepted', id: PRODUCER_ID })
+  patchProducer.mockReset().mockResolvedValue(saved)
+  setProducerLocality.mockReset().mockResolvedValue(saved)
+  setProducerActive.mockReset().mockResolvedValue(saved)
+  createProducer.mockReset().mockResolvedValue(saved)
 })
 
 describe('ProducerForm', () => {
-  it('issues a describe-producer command when only the name changed on Save', async () => {
+  it('PATCHes only the changed attribute when only the name changed on Save', async () => {
     const user = userEvent.setup()
     const onSaved = vi.fn()
     renderWithProviders(
@@ -50,19 +54,19 @@ describe('ProducerForm', () => {
     await user.type(nameInput, 'Sítio Novo')
     await user.click(screen.getByRole('button', { name: 'Salvar' }))
 
+    // The producer is named by the path; the body carries only what changed.
     await waitFor(() => {
-      expect(describeProducer).toHaveBeenCalledWith({ id: PRODUCER_ID, name: 'Sítio Novo' })
+      expect(patchProducer).toHaveBeenCalledWith(PRODUCER_ID, { name: 'Sítio Novo' })
     })
-    expect(moveProducer).not.toHaveBeenCalled()
+    expect(setProducerLocality).not.toHaveBeenCalled()
     expect(onSaved).toHaveBeenCalled()
   })
 
-  it('surfaces the rejection reason and stops at the first non-accepted command', async () => {
-    describeProducer.mockResolvedValue({
-      status: 'rejected',
-      id: PRODUCER_ID,
-      reason: 'name already used',
-    })
+  it('surfaces the refusal code and stops at the first failed write', async () => {
+    const code = 'producer not found'
+    patchProducer.mockRejectedValue(
+      new SdkError(404, { type: `/errors/${code}`, title: code, status: 404, code }),
+    )
     const user = userEvent.setup()
     const onSaved = vi.fn()
     renderWithProviders(
@@ -76,8 +80,8 @@ describe('ProducerForm', () => {
     await user.selectOptions(screen.getByLabelText('Localidade'), LOCALITY_B)
     await user.click(screen.getByRole('button', { name: 'Salvar' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('name already used')
-    expect(moveProducer).not.toHaveBeenCalled()
+    expect(await screen.findByRole('alert')).toHaveTextContent('producer not found')
+    expect(setProducerLocality).not.toHaveBeenCalled()
     expect(onSaved).not.toHaveBeenCalled()
   })
 })

@@ -1,12 +1,6 @@
-import type {
-  CommandResult,
-  CreateProducer,
-  DescribeProducer,
-  MoveProducer,
-  SetProducerActive,
-} from '@coleta/contracts'
-import type { Sdk } from '@coleta/sdk'
-import { uuidv7 } from '../../lib/ids'
+import type { CreateProducer, PatchProducer } from '@coleta/contracts'
+import type { CatalogClient } from '@coleta/sdk'
+import { SdkError } from '@coleta/sdk'
 
 /** Flat form state for a producer. `id` is the producer id (existing one when editing, a fresh one when creating). */
 export type ProducerFormValues = {
@@ -18,25 +12,24 @@ export type ProducerFormValues = {
 }
 
 /**
- * A single-intent command descriptor. The backend NEVER mixes effects, so a multi-field
- * edit is decomposed here into an ORDERED list of single-intent commands.
+ * One step of a Save. The API keeps attributes and composition apart — a PATCH edits what does not
+ * version, and each PUT states one desired end state for what does (ADR-0008) — so a multi-field edit
+ * is still decomposed here, into an ORDERED list.
  */
-export type CommandIntent =
-  | { kind: 'create-producer'; payload: CreateProducer }
-  | { kind: 'describe-producer'; payload: DescribeProducer }
-  | { kind: 'move-producer'; payload: MoveProducer }
-  | { kind: 'set-producer-active'; payload: SetProducerActive }
+export type WriteStep =
+  | { kind: 'create'; payload: CreateProducer }
+  | { kind: 'patch'; payload: PatchProducer }
+  | { kind: 'locality'; locality_id: string }
+  | { kind: 'active'; active: boolean }
 
 /**
- * Compute the ordered command plan for a producer Save. `original === null` means a new producer.
- * Order for combined edits is stable: describe -> move -> set-active.
- * `newEventId` is injectable so the plan is deterministic under test.
+ * Compute the ordered plan for a producer Save. `original === null` means a new producer.
+ * Order for combined edits is stable: patch -> locality -> active.
  */
-export function planProducerCommands(
+export function planProducerWrites(
   original: ProducerFormValues | null,
   edited: ProducerFormValues,
-  newEventId: () => string = uuidv7,
-): CommandIntent[] {
+): WriteStep[] {
   if (original === null) {
     const payload: CreateProducer = {
       id: edited.id,
@@ -45,77 +38,69 @@ export function planProducerCommands(
       active: edited.active,
       ...(edited.phone !== undefined ? { phone: edited.phone } : {}),
     }
-    return [{ kind: 'create-producer', payload }]
+    return [{ kind: 'create', payload }]
   }
 
-  const plan: CommandIntent[] = []
+  const plan: WriteStep[] = []
 
   const nameChanged = edited.name !== original.name
   const phoneChanged = edited.phone !== original.phone
   if (nameChanged || phoneChanged) {
-    const payload: DescribeProducer = {
-      id: edited.id,
-      ...(nameChanged ? { name: edited.name } : {}),
-      ...(phoneChanged ? { phone: edited.phone } : {}),
-    }
-    plan.push({ kind: 'describe-producer', payload })
+    plan.push({
+      kind: 'patch',
+      payload: {
+        ...(nameChanged ? { name: edited.name } : {}),
+        ...(phoneChanged ? { phone: edited.phone } : {}),
+      },
+    })
   }
 
   if (edited.locality_id !== original.locality_id) {
-    plan.push({
-      kind: 'move-producer',
-      payload: { id: newEventId(), producer_id: edited.id, to_locality_id: edited.locality_id },
-    })
+    plan.push({ kind: 'locality', locality_id: edited.locality_id })
   }
 
   if (edited.active !== original.active) {
-    plan.push({
-      kind: 'set-producer-active',
-      payload: { id: newEventId(), producer_id: edited.id, active: edited.active },
-    })
+    plan.push({ kind: 'active', active: edited.active })
   }
 
   return plan
 }
 
-type CatalogClient = Sdk['catalog']
+/** `ok: false` carries the problem code the API refused with, ready for the screen's message table. */
+export type PlanOutcome = { ok: true } | { ok: false; code?: string }
 
-export type PlanOutcome = {
-  ok: boolean
-  results: CommandResult[]
-  rejected?: CommandResult
-}
-
-function dispatch(catalog: CatalogClient, intent: CommandIntent): Promise<CommandResult> {
-  switch (intent.kind) {
-    case 'create-producer':
-      return catalog.createProducer(intent.payload)
-    case 'describe-producer':
-      return catalog.describeProducer(intent.payload)
-    case 'move-producer':
-      return catalog.moveProducer(intent.payload)
-    case 'set-producer-active':
-      return catalog.setProducerActive(intent.payload)
+function dispatch(catalog: CatalogClient, id: string, step: WriteStep): Promise<unknown> {
+  switch (step.kind) {
+    case 'create':
+      return catalog.createProducer(step.payload)
+    case 'patch':
+      return catalog.patchProducer(id, step.payload)
+    case 'locality':
+      return catalog.setProducerLocality(id, { locality_id: step.locality_id })
+    case 'active':
+      return catalog.setProducerActive(id, { active: step.active })
   }
 }
 
 /**
- * Execute the plan SERIALLY through the SDK, stopping at the first result that is neither `accepted`
- * nor `duplicate` so the caller can surface its `reason`. `duplicate` is idempotent success (the command
- * already took effect on an earlier attempt), so it must not abort the rest of the plan — matching how
- * the localities Save treats `duplicate`.
+ * Execute the plan SERIALLY, stopping at the first refusal so the caller can surface its code.
+ *
+ * A retried create is a success on the server (re-posting the same id answers 200 with the existing
+ * producer), so replaying a Save that failed halfway is safe — which is exactly why the id is
+ * generated on this side.
  */
 export async function runProducerPlan(
   catalog: CatalogClient,
-  plan: CommandIntent[],
+  id: string,
+  plan: WriteStep[],
 ): Promise<PlanOutcome> {
-  const results: CommandResult[] = []
-  for (const intent of plan) {
-    const result = await dispatch(catalog, intent)
-    results.push(result)
-    if (result.status !== 'accepted' && result.status !== 'duplicate') {
-      return { ok: false, results, rejected: result }
+  for (const step of plan) {
+    try {
+      await dispatch(catalog, id, step)
+    } catch (error) {
+      if (error instanceof SdkError) return { ok: false, code: error.code }
+      throw error
     }
   }
-  return { ok: true, results }
+  return { ok: true }
 }

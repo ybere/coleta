@@ -1,11 +1,11 @@
 import { type FormEvent, useState } from 'react'
 import { uuidv7 } from '../../lib/ids'
 import { useSdk } from '../../providers/app'
-import { type ProducerFormValues, planProducerCommands, runProducerPlan } from './diff'
+import { type ProducerFormValues, planProducerWrites, runProducerPlan } from './diff'
 
-type LocalityOption = { id: string; name: string }
+export type LocalityOption = { id: string; name: string }
 
-type ProducerFormProps = {
+export type ProducerFormProps = {
   producer: ProducerFormValues | null
   localities: LocalityOption[]
   onSaved?: () => void
@@ -31,23 +31,21 @@ export function ProducerForm({ producer, localities, onSaved }: ProducerFormProp
     event.preventDefault()
     setError(null)
     setSaving(true)
-    const plan = planProducerCommands(producer, values)
-    const outcome = await runProducerPlan(sdk.catalog, plan)
+    const plan = planProducerWrites(producer, values)
+    const outcome = await runProducerPlan(sdk.catalog, values.id, plan)
     setSaving(false)
     if (outcome.ok) {
       onSaved?.()
       return
     }
-    const rejected = outcome.rejected
-    setError(
-      rejected && rejected.status === 'rejected' ? rejected.reason : 'Não foi possível salvar',
-    )
+    // The problem code is the stable machine-readable half; it doubles as the fallback message.
+    setError(outcome.code ?? 'Não foi possível salvar')
   }
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       <label className="flex flex-col gap-1">
-        <span className="text-muted text-sm">Nome</span>
+        <span className="text-muted-foreground text-sm">Nome</span>
         <input
           value={values.name}
           onChange={(event) => setValues((prev) => ({ ...prev, name: event.target.value }))}
@@ -56,7 +54,7 @@ export function ProducerForm({ producer, localities, onSaved }: ProducerFormProp
       </label>
 
       <label className="flex flex-col gap-1">
-        <span className="text-muted text-sm">Telefone</span>
+        <span className="text-muted-foreground text-sm">Telefone</span>
         <input
           value={values.phone ?? ''}
           onChange={(event) =>
@@ -67,7 +65,7 @@ export function ProducerForm({ producer, localities, onSaved }: ProducerFormProp
       </label>
 
       <label className="flex flex-col gap-1">
-        <span className="text-muted text-sm">Localidade</span>
+        <span className="text-muted-foreground text-sm">Localidade</span>
         <select
           value={values.locality_id}
           onChange={(event) => setValues((prev) => ({ ...prev, locality_id: event.target.value }))}

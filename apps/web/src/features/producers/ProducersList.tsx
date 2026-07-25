@@ -43,7 +43,7 @@ export function ProducersList() {
           onChange={(event) => setSearch(event.target.value)}
           className="flex-1 rounded-sm border border-border px-3 py-2"
         />
-        <label className="flex items-center gap-2 text-muted text-sm">
+        <label className="flex items-center gap-2 text-muted-foreground text-sm">
           <input
             type="checkbox"
             checked={activeOnly}
@@ -54,7 +54,7 @@ export function ProducersList() {
       </div>
 
       {isLoading ? (
-        <p className="text-muted">Carregando...</p>
+        <p className="text-muted-foreground">Carregando...</p>
       ) : data && data.items.length > 0 ? (
         <ul className="flex flex-col gap-2">
           {data.items.map((producer) => (
@@ -66,7 +66,7 @@ export function ProducersList() {
               >
                 <div className="flex flex-col">
                   <span className="font-medium text-foreground">{producer.name}</span>
-                  <span className="text-muted text-md">{producer.locality.name}</span>
+                  <span className="text-muted-foreground text-md">{producer.locality.name}</span>
                 </div>
                 <span className={producer.active ? 'text-success' : 'text-faint'}>
                   {producer.active ? 'Ativo' : 'Inativo'}
@@ -76,7 +76,7 @@ export function ProducersList() {
           ))}
         </ul>
       ) : (
-        <p className="text-muted">Nenhum produtor encontrado</p>
+        <p className="text-muted-foreground">Nenhum produtor encontrado</p>
       )}
     </section>
   )

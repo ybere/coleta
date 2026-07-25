@@ -5,14 +5,23 @@ import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { databaseConfigOf } from '../../../test/support/database-config'
 import { runMigrations } from '../../db/migrate'
-import { companies } from '../identity/schema'
+import { companies, users } from '../identity/schema'
+import { routes, routeVersions } from '../routes/schema'
 import { uuidv7 } from './repository'
 import { localities, localityVersions, producers } from './schema'
 import { createCatalogService } from './service'
 
+/** Asserts that a write refused with the given problem code. Refusals are exceptions now (ADR-0008). */
+const expectRefusal = async (action: Promise<unknown>, code: string) => {
+  await expect(action).rejects.toMatchObject({ name: 'DomainError', code })
+}
+
 // Two isolated tenants. Generated once so every test shares the same owners.
 const TENANT_A = uuidv7()
 const TENANT_B = uuidv7()
+
+// A user seeded in beforeAll to satisfy `routes.driver_id` in the route-reference guard test.
+const DRIVER_USER = uuidv7()
 
 describe('catalog service (#26 versioning, transactional)', () => {
   let container: StartedPostgreSqlContainer
@@ -30,6 +39,13 @@ describe('catalog service (#26 versioning, transactional)', () => {
     // Seed the two tenants that own catalog rows so company_id satisfies its FK.
     await db.insert(companies).values({ id: TENANT_A, name: 'Test Dairy' })
     await db.insert(companies).values({ id: TENANT_B, name: 'Other Dairy' })
+    // A driver for the route-reference guard test (routes.driver_id has a users FK).
+    await db.insert(users).values({
+      id: DRIVER_USER,
+      name: 'Driver One',
+      phoneCountryCode: '55',
+      phoneNumber: '11900000001',
+    })
   }, 180_000)
 
   afterAll(async () => {
@@ -59,8 +75,9 @@ describe('catalog service (#26 versioning, transactional)', () => {
 
   it('createLocality → locality row + genesis v1 (empty) + currentVersionId set', async () => {
     const id = uuidv7()
-    const result = await service.createLocality(TENANT_A, { id, name: 'Vale Verde' })
-    expect(result).toEqual({ status: 'accepted', id })
+    expect(await service.createLocality(TENANT_A, { id, name: 'Vale Verde' })).toEqual({
+      created: true,
+    })
 
     const locality = await localityById(TENANT_A, id)
     expect(locality?.name).toBe('Vale Verde')
@@ -85,7 +102,7 @@ describe('catalog service (#26 versioning, transactional)', () => {
       locality_id: localityId,
       active: true,
     })
-    expect(result).toEqual({ status: 'accepted', id: producerId })
+    expect(result).toEqual({ created: true })
 
     const versions = await versionsOf(localityId)
     expect(versions).toHaveLength(2)
@@ -101,29 +118,30 @@ describe('catalog service (#26 versioning, transactional)', () => {
     const localityId = uuidv7()
     await service.createLocality(TENANT_A, { id: localityId, name: 'L' })
 
-    const result = await service.createProducer(TENANT_A, {
+    await service.createProducer(TENANT_A, {
       id: uuidv7(),
       name: 'Idle',
       locality_id: localityId,
       active: false,
     })
-    expect(result.status).toBe('accepted')
 
     const versions = await versionsOf(localityId)
     expect(versions).toHaveLength(1)
   })
 
-  it('createProducer into unknown locality → rejected', async () => {
-    const result = await service.createProducer(TENANT_A, {
-      id: uuidv7(),
-      name: 'Orphan',
-      locality_id: uuidv7(),
-      active: true,
-    })
-    expect(result.status).toBe('rejected')
+  it('createProducer into unknown locality → refused', async () => {
+    await expectRefusal(
+      service.createProducer(TENANT_A, {
+        id: uuidv7(),
+        name: 'Orphan',
+        locality_id: uuidv7(),
+        active: true,
+      }),
+      'destination locality not found',
+    )
   })
 
-  it('describeProducer / describeLocality → no new version, fields updated', async () => {
+  it('patchProducer / patchLocality → no new version, fields updated', async () => {
     const localityId = uuidv7()
     await service.createLocality(TENANT_A, { id: localityId, name: 'Before' })
     const producerId = uuidv7()
@@ -135,18 +153,8 @@ describe('catalog service (#26 versioning, transactional)', () => {
     })
     const before = await versionsOf(localityId)
 
-    const locResult = await service.describeLocality(TENANT_A, {
-      id: localityId,
-      name: 'After',
-      address: 'Rua 1',
-    })
-    expect(locResult.status).toBe('accepted')
-    const prodResult = await service.describeProducer(TENANT_A, {
-      id: producerId,
-      name: 'P After',
-      phone: '+5511999',
-    })
-    expect(prodResult.status).toBe('accepted')
+    await service.patchLocality(TENANT_A, localityId, { name: 'After', address: 'Rua 1' })
+    await service.patchProducer(TENANT_A, producerId, { name: 'P After', phone: '+5511999' })
 
     expect((await localityById(TENANT_A, localityId))?.name).toBe('After')
     expect((await producerById(producerId))?.name).toBe('P After')
@@ -154,12 +162,14 @@ describe('catalog service (#26 versioning, transactional)', () => {
     expect(await versionsOf(localityId)).toHaveLength(before.length)
   })
 
-  it('describeLocality on a missing locality → rejected', async () => {
-    const result = await service.describeLocality(TENANT_A, { id: uuidv7(), name: 'ghost' })
-    expect(result.status).toBe('rejected')
+  it('patchLocality on a missing locality → refused', async () => {
+    await expectRefusal(
+      service.patchLocality(TENANT_A, uuidv7(), { name: 'ghost' }),
+      'locality not found',
+    )
   })
 
-  it('moveProducer (active) → two versions (move-out origin, move-in dest)', async () => {
+  it('setProducerLocality (active) → two versions (move-out origin, move-in dest)', async () => {
     const origin = uuidv7()
     const destination = uuidv7()
     await service.createLocality(TENANT_A, { id: origin, name: 'Origin' })
@@ -172,12 +182,7 @@ describe('catalog service (#26 versioning, transactional)', () => {
       active: true,
     })
 
-    const result = await service.moveProducer(TENANT_A, {
-      id: uuidv7(),
-      producer_id: producerId,
-      to_locality_id: destination,
-    })
-    expect(result.status).toBe('accepted')
+    await service.setProducerLocality(TENANT_A, producerId, { locality_id: destination })
 
     expect((await producerById(producerId))?.localityId).toBe(destination)
 
@@ -192,7 +197,7 @@ describe('catalog service (#26 versioning, transactional)', () => {
     expect(destVersions[1]?.memberIds).toEqual([producerId])
   })
 
-  it('moveProducer to the same locality → rejected, nothing changes', async () => {
+  it('setProducerLocality to the locality it is already in is a no-op, not a refusal', async () => {
     const localityId = uuidv7()
     await service.createLocality(TENANT_A, { id: localityId, name: 'Stay' })
     const producerId = uuidv7()
@@ -204,12 +209,9 @@ describe('catalog service (#26 versioning, transactional)', () => {
     })
     const before = await versionsOf(localityId)
 
-    const result = await service.moveProducer(TENANT_A, {
-      id: uuidv7(),
-      producer_id: producerId,
-      to_locality_id: localityId,
-    })
-    expect(result.status).toBe('rejected')
+    // A PUT states a desired end state, and that state is already true — so it succeeds and versions
+    // nothing. The old move-producer COMMAND rejected this, because an event cannot happen twice.
+    await service.setProducerLocality(TENANT_A, producerId, { locality_id: localityId })
     expect(await versionsOf(localityId)).toHaveLength(before.length)
     expect((await producerById(producerId))?.localityId).toBe(localityId)
   })
@@ -225,35 +227,22 @@ describe('catalog service (#26 versioning, transactional)', () => {
       active: true,
     }) // v2 [producerId]
 
-    await service.setProducerActive(TENANT_A, {
-      id: uuidv7(),
-      producer_id: producerId,
-      active: false,
-    })
+    await service.setProducerActive(TENANT_A, producerId, { active: false })
     let versions = await versionsOf(localityId)
     expect(versions).toHaveLength(3)
     expect(versions[2]?.reason).toBe('set-active')
     expect(versions[2]?.memberIds).toEqual([])
 
-    await service.setProducerActive(TENANT_A, {
-      id: uuidv7(),
-      producer_id: producerId,
-      active: true,
-    })
+    await service.setProducerActive(TENANT_A, producerId, { active: true })
     versions = await versionsOf(localityId)
     expect(versions).toHaveLength(4)
     expect(versions[3]?.memberIds).toEqual([producerId])
 
-    const noop = await service.setProducerActive(TENANT_A, {
-      id: uuidv7(),
-      producer_id: producerId,
-      active: true,
-    })
-    expect(noop.status).toBe('accepted')
+    await service.setProducerActive(TENANT_A, producerId, { active: true })
     expect(await versionsOf(localityId)).toHaveLength(4)
   })
 
-  it('setLocalityActive archive is rejected while an active producer remains', async () => {
+  it('setLocalityActive archive is refused while an active producer remains', async () => {
     const localityId = uuidv7()
     await service.createLocality(TENANT_A, { id: localityId, name: 'L' })
     await service.createProducer(TENANT_A, {
@@ -263,12 +252,10 @@ describe('catalog service (#26 versioning, transactional)', () => {
       active: true,
     })
 
-    const result = await service.setLocalityActive(TENANT_A, {
-      id: uuidv7(),
-      locality_id: localityId,
-      active: false,
-    })
-    expect(result.status).toBe('rejected')
+    await expectRefusal(
+      service.setLocalityActive(TENANT_A, localityId, { active: false }),
+      'locality has active producers',
+    )
     expect((await localityById(TENANT_A, localityId))?.active).toBe(true)
   })
 
@@ -276,20 +263,56 @@ describe('catalog service (#26 versioning, transactional)', () => {
     const localityId = uuidv7()
     await service.createLocality(TENANT_A, { id: localityId, name: 'Empty' })
 
-    const result = await service.setLocalityActive(TENANT_A, {
-      id: uuidv7(),
-      locality_id: localityId,
-      active: false,
-    })
-    expect(result.status).toBe('accepted')
+    await service.setLocalityActive(TENANT_A, localityId, { active: false })
     expect((await localityById(TENANT_A, localityId))?.active).toBe(false)
   })
 
-  it('idempotency: duplicate createLocality / createProducer → duplicate, no extra rows', async () => {
+  it('setLocalityActive(false) is refused while a route references the locality', async () => {
+    const localityId = uuidv7()
+    await service.createLocality(TENANT_A, { id: localityId, name: 'Referenced' })
+    // Reference it from a route's CURRENT version (direct inserts — the routes service is another module).
+    const routeId = uuidv7()
+    const versionId = uuidv7()
+    await db.insert(routes).values({
+      id: routeId,
+      companyId: TENANT_A,
+      name: 'Rota X',
+      weekday: 'monday',
+      driverId: DRIVER_USER, // a `users` row seeded in this suite's beforeAll (add the insert there)
+    })
+    await db.insert(routeVersions).values({
+      id: versionId,
+      routeId,
+      versionNo: 1,
+      localityIds: [localityId],
+      reason: 'init',
+    })
+    await db.update(routes).set({ currentVersionId: versionId }).where(eq(routes.id, routeId))
+
+    await expectRefusal(
+      service.setLocalityActive(TENANT_A, localityId, { active: false }),
+      'locality is referenced by routes',
+    )
+
+    // A locality only in an OLD version is archivable: repoint the route to an empty version.
+    const emptyVersion = uuidv7()
+    await db.insert(routeVersions).values({
+      id: emptyVersion,
+      routeId,
+      versionNo: 2,
+      localityIds: [],
+      reason: 'compose',
+    })
+    await db.update(routes).set({ currentVersionId: emptyVersion }).where(eq(routes.id, routeId))
+    await service.setLocalityActive(TENANT_A, localityId, { active: false })
+    expect((await localityById(TENANT_A, localityId))?.active).toBe(false)
+  })
+
+  it('idempotency: re-creating the same id succeeds without creating anything', async () => {
     const localityId = uuidv7()
     await service.createLocality(TENANT_A, { id: localityId, name: 'L' })
     const dupLocality = await service.createLocality(TENANT_A, { id: localityId, name: 'L again' })
-    expect(dupLocality).toEqual({ status: 'duplicate', id: localityId })
+    expect(dupLocality).toEqual({ created: false })
     expect(await db.select().from(localities).where(eq(localities.id, localityId))).toHaveLength(1)
 
     const producerId = uuidv7()
@@ -306,7 +329,7 @@ describe('catalog service (#26 versioning, transactional)', () => {
       locality_id: localityId,
       active: true,
     })
-    expect(dupProducer.status).toBe('duplicate')
+    expect(dupProducer).toEqual({ created: false })
     expect(await db.select().from(producers).where(eq(producers.id, producerId))).toHaveLength(1)
     expect(await versionsOf(localityId)).toHaveLength(versionsBefore.length)
   })
@@ -315,24 +338,26 @@ describe('catalog service (#26 versioning, transactional)', () => {
     const localityId = uuidv7()
     await service.createLocality(TENANT_A, { id: localityId, name: 'A-owned' })
 
-    const describe = await service.describeLocality(TENANT_B, { id: localityId, name: 'hacked' })
-    expect(describe.status).toBe('rejected')
+    await expectRefusal(
+      service.patchLocality(TENANT_B, localityId, { name: 'hacked' }),
+      'locality not found',
+    )
     expect((await localityById(TENANT_A, localityId))?.name).toBe('A-owned')
 
-    const createProducer = await service.createProducer(TENANT_B, {
-      id: uuidv7(),
-      name: 'X',
-      locality_id: localityId,
-      active: true,
-    })
-    expect(createProducer.status).toBe('rejected')
+    await expectRefusal(
+      service.createProducer(TENANT_B, {
+        id: uuidv7(),
+        name: 'X',
+        locality_id: localityId,
+        active: true,
+      }),
+      'destination locality not found',
+    )
 
-    const archive = await service.setLocalityActive(TENANT_B, {
-      id: uuidv7(),
-      locality_id: localityId,
-      active: false,
-    })
-    expect(archive.status).toBe('rejected')
+    await expectRefusal(
+      service.setLocalityActive(TENANT_B, localityId, { active: false }),
+      'locality not found',
+    )
     expect((await localityById(TENANT_A, localityId))?.active).toBe(true)
   })
 })
