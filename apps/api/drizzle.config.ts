@@ -10,6 +10,7 @@ export default defineConfig({
     // spurious `DROP TYPE`.
     './src/db/columns.ts',
     './src/modules/catalog/schema.ts',
+    './src/modules/collection/schema.ts',
     './src/modules/identity/schema.ts',
     './src/modules/media/schema.ts',
     './src/modules/routes/schema.ts',
