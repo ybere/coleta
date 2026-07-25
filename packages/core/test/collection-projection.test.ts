@@ -91,10 +91,11 @@ describe('projectRun', () => {
     const projection = projectRun({
       runId: RUN,
       snapshot,
-      events: [
+      runEvents: [
         event({ id: 'e1', producerId: 'p1', liters: 120 }),
         event({ id: 'e2', producerId: 'p2', liters: 0 }),
       ],
+      successors: [],
     })
     const [firstLocality] = projection.localities
     expect(firstLocality?.producers).toEqual([
@@ -111,10 +112,11 @@ describe('projectRun', () => {
     const projection = projectRun({
       runId: RUN,
       snapshot,
-      events: [
+      runEvents: [
         event({ id: 'e1', producerId: 'p1', liters: 100 }),
         event({ id: 'e2', producerId: 'p1', liters: 130 }),
       ],
+      successors: [],
     })
     expect(projection.localities[0]?.producers[0]).toMatchObject({ liters: 130, entryId: 'e2' })
     expect(projection.totalLiters).toBe(130)
@@ -124,23 +126,27 @@ describe('projectRun', () => {
     const projection = projectRun({
       runId: RUN,
       snapshot,
-      events: [
+      runEvents: [
         event({ id: 'e2', producerId: 'p1', liters: 130 }),
         event({ id: 'e1', producerId: 'p1', liters: 100 }),
       ],
+      successors: [],
     })
     expect(projection.localities[0]?.producers[0]).toMatchObject({ liters: 130, entryId: 'e2' })
     expect(projection.totalLiters).toBe(130)
   })
 
   it('a conflict across runs is never auto-resolved (C3)', () => {
+    // `theirs` is fed through `runEvents` ON PURPOSE: it pins that even a loosened read query
+    // handing cross-run rows to the projection can never get one elected as this run's value.
     const projection = projectRun({
       runId: RUN,
       snapshot,
-      events: [
+      runEvents: [
         event({ id: 'mine', producerId: 'p1', liters: 245 }),
         event({ id: 'theirs', producerId: 'p1', liters: 230, runId: OTHER_RUN }),
       ],
+      successors: [],
     })
     expect(projection.localities[0]?.producers[0]).toMatchObject({
       liters: 245,
@@ -151,13 +157,20 @@ describe('projectRun', () => {
   })
 
   it('a correction to zero is a real value, not an absence (F3)', () => {
+    // The in-run correction legitimately belongs to BOTH parameters; passing it in both also pins
+    // that the overlap is harmless (deduplicated by id).
+    const zero = event({
+      id: 'e2',
+      producerId: 'p1',
+      liters: 0,
+      origin: 'admin',
+      supersedesIds: ['e1'],
+    })
     const projection = projectRun({
       runId: RUN,
       snapshot,
-      events: [
-        event({ id: 'e1', producerId: 'p1', liters: 120 }),
-        event({ id: 'e2', producerId: 'p1', liters: 0, origin: 'admin', supersedesIds: ['e1'] }),
-      ],
+      runEvents: [event({ id: 'e1', producerId: 'p1', liters: 120 }), zero],
+      successors: [zero],
     })
     expect(projection.localities[0]?.producers[0]).toMatchObject({ liters: 0, entryId: 'e2' })
     expect(projection.localities[0]?.visited).toBe(true)
@@ -166,7 +179,7 @@ describe('projectRun', () => {
   })
 
   it('an empty ledger projects every producer as pending', () => {
-    const projection = projectRun({ runId: RUN, snapshot, events: [] })
+    const projection = projectRun({ runId: RUN, snapshot, runEvents: [], successors: [] })
     expect(projection.totalLiters).toBe(0)
     expect(projection.recordedCount).toBe(0)
     expect(projection.pendingCount).toBe(3)
@@ -178,9 +191,8 @@ describe('projectRun', () => {
     const projection = projectRun({
       runId: RUN,
       snapshot,
-      events: [
-        event({ id: 'mine', producerId: 'p1', liters: 245 }),
-        event({ id: 'theirs', producerId: 'p1', liters: 230, runId: OTHER_RUN }),
+      runEvents: [event({ id: 'mine', producerId: 'p1', liters: 245 })],
+      successors: [
         event({
           id: 'dairy',
           producerId: 'p1',
@@ -203,7 +215,8 @@ describe('projectRun', () => {
     const pending = projectRun({
       runId: RUN,
       snapshot,
-      events: [event({ id: 'loose', liters: 120 })],
+      runEvents: [event({ id: 'loose', liters: 120 })],
+      successors: [],
     })
     expect(pending.totalLiters).toBe(0)
     expect(pending.loose).toEqual([
@@ -213,8 +226,8 @@ describe('projectRun', () => {
     const linked = projectRun({
       runId: RUN,
       snapshot,
-      events: [
-        event({ id: 'loose', liters: 120 }),
+      runEvents: [event({ id: 'loose', liters: 120 })],
+      successors: [
         event({
           id: 'link',
           liters: 120,
@@ -234,10 +247,8 @@ describe('projectRun', () => {
     const projection = projectRun({
       runId: RUN,
       snapshot,
-      events: [
-        event({ id: 'loose', liters: 120 }),
-        event({ id: 'gone', liters: 0, origin: 'admin', supersedesIds: ['loose'] }),
-      ],
+      runEvents: [event({ id: 'loose', liters: 120 })],
+      successors: [event({ id: 'gone', liters: 0, origin: 'admin', supersedesIds: ['loose'] })],
     })
     expect(projection.totalLiters).toBe(0)
     expect(projection.loose).toEqual([

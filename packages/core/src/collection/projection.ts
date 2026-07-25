@@ -109,14 +109,30 @@ export function resolveValue<T extends LedgerEvent>(start: T, events: T[]): T {
  * current TODAY — following corrections and the dairy's conflict decisions, which live outside the run.
  * A producer the snapshot never had (a linked loose collection) is not invented into a locality; it
  * shows up in `loose` and in the total, which is exactly what "conta depois de vinculada" means (C6).
+ *
+ * The two event parameters make the read contract a compile error instead of a JSDoc plea: forgetting
+ * the successors used to be a silently wrong `totalLiters`, now it does not compile.
  */
 export function projectRun(input: {
   runId: string
   snapshot: SnapshotProducer[]
-  /** Every event of the company touching this run OR one of its snapshot producers on the run's date. */
-  events: LedgerEvent[]
+  /** Every event whose `runId` is this run's — measurements, re-records and in-run corrections. */
+  runEvents: LedgerEvent[]
+  /**
+   * The transitive closure of events replacing `runEvents`, wherever they live: corrections from
+   * other runs and admin conflict resolutions (`runId: null`), which never appear in `runEvents`.
+   * May overlap `runEvents` (an in-run correction is both); duplicates by id are ignored.
+   */
+  successors: LedgerEvent[]
 }): RunProjection {
-  const own = input.events.filter((event) => event.runId === input.runId)
+  const byId = new Map<string, LedgerEvent>()
+  for (const event of [...input.runEvents, ...input.successors]) byId.set(event.id, event)
+  const events = [...byId.values()]
+
+  // C3: only the run's own events can be elected as a producer's measurement. The filter is kept as
+  // defense-in-depth — a loosened read query handing cross-run rows through `runEvents` must never
+  // auto-resolve a conflict.
+  const own = events.filter((event) => event.runId === input.runId)
   const latest = latestPerProducer(own)
 
   const byLocality = new Map<string, RunLocalityProjection>()
@@ -150,7 +166,7 @@ export function projectRun(input: {
       continue
     }
 
-    const winner = resolveValue(mine, input.events)
+    const winner = resolveValue(mine, events)
     locality.producers.push({
       producerId: producer.producerId,
       name: producer.producerName,
@@ -169,7 +185,7 @@ export function projectRun(input: {
   const loose = own
     .filter((event) => event.producerId === null && event.supersedesIds.length === 0)
     .map((origin) => {
-      const winner = resolveValue(origin, input.events)
+      const winner = resolveValue(origin, events)
       return {
         entryId: winner.id,
         originId: origin.id,
