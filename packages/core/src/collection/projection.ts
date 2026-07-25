@@ -1,0 +1,181 @@
+/**
+ * The ledger's projection rules, as pure functions (domain 6 + C3 + C6 + F3).
+ *
+ * The ledger is append-only: a correction, a conflict resolution and a loose-collection decision are all
+ * NEW events that name the events they replace. Reading it therefore means answering ONE question — which
+ * event currently holds the value — and that answer is what everything else in the slice is built on.
+ *
+ * `id` is a uuidv7 everywhere in this system, so a plain string comparison IS chronological order. No
+ * clock is consulted here: `occurred_at` is the client's and never decides a value (§ordenação).
+ */
+
+export interface LedgerEvent {
+  id: string
+  /** Null ONLY for an admin conflict resolution — the dairy's value belongs to no run. */
+  runId: string | null
+  /** Null = a loose collection nobody has attributed yet (C6). */
+  producerId: string | null
+  liters: number
+  /** [] = an original measurement · 1 = a correction · N = a conflict resolution. */
+  supersedesIds: string[]
+  origin: 'driver' | 'admin'
+}
+
+export interface SnapshotProducer {
+  producerId: string
+  producerName: string
+  localityId: string
+  localityName: string
+}
+
+export interface RunProducerRow {
+  producerId: string
+  name: string
+  /** null = never recorded. A recorded 0 is a value, not an absence (F3). */
+  liters: number | null
+  entryId: string | null
+  /** The run's own measurement was replaced — by a correction or by a conflict resolution. */
+  replaced: boolean
+}
+
+export interface RunLocalityProjection {
+  localityId: string
+  localityName: string
+  subtotalLiters: number
+  /** At least one producer of this locality carries a value — including a deliberate zero. */
+  visited: boolean
+  producers: RunProducerRow[]
+}
+
+export interface RunProjection {
+  localities: RunLocalityProjection[]
+  /**
+   * The run's loose collections, each at its CURRENT event (linked, discarded or still waiting).
+   * `originId` is the driver's original event — where the note and the capture time live, and what the
+   * admin's decision addresses; `entryId` is whatever holds the value now.
+   */
+  loose: { entryId: string; originId: string; liters: number; producerId: string | null }[]
+  /** Snapshot producers plus LINKED loose collections. An unattributed one counts nowhere (C6). */
+  totalLiters: number
+  recordedCount: number
+  pendingCount: number
+}
+
+/** The events no other event replaces — "the current value" for the whole set (C3). */
+export function currentEvents<T extends LedgerEvent>(events: T[]): T[] {
+  const replaced = new Set(events.flatMap((event) => event.supersedesIds))
+  return events.filter((event) => !replaced.has(event.id))
+}
+
+/** The latest event per producer, by uuidv7 order. Used where "the last one wins" (tela 06). */
+export function latestPerProducer<T extends LedgerEvent>(events: T[]): Map<string, T> {
+  const latest = new Map<string, T>()
+  for (const event of events) {
+    if (event.producerId === null) continue
+    const current = latest.get(event.producerId)
+    if (!current || event.id > current.id) latest.set(event.producerId, event)
+  }
+  return latest
+}
+
+/**
+ * Walks forward from an event to whatever replaced it, and from there to whatever replaced THAT. The
+ * chain is finite because a successor is always minted after its predecessors, so it can never point
+ * back — and the loop is bounded by the event count regardless, so a corrupt cycle cannot hang a read.
+ */
+export function resolveValue<T extends LedgerEvent>(start: T, events: T[]): T {
+  let current = start
+  for (let hop = 0; hop < events.length; hop++) {
+    const successor = events.find((event) => event.supersedesIds.includes(current.id))
+    if (!successor) return current
+    current = successor
+  }
+  return current
+}
+
+/**
+ * The run's account of itself: every snapshot producer inside its locality, carrying the value that is
+ * current TODAY — following corrections and the dairy's conflict decisions, which live outside the run.
+ * A producer the snapshot never had (a linked loose collection) is not invented into a locality; it
+ * shows up in `loose` and in the total, which is exactly what "conta depois de vinculada" means (C6).
+ */
+export function projectRun(input: {
+  runId: string
+  snapshot: SnapshotProducer[]
+  /** Every event of the company touching this run OR one of its snapshot producers on the run's date. */
+  events: LedgerEvent[]
+}): RunProjection {
+  const own = input.events.filter((event) => event.runId === input.runId)
+  const latest = latestPerProducer(own)
+
+  const byLocality = new Map<string, RunLocalityProjection>()
+  let totalLiters = 0
+  let recordedCount = 0
+  let pendingCount = 0
+
+  for (const producer of input.snapshot) {
+    let locality = byLocality.get(producer.localityId)
+    if (!locality) {
+      locality = {
+        localityId: producer.localityId,
+        localityName: producer.localityName,
+        subtotalLiters: 0,
+        visited: false,
+        producers: [],
+      }
+      byLocality.set(producer.localityId, locality)
+    }
+
+    const mine = latest.get(producer.producerId)
+    if (!mine) {
+      locality.producers.push({
+        producerId: producer.producerId,
+        name: producer.producerName,
+        liters: null,
+        entryId: null,
+        replaced: false,
+      })
+      pendingCount++
+      continue
+    }
+
+    const winner = resolveValue(mine, input.events)
+    locality.producers.push({
+      producerId: producer.producerId,
+      name: producer.producerName,
+      liters: winner.liters,
+      entryId: winner.id,
+      replaced: winner.id !== mine.id,
+    })
+    locality.subtotalLiters += winner.liters
+    locality.visited = true
+    totalLiters += winner.liters
+    recordedCount++
+  }
+
+  // A loose collection is followed to its current event too: the link carries the producer, the discard
+  // carries a zero, and an untouched one is still itself.
+  const loose = own
+    .filter((event) => event.producerId === null && event.supersedesIds.length === 0)
+    .map((origin) => {
+      const winner = resolveValue(origin, input.events)
+      return {
+        entryId: winner.id,
+        originId: origin.id,
+        liters: winner.liters,
+        producerId: winner.producerId,
+      }
+    })
+
+  for (const item of loose) {
+    if (item.producerId !== null) totalLiters += item.liters
+  }
+
+  return {
+    localities: [...byLocality.values()],
+    loose,
+    totalLiters,
+    recordedCount,
+    pendingCount,
+  }
+}
