@@ -4,16 +4,20 @@ import { uuidV7 } from '../common/ids'
 /** Whole litres only; a producer record may be 0 — "coletado · 0 L" is not "not visited" (F3/F7). */
 const liters = z.number().int().nonnegative()
 
-/** The calendar day of the run — the descriptive half of the (company, route, date, driver) tuple (C7). */
-export const collectionDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expected YYYY-MM-DD')
+/**
+ * The calendar day of the run — the descriptive half of the (company, route, date, driver) tuple (C7).
+ * `z.iso.date()` checks the calendar, not just the shape: `2026-02-30` is refused HERE as a 400,
+ * never by the Postgres `date` cast as a 500. It is encodable, so the response schemas may share it.
+ */
+export const collectionDate = z.iso.date()
 
 /**
- * Request-side only. `refine` is a CHECK, not a transform, so it stays encodable — but keep it out of
- * response schemas anyway: a response declares `z.string()` and the server formats with toISOString().
+ * Request-side only — responses declare `z.string()` and the server formats with toISOString().
+ * Strict ISO 8601 with a mandatory offset (`Z` or `±hh:mm`): the V8 fallback parser's accidents
+ * (`"120"`, `"2026"`, `"Jan 5 2026"`) are refused, because `occurred_at` dates the event and feeds
+ * the (producer, date) conflict grouping.
  */
-const isoTimestamp = z
-  .string()
-  .refine((value) => !Number.isNaN(Date.parse(value)), 'expected an ISO timestamp')
+const isoTimestamp = z.iso.datetime({ offset: true })
 
 /**
  * POST /v1/collection/runs — starts a run. The CLIENT mints `id` (uuidv7) and it IS the run id, so a

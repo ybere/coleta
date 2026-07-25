@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  correctEntry,
   PROBLEM_STATUS,
   problemCode,
   recordEntry,
@@ -7,6 +8,7 @@ import {
   resolveConflict,
   resolveLooseEntry,
   runDetailResult,
+  setRunDelivery,
   startRun,
 } from '../src'
 
@@ -23,6 +25,35 @@ describe('collection commands', () => {
     expect(
       startRun.safeParse({ id: ID, route_id: OTHER, collection_date: '24/07/2026' }).success,
     ).toBe(false)
+  })
+
+  it('startRun refuses an id that is not a uuidv7', () => {
+    const rest = { route_id: OTHER, collection_date: '2026-07-24' }
+    expect(startRun.safeParse({ id: 'not-a-uuid', ...rest }).success).toBe(false)
+    // A well-formed uuidv4 is still refused — the version nibble must be 7.
+    expect(
+      startRun.safeParse({ id: '9f3e2a1b-aaaa-4b4e-89ab-1c2d3e4f5a01', ...rest }).success,
+    ).toBe(false)
+  })
+
+  it('collection_date must be a real calendar day, not merely the YYYY-MM-DD shape', () => {
+    const base = { id: ID, route_id: OTHER }
+    expect(startRun.safeParse({ ...base, collection_date: '2026-13-45' }).success).toBe(false)
+    expect(startRun.safeParse({ ...base, collection_date: '2026-02-30' }).success).toBe(false)
+    expect(startRun.safeParse({ ...base, collection_date: '2026-02-28' }).success).toBe(true)
+  })
+
+  it('occurred_at is a strict ISO timestamp — V8 fallback-parser dates are refused', () => {
+    const base = { id: ID, producer_id: OTHER, liters: 10 }
+    expect(recordEntry.safeParse({ ...base, occurred_at: '120' }).success).toBe(false)
+    expect(recordEntry.safeParse({ ...base, occurred_at: '2026' }).success).toBe(false)
+    expect(recordEntry.safeParse({ ...base, occurred_at: 'Jan 5 2026' }).success).toBe(false)
+    expect(recordEntry.safeParse({ ...base, occurred_at: '2026-07-24T10:00:00Z' }).success).toBe(
+      true,
+    )
+    expect(
+      recordEntry.safeParse({ ...base, occurred_at: '2026-07-24T10:00:00-03:00' }).success,
+    ).toBe(true)
   })
 
   it('a producer record accepts 0 litres but never a fraction or a negative', () => {
@@ -54,6 +85,20 @@ describe('collection commands', () => {
     expect(
       resolveLooseEntry.safeParse({ id: ID, action: 'link', producer_id: OTHER }).success,
     ).toBe(true)
+  })
+
+  it('a correction with liters 0 IS the delete (#22) — fractions and negatives never are', () => {
+    expect(correctEntry.safeParse({ id: ID, liters: 0 }).success).toBe(true)
+    expect(correctEntry.safeParse({ id: ID, liters: 250 }).success).toBe(true)
+    expect(correctEntry.safeParse({ id: ID, liters: -1 }).success).toBe(false)
+    expect(correctEntry.safeParse({ id: ID, liters: 2.5 }).success).toBe(false)
+  })
+
+  it('setRunDelivery states the end state as a real boolean', () => {
+    expect(setRunDelivery.safeParse({ delivered: true }).success).toBe(true)
+    expect(setRunDelivery.safeParse({ delivered: false }).success).toBe(true)
+    expect(setRunDelivery.safeParse({}).success).toBe(false)
+    expect(setRunDelivery.safeParse({ delivered: 'yes' }).success).toBe(false)
   })
 })
 
