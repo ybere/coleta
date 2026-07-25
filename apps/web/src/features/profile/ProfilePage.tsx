@@ -1,3 +1,4 @@
+import type { ProfileResult } from '@coleta/contracts'
 import { SdkError } from '@coleta/sdk'
 import { useRef } from 'react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -20,14 +21,66 @@ function messageFor(error: unknown): string {
   return 'Não foi possível concluir. Tente novamente.'
 }
 
+/**
+ * The lines under the avatar: the lane still running, the last lane having failed, and whatever the
+ * current mutation threw. They are independent — an upload can fail right after a previous one did.
+ */
+function PhotoNotices({
+  photoStatus,
+  error,
+}: {
+  photoStatus: ProfileResult['photo_status']
+  error: unknown
+}) {
+  return (
+    <>
+      {photoStatus === 'uploading' ? (
+        <p className="text-muted-foreground text-sm">Processando o envio…</p>
+      ) : null}
+      {photoStatus === 'failed' ? (
+        <p className="text-destructive text-sm">O último envio falhou. Tente de novo.</p>
+      ) : null}
+      {error ? <p className="text-destructive text-sm">{messageFor(error)}</p> : null}
+    </>
+  )
+}
+
+/**
+ * Send/replace, plus the remove that only exists once there is a photo to remove. They share one flex
+ * row of their own, so the card's column layout does not stack them.
+ */
+function PhotoActions({
+  hasPhoto,
+  uploading,
+  busy,
+  onPick,
+  onRemove,
+}: {
+  hasPhoto: boolean
+  uploading: boolean
+  busy: boolean
+  onPick: () => void
+  onRemove: () => void
+}) {
+  return (
+    <div className="flex gap-2">
+      <Button type="button" onClick={onPick} disabled={busy}>
+        {uploading ? 'Enviando…' : hasPhoto ? 'Trocar foto' : 'Enviar foto'}
+      </Button>
+      {hasPhoto ? (
+        <Button type="button" variant="outline" onClick={onRemove} disabled={busy}>
+          Remover
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
 export function ProfilePage() {
   const { data: profile, isPending } = useProfile()
   const upload = useUploadPhoto()
   const remove = useDeletePhoto()
   const fileInput = useRef<HTMLInputElement>(null)
-
-  const busy = upload.isPending || remove.isPending
-  const error = upload.error ?? remove.error
 
   const onPick = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -52,13 +105,7 @@ export function ProfilePage() {
           <AvatarFallback className="text-xl">{profile.initials}</AvatarFallback>
         </Avatar>
 
-        {profile.photo_status === 'uploading' ? (
-          <p className="text-muted-foreground text-sm">Processando o envio…</p>
-        ) : null}
-        {profile.photo_status === 'failed' ? (
-          <p className="text-destructive text-sm">O último envio falhou. Tente de novo.</p>
-        ) : null}
-        {error ? <p className="text-destructive text-sm">{messageFor(error)}</p> : null}
+        <PhotoNotices photoStatus={profile.photo_status} error={upload.error ?? remove.error} />
 
         {/* Hidden input driven by the button — the browser file picker with an image-only filter. */}
         <input
@@ -69,16 +116,13 @@ export function ProfilePage() {
           onChange={onPick}
         />
 
-        <div className="flex gap-2">
-          <Button type="button" onClick={() => fileInput.current?.click()} disabled={busy}>
-            {upload.isPending ? 'Enviando…' : profile.photo_url ? 'Trocar foto' : 'Enviar foto'}
-          </Button>
-          {profile.photo_url ? (
-            <Button type="button" variant="outline" onClick={() => remove.mutate()} disabled={busy}>
-              Remover
-            </Button>
-          ) : null}
-        </div>
+        <PhotoActions
+          hasPhoto={Boolean(profile.photo_url)}
+          uploading={upload.isPending}
+          busy={upload.isPending || remove.isPending}
+          onPick={() => fileInput.current?.click()}
+          onRemove={() => remove.mutate()}
+        />
       </CardContent>
     </Card>
   )
