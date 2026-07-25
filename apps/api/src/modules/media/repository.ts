@@ -1,7 +1,7 @@
 import type { MediaStatus } from '@coleta/contracts'
 import { and, eq } from 'drizzle-orm'
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
-import type { NewMedia } from './schema'
+import type { Media, NewMedia } from './schema'
 import { media } from './schema'
 
 /** Drizzle handle over a schema-less postgres-js connection. Matches `drizzle(sql)` from `createDb`. */
@@ -12,7 +12,7 @@ export type Db = PostgresJsDatabase<Record<string, unknown>>
  * multi-row version appends — the service does NOT wrap them in a transaction: the primary key on `id`
  * is the idempotency guard, and completion's storage HEAD stays OUTSIDE any open transaction.
  */
-export interface MediaPatch {
+interface MediaPatch {
   name?: string
   status?: MediaStatus
   /** The server-minted storage key, written when the upload lane is opened. */
@@ -23,18 +23,32 @@ export interface MediaPatch {
 }
 
 /**
+ * The single tenant-scoped "one media row by id" lookup, shared by the write side (`mediaRepository`)
+ * and the read side (`mediaQueries`). It lives HERE because `queries.ts` already depends on this module
+ * for `Db`, so importing it there keeps the existing direction (read model → repository) instead of
+ * inverting it or adding a third module both would have to know about.
+ */
+export async function findMediaRow(
+  db: Db,
+  companyId: string,
+  id: string,
+): Promise<Media | undefined> {
+  const rows = await db
+    .select()
+    .from(media)
+    .where(and(eq(media.id, id), eq(media.companyId, companyId)))
+    .limit(1)
+  return rows[0]
+}
+
+/**
  * Tenant-scoped media data access bound to `db`. Every method filters by `companyId`, so a cross-tenant
  * id simply matches no row — the same isolation catalog relies on.
  */
 export function mediaRepository(db: Db) {
   return {
-    async findItem(companyId: string, id: string) {
-      const rows = await db
-        .select()
-        .from(media)
-        .where(and(eq(media.id, id), eq(media.companyId, companyId)))
-        .limit(1)
-      return rows[0]
+    findItem(companyId: string, id: string) {
+      return findMediaRow(db, companyId, id)
     },
 
     async insertItem(values: NewMedia) {

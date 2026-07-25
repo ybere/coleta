@@ -16,7 +16,7 @@ import { mediaRepository } from './repository'
  * answers 200 with the existing item instead of 201 — a retried registration from the offline outbox is
  * a success, not a conflict (ADR-0008).
  */
-export interface CreateOutcome {
+interface CreateOutcome {
   created: boolean
 }
 

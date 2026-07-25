@@ -5,7 +5,7 @@ import type { StoragePort, StoredObject } from './port'
 /** ~1h — how long a client has to PUT the bytes. On expiry the caller re-opens the lane for a fresh URL. */
 const UPLOAD_URL_TTL_SECONDS = 60 * 60
 
-export interface UploadTarget {
+interface UploadTarget {
   /** The server-minted, STORED object key. The consumer persists this alongside a status. */
   key: string
   /** The presigned PUT the client uploads bytes to directly. */

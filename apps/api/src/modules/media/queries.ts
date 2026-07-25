@@ -1,6 +1,7 @@
 import type { MediaAsset, MediaAssetsQuery, MediaAssetsResult } from '@coleta/contracts'
 import { and, asc, eq, gt, ilike, type SQL } from 'drizzle-orm'
 import type { Db } from './repository'
+import { findMediaRow } from './repository'
 import type { Media } from './schema'
 import { media } from './schema'
 
@@ -36,12 +37,7 @@ function toDto(row: Media): MediaAsset {
 export function mediaQueries(db: Db) {
   return {
     async getItem(companyId: string, id: string): Promise<MediaAsset | undefined> {
-      const rows = await db
-        .select()
-        .from(media)
-        .where(and(eq(media.id, id), eq(media.companyId, companyId)))
-        .limit(1)
-      const row = rows[0]
+      const row = await findMediaRow(db, companyId, id)
       return row ? toDto(row) : undefined
     },
 
