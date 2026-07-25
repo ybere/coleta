@@ -1,6 +1,7 @@
 import { createAccessClient } from './access'
 import { createAuthClient } from './auth'
 import { createCatalogClient } from './catalog'
+import { createCollectionClient } from './collection'
 import { createCompaniesClient } from './companies'
 import { createHttp, type SdkConfig } from './http'
 import { createMediaClient } from './media'
@@ -10,6 +11,7 @@ export function createSdk(config: SdkConfig) {
   const http = createHttp(config)
   return {
     catalog: createCatalogClient(http),
+    collection: createCollectionClient(http),
     routes: createRoutesClient(http),
     auth: createAuthClient(http),
     access: createAccessClient(http),
@@ -21,6 +23,7 @@ export function createSdk(config: SdkConfig) {
 }
 export type Sdk = ReturnType<typeof createSdk>
 export type { CatalogClient } from './catalog'
+export type { CollectionClient } from './collection'
 export type { CompaniesClient } from './companies'
 export type { SdkConfig } from './http'
 export { SdkError } from './http'
