@@ -333,3 +333,5 @@ export function createCollectionService(db: Db) {
     },
   }
 }
+
+export type CollectionService = ReturnType<typeof createCollectionService>
