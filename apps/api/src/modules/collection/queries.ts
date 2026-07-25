@@ -1,6 +1,6 @@
 import type { RunDetailResult, RunsListParams, RunsListResult } from '@coleta/contracts'
 import { type LedgerEvent, projectRun, summarizeRun } from '@coleta/core'
-import { and, desc, eq, inArray, type SQL, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, type SQL, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import type { Db } from '../catalog/repository'
 import { users } from '../identity/schema'
@@ -37,22 +37,28 @@ export function collectionQueries(db: Db) {
   /** Every event that can influence the given days: the runs' own, and whatever replaced any of them. */
   const eventsTouching = async (companyId: string, dates: string[]) => {
     if (dates.length === 0) return []
-    return db
-      .select({
-        id: collectionEvents.id,
-        runId: collectionEvents.runId,
-        producerId: collectionEvents.producerId,
-        liters: collectionEvents.liters,
-        supersedesIds: collectionEvents.supersedesIds,
-        origin: collectionEvents.origin,
-      })
-      .from(collectionEvents)
-      .where(
-        and(
-          eq(collectionEvents.companyId, companyId),
-          inArray(collectionEvents.collectionDate, dates),
-        ),
-      )
+    return (
+      db
+        .select({
+          id: collectionEvents.id,
+          runId: collectionEvents.runId,
+          producerId: collectionEvents.producerId,
+          liters: collectionEvents.liters,
+          supersedesIds: collectionEvents.supersedesIds,
+          origin: collectionEvents.origin,
+        })
+        .from(collectionEvents)
+        .where(
+          and(
+            eq(collectionEvents.companyId, companyId),
+            inArray(collectionEvents.collectionDate, dates),
+          ),
+        )
+        // The projection preserves the order it is handed, so the loose queue's order is this one.
+        // uuidv7 means ordering by id is ordering by capture — and an unordered read would let the
+        // same screen come back in a different order on the next load.
+        .orderBy(asc(collectionEvents.id))
+    )
   }
 
   return {
@@ -172,7 +178,11 @@ export function collectionQueries(db: Db) {
             localityName: runSnapshotProducers.localityName,
           })
           .from(runSnapshotProducers)
-          .where(eq(runSnapshotProducers.runId, runId)),
+          .where(eq(runSnapshotProducers.runId, runId))
+          // `projectRun` groups localities in the order it meets them and keeps the producers in
+          // the order given, so THIS is the order of tela 10's rows. The frozen roster has no
+          // position column of its own, and an unordered read would reshuffle the screen at random.
+          .orderBy(asc(runSnapshotProducers.localityName), asc(runSnapshotProducers.producerName)),
         eventsTouching(companyId, [row.collectionDate]),
         // The driver's ORIGINAL loose events — where the note and the capture time live.
         db

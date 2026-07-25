@@ -1,3 +1,8 @@
+/**
+ * The cases share ONE container and ONE seeded catalog, and they run in file order against a ledger
+ * they keep appending to — so the order of the cases is significant. A case that finalises a run, or
+ * resolves a conflict for a producer, changes what the cases below it read.
+ */
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
@@ -130,6 +135,10 @@ describe('collection queries (runs list and run detail)', () => {
     expect(detail?.recorded_count).toBe(1)
     expect(detail?.pending_count).toBe(1)
 
+    // Ordered by locality name and then producer name — the table has no position column, so without
+    // an explicit ORDER BY the screen's row order is whatever postgres felt like returning.
+    expect(detail?.localities.map((locality) => locality.locality_name)).toEqual(['Loc A', 'Loc B'])
+
     const rows = detail?.localities.flatMap((locality) => locality.producers) ?? []
     expect(rows.find((row) => row.producer_id === PROD_A1)).toMatchObject({
       liters: 120,
@@ -151,8 +160,8 @@ describe('collection queries (runs list and run detail)', () => {
       const producerIds = (detail?.localities ?? [])
         .flatMap((locality) => locality.producers)
         .map((producer) => producer.producer_id)
-      expect(producerIds.sort()).toEqual([PROD_A1, PROD_A2].sort())
-      expect(detail?.localities.map((locality) => locality.locality_name).sort()).toEqual([
+      expect(producerIds).toEqual([PROD_A1, PROD_A2])
+      expect(detail?.localities.map((locality) => locality.locality_name)).toEqual([
         'Loc A',
         'Loc B',
       ])
@@ -202,6 +211,14 @@ describe('collection queries (runs list and run detail)', () => {
       note: 'perto do Ipe',
     })
 
+    // A second one, so the ORDER the queue comes back in is asserted rather than assumed: uuidv7
+    // means ordering by id is ordering by capture.
+    const secondLooseId = uuidv7()
+    await service.recordLooseEntry(TENANT_A, DRIVER_USER, runId, {
+      id: secondLooseId,
+      liters: 30,
+    })
+
     let detail = await queries.runDetail(TENANT_A, runId)
     expect(detail?.total_liters).toBe(0)
     expect(detail?.loose_entries).toEqual([
@@ -209,6 +226,13 @@ describe('collection queries (runs list and run detail)', () => {
         entry_id: looseId,
         liters: 90,
         note: 'perto do Ipe',
+        occurred_at: expect.any(String),
+        producer_id: null,
+      },
+      {
+        entry_id: secondLooseId,
+        liters: 30,
+        note: null,
         occurred_at: expect.any(String),
         producer_id: null,
       },
@@ -226,6 +250,8 @@ describe('collection queries (runs list and run detail)', () => {
     expect(detail?.loose_entries[0]?.producer_id).toBe(PROD_C1)
     // The note and the capture time still come from the driver's ORIGINAL event.
     expect(detail?.loose_entries[0]?.note).toBe('perto do Ipe')
+    // The one still waiting keeps its place in the queue, and its litres stay out of the total.
+    expect(detail?.loose_entries[1]?.entry_id).toBe(secondLooseId)
   })
 
   it('an unknown or foreign run reads as null', async () => {
@@ -258,12 +284,53 @@ describe('collection queries (runs list and run detail)', () => {
     expect(summary?.driver.name).toBe('Driver One')
   })
 
+  it('the list and the detail print the SAME total for the same run', async () => {
+    const runId = await startedRun()
+    const first = uuidv7()
+    await service.recordEntry(TENANT_A, DRIVER_USER, runId, {
+      id: first,
+      producer_id: PROD_A1,
+      liters: 100,
+    })
+    // A re-record supersedes nothing, so the FIRST measurement is still correctable. Correcting the
+    // older of the two is what used to make the row and the screen disagree: the summary followed
+    // the re-record (120) while the projection followed the correction (90).
+    await service.recordEntry(TENANT_A, DRIVER_USER, runId, {
+      id: uuidv7(),
+      producer_id: PROD_A1,
+      liters: 120,
+    })
+    await service.correctEntry(TENANT_A, ADMIN_USER, first, { id: uuidv7(), liters: 90 })
+    // A linked loose collection too, so the cross-check covers both halves of the arithmetic.
+    const looseId = uuidv7()
+    await service.recordLooseEntry(TENANT_A, DRIVER_USER, runId, { id: looseId, liters: 20 })
+    await service.resolveLooseEntry(TENANT_A, ADMIN_USER, looseId, {
+      id: uuidv7(),
+      action: 'link',
+      producer_id: PROD_C1,
+    })
+
+    const detail = await queries.runDetail(TENANT_A, runId)
+    const summary = (await queries.listRuns(TENANT_A, { date: DAY })).items.find(
+      (item) => item.run_id === runId,
+    )
+    expect(summary?.total_liters).toBe(detail?.total_liters)
+    expect(summary?.recorded_count).toBe(detail?.recorded_count)
+    expect(detail?.total_liters).toBe(110)
+    expect(detail?.recorded_count).toBe(1)
+  })
+
   it('the list filters by day, route and status, and never crosses tenants', async () => {
-    await startedRun()
+    const finalized = await startedRun()
+    await service.finalizeRun(TENANT_A, finalized)
     expect((await queries.listRuns(TENANT_A, { date: '2026-01-01' })).items).toEqual([])
     expect((await queries.listRuns(TENANT_B, { date: DAY })).items).toEqual([])
     expect((await queries.listRuns(TENANT_A, { route_id: uuidv7() })).items).toEqual([])
+
     const byStatus = await queries.listRuns(TENANT_A, { date: DAY, status: 'finalized' })
+    // Both halves of a filter: the row that matches is PRESENT, and no row that does not slipped in.
+    // Asserting only the second is vacuously true whenever the filter returns nothing at all.
+    expect(byStatus.items.map((item) => item.run_id)).toContain(finalized)
     expect(byStatus.items.every((item) => item.status === 'finalized')).toBe(true)
   })
 
