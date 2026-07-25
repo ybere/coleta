@@ -25,7 +25,10 @@ function Shell() {
         <Link to="/team" className="font-medium text-primary">
           Equipe
         </Link>
-        <span className="ml-auto">{company?.name}</span>
+        <Link to="/profile" className="ml-auto font-medium text-primary">
+          Perfil
+        </Link>
+        <span>{company?.name}</span>
         <button type="button" onClick={signOut}>
           Sair
         </button>

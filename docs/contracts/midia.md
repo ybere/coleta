@@ -121,9 +121,21 @@ redundante, e um segundo id ali seria um tenant que o token não autoriza. Mesmo
 
 ## Pendências conhecidas
 
-- **Objeto órfão no re-upload e no `failed`**: uma key nova é cunhada e a antiga não é removida; um
-  upload acima do cap chega ao bucket antes de ser marcado `failed`. Falta varredura de limpeza.
-- **Sem testes HTTP** das rotas de foto, logo e biblioteca — a cobertura é no nível de service.
+- **Órfãos legados no bucket**: o re-upload e o `failed` agora removem o objeto na hora (nos três
+  domínios — foto, logo e biblioteca), então novas keys não acumulam. Falta apenas uma **varredura** dos
+  objetos que já ficaram órfãos antes dessa limpeza existir.
+- **Cobertura HTTP**: `test/uploads-http.test.ts` cobre o **boundary de autorização** das três lanes
+  (sessão vs company-scope vs role admin) e um round-trip de ciclo de vida que prova a limpeza pelo HTTP;
+  os happy-paths exaustivos por rota seguem no nível de service.
+- **UI de logo da empresa (web e app)**: o backend e o SDK estão prontos — `sdk.companies.current()`,
+  `startLogoUpload`/`completeLogoUpload`/`deleteLogo` e a conveniência `uploadLogo(blob, ct)` — mas
+  **nenhuma tela consome `logo_url`/`logo_status` nem dispara o upload**. Falta a UI (admin-only) em
+  `apps/web` e `apps/mobile`, análoga à de foto de perfil (`features/profile` / `app/profile.tsx`),
+  reusando `Avatar` e o mesmo fluxo `uploads → PUT → completion`.
+- **UI da biblioteca de mídias**: `sdk.media.*` está pronto, mas a tela de listagem/curadoria/upload da
+  Biblioteca fica para depois.
+- **Busca de bytes de `GET /assets/:id/content` no cliente**: o 302 exige o header de auth, então um
+  `<img src>` simples não serve — precisa de estratégia própria quando a biblioteca ganhar UI.
 - **Biblioteca**: `used_by_routes_count` e o `DELETE → 409 media_in_use` dependem de Rotas referenciar
   mídia; `duration`/`thumbnail`/`tags` dependem de pipeline de processamento.
 - **Multipart resumível** — hoje é PUT pré-assinado único; retomar por chunk é aditivo.

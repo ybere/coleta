@@ -69,7 +69,8 @@ export function createCompanyService({ db, storage, now }: CompanyServiceDeps) {
      */
     async startLogoUpload(companyId: string, contentType: string) {
       if (!LOGO_CONTENT_TYPES.includes(contentType)) reject('unsupported media type')
-      await load(companyId)
+      // `load` already reads the row, so the previous key (about to be overwritten) is in hand.
+      const company = await load(companyId)
       const target = await files.mintUpload({
         folder: companyLogoFolder(companyId),
         contentType,
@@ -78,6 +79,8 @@ export function createCompanyService({ db, storage, now }: CompanyServiceDeps) {
         .update(companies)
         .set({ logoKey: target.key, logoStatus: 'uploading', updatedAt: now() })
         .where(eq(companies.id, companyId))
+      // Delete AFTER the row points at the new key — a re-upload never accumulates orphaned objects.
+      if (company.logoKey) await files.deleteObject(company.logoKey)
       return { upload_url: target.uploadUrl, expires_at: target.expiresAt.toISOString() }
     },
 
@@ -94,6 +97,9 @@ export function createCompanyService({ db, storage, now }: CompanyServiceDeps) {
         .update(companies)
         .set({ logoStatus: landed ? 'available' : 'failed', updatedAt: now() })
         .where(eq(companies.id, companyId))
+      // A landed-but-rejected object (empty or over the cap) is an orphan once the row is `failed` — remove
+      // it. Nothing to delete when it never landed (`object` is null).
+      if (!landed && object !== null) await files.deleteObject(company.logoKey)
       return buildDetail(companyId)
     },
 

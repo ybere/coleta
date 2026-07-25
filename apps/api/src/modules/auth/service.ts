@@ -429,6 +429,13 @@ export function createAuthService({
      */
     async startPhotoUpload(userId: string, contentType: string) {
       if (!AVATAR_CONTENT_TYPES.includes(contentType)) reject('unsupported media type')
+      // The key we are about to overwrite points at whatever a prior attempt left; capture it so the
+      // fresh lane does not orphan it.
+      const [existing] = await db
+        .select({ photoKey: users.photoKey })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1)
       const target = await files.mintUpload({
         folder: userPhotoFolder(userId),
         contentType,
@@ -437,6 +444,9 @@ export function createAuthService({
         .update(users)
         .set({ photoKey: target.key, photoStatus: 'uploading', updatedAt: now() })
         .where(eq(users.id, userId))
+      // Delete AFTER the row points at the new key — a failed delete leaves a stray object, never a row
+      // referencing one that is gone.
+      if (existing?.photoKey) await files.deleteObject(existing.photoKey)
       return { upload_url: target.uploadUrl, expires_at: target.expiresAt.toISOString() }
     },
 
@@ -454,6 +464,9 @@ export function createAuthService({
         .update(users)
         .set({ photoStatus: landed ? 'available' : 'failed', updatedAt: now() })
         .where(eq(users.id, userId))
+      // A landed-but-rejected object (empty or over the cap) is an orphan once the row is `failed` — remove
+      // it. Nothing to delete when it never landed (`object` is null).
+      if (!landed && object !== null) await files.deleteObject(user.photoKey)
       return buildProfile(userId, roles)
     },
 

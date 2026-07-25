@@ -10,9 +10,14 @@ import {
   type IssueAccessToken,
   issueAccessToken,
   myCompaniesResult,
+  type PhotoUploadGrant,
+  type ProfileResult,
+  photoUploadGrant,
   profileResult,
   type RequestOtp,
   requestOtp,
+  type StartPhotoUpload,
+  startPhotoUpload,
 } from '@coleta/contracts'
 import type { Http } from './http'
 
@@ -67,5 +72,30 @@ export function createAuthClient(http: Http) {
 
     /** Session-authenticated and cross-tenant — the Admin Web's entire silent refresh on boot. */
     myCompanies: () => http.get('/v1/auth/me/companies', undefined, myCompaniesResult),
+
+    /** Opens the avatar upload lane: validates the format, returns the presigned PUT and its expiry. */
+    startPhotoUpload: (cmd: StartPhotoUpload): Promise<PhotoUploadGrant> =>
+      http.post('/v1/auth/me/photo/uploads', startPhotoUpload.parse(cmd), photoUploadGrant),
+
+    /** Verifies the bytes landed and flips the photo to available/failed; answers with the fresh profile. */
+    completePhotoUpload: (): Promise<ProfileResult> =>
+      http.post('/v1/auth/me/photo/completion', undefined, profileResult),
+
+    deletePhoto: (): Promise<void> => http.del('/v1/auth/me/photo'),
+
+    /**
+     * The whole flow in one call for the UI: open the lane, PUT the bytes STRAIGHT to storage (the API
+     * never sees them), then verify and read the profile back. The presigned `upload_url` carries its own
+     * authorization, so `putBytes` sends none of ours.
+     */
+    async uploadPhoto(body: Blob | ArrayBuffer, contentType: string): Promise<ProfileResult> {
+      const grant = await http.post(
+        '/v1/auth/me/photo/uploads',
+        startPhotoUpload.parse({ content_type: contentType }),
+        photoUploadGrant,
+      )
+      await http.putBytes(grant.upload_url, body, contentType)
+      return http.post('/v1/auth/me/photo/completion', undefined, profileResult)
+    },
   }
 }

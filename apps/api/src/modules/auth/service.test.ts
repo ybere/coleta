@@ -522,6 +522,34 @@ describe('profile photo', () => {
     expect((await userRow())?.photoStatus).toBe('uploading')
   })
 
+  it('re-uploading deletes the previously landed object', async () => {
+    await seedUser()
+    await serviceAt(NOW).startPhotoUpload(USER, 'image/jpeg')
+    const first = (await userRow())?.photoKey as string
+    photoStorage.put(first, { size: 1000, contentType: 'image/jpeg' })
+    await serviceAt(NOW).completePhotoUpload(USER, [])
+
+    // The new lane orphans the old object — it must be removed, not left in the bucket forever.
+    await serviceAt(NOW).startPhotoUpload(USER, 'image/jpeg')
+
+    expect(photoStorage.deletes).toContain(first)
+    expect(photoStorage.has(first)).toBe(false)
+  })
+
+  it('deletes the landed object when completion fails it for exceeding the cap', async () => {
+    await seedUser()
+    await serviceAt(NOW).startPhotoUpload(USER, 'image/png')
+    const key = (await userRow())?.photoKey as string
+    // The oversize avatar DID land before the HEAD caught it — the failed branch must not orphan it.
+    photoStorage.put(key, { size: 20 * 1024 * 1024, contentType: 'image/png' })
+
+    await serviceAt(NOW).completePhotoUpload(USER, [])
+
+    expect((await userRow())?.photoStatus).toBe('failed')
+    expect(photoStorage.deletes).toContain(key)
+    expect(photoStorage.has(key)).toBe(false)
+  })
+
   it('deleting clears the pair and removes the object', async () => {
     await seedUser()
     await serviceAt(NOW).startPhotoUpload(USER, 'image/jpeg')

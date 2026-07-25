@@ -130,6 +130,22 @@ describe('media library service (key-based upload lane)', () => {
         'media not found',
       )
     })
+
+    it('deletes the previously minted object when the lane is re-opened', async () => {
+      const id = uuidv7()
+      await service.createItem(TENANT_A, { id, type: 'photo' })
+      await service.startUpload(TENANT_A, id, { content_type: 'image/jpeg', size: 1 * MB })
+      const firstKey = await keyOf(id)
+      storage.put(firstKey, { size: 1 * MB, contentType: 'image/jpeg' })
+
+      // Re-opening after the presigned URL expired mints a FRESH key; the old object must not linger.
+      await service.startUpload(TENANT_A, id, { content_type: 'image/jpeg', size: 1 * MB })
+      const secondKey = await keyOf(id)
+
+      expect(secondKey).not.toBe(firstKey)
+      expect(storage.deletes).toContain(firstKey)
+      expect(storage.has(firstKey)).toBe(false)
+    })
   })
 
   describe('completeUpload', () => {
@@ -164,6 +180,21 @@ describe('media library service (key-based upload lane)', () => {
       storage.put(await keyOf(id), { size: 50 * MB, contentType: 'image/jpeg' })
       await service.completeUpload(TENANT_A, id)
       expect((await rowOf(id))?.status).toBe('failed')
+    })
+
+    it('deletes the landed object when completion fails it for exceeding the cap', async () => {
+      const id = uuidv7()
+      await service.createItem(TENANT_A, { id, type: 'photo' })
+      await service.startUpload(TENANT_A, id, { content_type: 'image/jpeg', size: 3 * MB })
+      const key = await keyOf(id)
+      // The oversize object DID land before the truth was known — the failed branch must not orphan it.
+      storage.put(key, { size: 50 * MB, contentType: 'image/jpeg' })
+
+      await service.completeUpload(TENANT_A, id)
+
+      expect((await rowOf(id))?.status).toBe('failed')
+      expect(storage.deletes).toContain(key)
+      expect(storage.has(key)).toBe(false)
     })
 
     it('refuses completing an item whose upload lane was never opened', async () => {

@@ -12,11 +12,15 @@ const grant = (path: string, expiresInSeconds: number): PresignedUrl => ({
  */
 export function createFakeStorage() {
   const objects = new Map<string, StoredObject>()
+  // Every key `deleteObject` was asked to remove, in order — the unambiguous signal a cleanup test needs.
+  // `has(key) === false` alone cannot tell "deleted" from "never landed"; `deletes` records the intent.
+  const deletes: string[] = []
   const port: StoragePort = {
     createUploadUrl: async (input) => grant(`put/${input.key}`, input.expiresInSeconds),
     statObject: async (input) => objects.get(input.key) ?? null,
     createDownloadUrl: async (input) => grant(`get/${input.key}`, input.expiresInSeconds),
     deleteObject: async (input) => {
+      deletes.push(input.key)
       objects.delete(input.key)
     },
   }
@@ -25,5 +29,7 @@ export function createFakeStorage() {
     /** Simulate the client's PUT landing bytes in storage. */
     put: (key: string, object: StoredObject) => objects.set(key, object),
     has: (key: string) => objects.has(key),
+    /** The keys `deleteObject` was called with, in order — assert orphan cleanup against this. */
+    deletes,
   }
 }

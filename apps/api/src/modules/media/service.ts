@@ -73,6 +73,9 @@ export function createMediaService(deps: { db: Db; storage: StorageService }) {
         folder: companyMediaFolder(companyId),
         contentType: body.content_type,
       })
+      // Re-opening the lane (e.g. after the presigned URL expired) mints a FRESH key, orphaning whatever
+      // the previous attempt may have left. Delete it before overwriting, so a re-upload never accumulates.
+      if (item.key) await storage.deleteObject(item.key)
       await repo.updateItem(companyId, id, {
         status: 'uploading',
         key: target.key,
@@ -94,6 +97,9 @@ export function createMediaService(deps: { db: Db; storage: StorageService }) {
       const object = await storage.verifyObject(item.key)
       const policy = POLICY[item.type]
       if (!object || object.size === 0 || object.size > policy.maxSize) {
+        // An object that DID land but is empty or over the cap is an orphan the moment we fail the row —
+        // remove it here (nothing to delete when it never landed, i.e. `object` is null).
+        if (object) await storage.deleteObject(item.key)
         await repo.updateItem(companyId, id, { status: 'failed' })
         return
       }

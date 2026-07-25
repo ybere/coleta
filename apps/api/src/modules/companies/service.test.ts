@@ -110,6 +110,17 @@ describe('company logo', () => {
     expect((await service.completeLogoUpload(COMPANY)).logo_status).toBe('failed')
   })
 
+  it('deletes the landed object when completion fails it for exceeding the cap', async () => {
+    await service.startLogoUpload(COMPANY, 'image/jpeg')
+    const key = (await row())?.logoKey as string
+    // The oversize logo DID land before the HEAD caught it — the failed branch must not orphan it.
+    storage.put(key, { size: 10 * 1024 * 1024, contentType: 'image/jpeg' })
+
+    expect((await service.completeLogoUpload(COMPANY)).logo_status).toBe('failed')
+    expect(storage.deletes).toContain(key)
+    expect(storage.has(key)).toBe(false)
+  })
+
   it('refuses completing when no upload lane was ever opened', async () => {
     await expectRefusal(service.completeLogoUpload(COMPANY), 'media not found')
   })
@@ -123,6 +134,19 @@ describe('company logo', () => {
     await service.startLogoUpload(COMPANY, 'image/png')
     expect((await row())?.logoKey).not.toBe(first)
     expect((await row())?.logoStatus).toBe('uploading')
+  })
+
+  it('re-uploading deletes the previously landed object', async () => {
+    await service.startLogoUpload(COMPANY, 'image/png')
+    const first = (await row())?.logoKey as string
+    storage.put(first, { size: 1000, contentType: 'image/png' })
+    await service.completeLogoUpload(COMPANY)
+
+    // The new lane orphans the old object — it must be removed, not left in the bucket forever.
+    await service.startLogoUpload(COMPANY, 'image/png')
+
+    expect(storage.deletes).toContain(first)
+    expect(storage.has(first)).toBe(false)
   })
 
   it('deleting clears the pair and removes the object', async () => {

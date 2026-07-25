@@ -53,6 +53,13 @@ export interface Http {
   /** For the 202/204 answers that carry no representation: request the OTP, resend an invite, log out. */
   postVoid(path: string, body?: unknown): Promise<void>
   del(path: string, query?: Record<string, unknown>): Promise<void>
+  /**
+   * Uploads raw bytes to an ABSOLUTE presigned URL (S3/MinIO) — the one request that bypasses everything
+   * `send()` does: no `baseUrl`, no `authorization` header, no cookies, no JSON body, no 401-refresh. The
+   * storage signature IS the authorization, and attaching ours would break the signed request. The
+   * `contentType` must match what the presign was minted for, or the store rejects the PUT.
+   */
+  putBytes(url: string, body: Blob | ArrayBuffer, contentType: string): Promise<void>
   tokens: TokenStore
 }
 
@@ -190,6 +197,16 @@ export function createHttp(config: SdkConfig): Http {
     },
     async del(path, query) {
       return expectNoContent(await send(`${path}${toQueryString(query)}`, { method: 'DELETE' }))
+    },
+    async putBytes(url, body, contentType) {
+      // Direct fetch, NOT send(): an absolute URL, the caller's Content-Type, and none of our headers,
+      // baseUrl, credentials or refresh — the presigned signature is the only authorization.
+      const res = await fetch(url, {
+        method: 'PUT',
+        headers: { 'content-type': contentType },
+        body,
+      })
+      return expectNoContent(res)
     },
   }
 }
