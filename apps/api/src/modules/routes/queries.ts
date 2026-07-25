@@ -12,9 +12,10 @@ import { diffVersions } from '@coleta/core'
 import { and, asc, count, desc, eq, gt, inArray, lt, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import type { Db } from '../catalog/repository'
-import { localities, localityVersions, producers } from '../catalog/schema'
+import { localities, producers } from '../catalog/schema'
 import { memberships, users } from '../identity/schema'
 import { activeDriverMembershipWhere } from './repository'
+import { currentComposition, resolveRoster } from './roster'
 import { routeQualityTests, routes, routeVersions } from './schema'
 
 /** Keyset page size when the caller omits `limit`. The contract schema already caps `limit` at 200. */
@@ -67,22 +68,6 @@ async function activeProducerCounts(
  * `null` for an unknown or foreign route id (the HTTP layer maps that to 404).
  */
 export function routesQueries(db: Db) {
-  /** The route row joined to its CURRENT version's locality ids (LEFT JOIN — nullable-safe). */
-  const routeWithComposition = (companyId: string, routeId: string) =>
-    db
-      .select({
-        id: routes.id,
-        name: routes.name,
-        weekday: routes.weekday,
-        driverId: routes.driverId,
-        substituteDriverId: routes.substituteDriverId,
-        localityIds: routeVersions.localityIds,
-      })
-      .from(routes)
-      .leftJoin(routeVersions, eq(routeVersions.id, routes.currentVersionId))
-      .where(and(eq(routes.id, routeId), eq(routes.companyId, companyId)))
-      .limit(1)
-
   return {
     /**
      * Page of route summaries, keyset by `id` ASC (UUIDv7 ⇒ creation order). Counters ride sideways:
@@ -203,25 +188,28 @@ export function routesQueries(db: Db) {
     /** The model card: route row + driver/substitute names + current localities + quality summary. */
     async model(companyId: string, routeId: string): Promise<RouteModelResult | null> {
       const substituteUsers = alias(users, 'substitute_users')
-      const [row] = await db
-        .select({
-          name: routes.name,
-          weekday: routes.weekday,
-          driverId: routes.driverId,
-          driverName: users.name,
-          substituteId: substituteUsers.id,
-          substituteName: substituteUsers.name,
-          localityIds: routeVersions.localityIds,
-        })
-        .from(routes)
-        .innerJoin(users, eq(users.id, routes.driverId))
-        .leftJoin(substituteUsers, eq(substituteUsers.id, routes.substituteDriverId))
-        .leftJoin(routeVersions, eq(routeVersions.id, routes.currentVersionId))
-        .where(and(eq(routes.id, routeId), eq(routes.companyId, companyId)))
-        .limit(1)
+      // The card's own row and the composition are independent lookups — one round-trip.
+      const [rows, composition] = await Promise.all([
+        db
+          .select({
+            name: routes.name,
+            weekday: routes.weekday,
+            driverId: routes.driverId,
+            driverName: users.name,
+            substituteId: substituteUsers.id,
+            substituteName: substituteUsers.name,
+          })
+          .from(routes)
+          .innerJoin(users, eq(users.id, routes.driverId))
+          .leftJoin(substituteUsers, eq(substituteUsers.id, routes.substituteDriverId))
+          .where(and(eq(routes.id, routeId), eq(routes.companyId, companyId)))
+          .limit(1),
+        currentComposition(db, companyId, routeId),
+      ])
+      const [row] = rows
       if (!row) return null
 
-      const localityIds = row.localityIds ?? []
+      const localityIds = composition?.localityIds ?? []
       // Names, counts and the quality set are independent of each other — one round-trip.
       const [localityRows, producersByLocality, tests] = await Promise.all([
         localityIds.length > 0
@@ -334,33 +322,8 @@ export function routesQueries(db: Db) {
      * construction: locality versions only ever contain active producers).
      */
     async roster(companyId: string, routeId: string): Promise<RouteRosterResult | null> {
-      const [row] = await routeWithComposition(companyId, routeId)
-      if (!row) return null
-      const localityIds = row.localityIds ?? []
-      if (localityIds.length === 0) return { producers: [] }
-
-      const memberRows = await db
-        .select({ memberIds: localityVersions.memberIds })
-        .from(localities)
-        .innerJoin(localityVersions, eq(localityVersions.id, localities.currentVersionId))
-        .where(and(eq(localities.companyId, companyId), inArray(localities.id, localityIds)))
-      const memberIds = [...new Set(memberRows.flatMap((r) => r.memberIds))]
-      if (memberIds.length === 0) return { producers: [] }
-
-      const producerRows = await db
-        .select({
-          producer_id: producers.id,
-          name: producers.name,
-          locality_id: localities.id,
-          locality_name: localities.name,
-          active: producers.active,
-        })
-        .from(producers)
-        .innerJoin(localities, eq(localities.id, producers.localityId))
-        .where(and(eq(producers.companyId, companyId), inArray(producers.id, memberIds)))
-        .orderBy(asc(producers.id))
-
-      return { producers: producerRows }
+      const resolved = await resolveRoster(db, companyId, routeId)
+      return resolved ? { producers: resolved.producers } : null
     },
   }
 }
