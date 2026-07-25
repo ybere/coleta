@@ -229,9 +229,11 @@ export function createCollectionService(db: Db) {
     },
 
     /**
-     * The dairy's decision on a conflict (F9). It supersedes EVERY current measurement of the pair at
-     * once — which is why `supersedes_ids` is a list — and belongs to NO run: a typed value is nobody's
-     * measurement, and hosting it in one of the conflicting runs would be arbitrary.
+     * The dairy's decision on a conflict (F9). It supersedes EVERY current value of the pair at once —
+     * which is why `supersedes_ids` is a list — and belongs to NO run: a typed value is nobody's
+     * measurement, and hosting it in one of the conflicting runs would be arbitrary. Closing every
+     * value is what makes the decision STICK: one value stands for the pair afterwards, and asking
+     * again finds nothing to decide.
      *
      * When a measurement wins, its litres are read from the ROW, never from the payload: the client
      * chooses WHICH value, never WHAT value.
@@ -245,6 +247,11 @@ export function createCollectionService(db: Db) {
         const repo = collectionRepository(tx)
         if (await repo.findEvent(companyId, cmd.id)) return { created: false }
 
+        // Two different questions, two different sets. The PARTS decide whether there is a conflict at
+        // all and which value the dairy may choose — a run speaks with one voice. Every current VALUE
+        // is what the decision has to close: a run may hold more than one current event (`recordEntry`
+        // asks only the snapshot and idempotency), and leaving the earlier one standing would put its
+        // run straight back into the count — the pair would re-open with nobody touching it.
         const values = await repo.currentValues(companyId, cmd.producer_id, cmd.collection_date)
         const parts = currentParts(values)
         if (parts.length < 2) reject('no conflict for this producer and date')
@@ -268,7 +275,7 @@ export function createCollectionService(db: Db) {
           liters,
           origin: 'admin',
           authorId,
-          supersedesIds: parts.map((row) => row.id),
+          supersedesIds: values.map((row) => row.id),
           occurredAt: new Date(),
         })
         return { created: true }

@@ -345,7 +345,13 @@ describe('collection service (admin ledger)', () => {
     expect([...(resolution?.supersedesIds ?? [])].sort()).toEqual([staleCorrection, rival].sort())
   })
 
-  it('inside a run the LAST measurement is the current one — the driver corrects by recording again', async () => {
+  /**
+   * A run may legitimately hold more than one CURRENT event: `recordEntry` asks only the snapshot and
+   * idempotency, so a driver who records twice leaves two rows that supersede nothing. Only the last
+   * of them is that run's answer — but the resolution has to close them ALL, or the leftover keeps
+   * standing as its run's part and the pair goes straight back into conflict with nobody touching it.
+   */
+  it('resolving closes EVERY current value, so the pair does not re-open by itself', async () => {
     const day = nextDay()
     const runOne = await startedRun(day)
     const runTwo = await startedRun(day, SECOND_DRIVER)
@@ -379,7 +385,136 @@ describe('collection service (admin ledger)', () => {
       .select()
       .from(collectionEvents)
       .where(eq(collectionEvents.id, resolutionId))
-    expect([...(resolution?.supersedesIds ?? [])].sort()).toEqual([secondTry, rival].sort())
+    expect([...(resolution?.supersedesIds ?? [])].sort()).toEqual(
+      [firstTry, secondTry, rival].sort(),
+    )
+    // The decision holds: one value stands for the pair, and asking again finds nothing to decide.
+    expect((await currentValuesOf(PROD_A2, day)).map((row) => row.id)).toEqual([resolutionId])
+    await expectRefusal(
+      service.resolveConflict(TENANT_A, ADMIN_USER, {
+        id: uuidv7(),
+        producer_id: PROD_A2,
+        collection_date: day,
+        liters: 240,
+      }),
+      'no conflict for this producer and date',
+    )
+  })
+
+  /**
+   * Closing every value does NOT mean every value is choosable. A run speaks with one voice — its last
+   * measurement — so that is what the dairy may pick, and the earlier try of the same run is not on
+   * offer even though the resolution will supersede it too.
+   */
+  it("a run's answer is its LAST measurement — the driver corrects by recording again", async () => {
+    const day = nextDay()
+    const runOne = await startedRun(day)
+    const runTwo = await startedRun(day, SECOND_DRIVER)
+    const firstTry = uuidv7()
+    const secondTry = uuidv7()
+    const rival = uuidv7()
+    await service.recordEntry(TENANT_A, DRIVER_USER, runOne, {
+      id: firstTry,
+      producer_id: PROD_A2,
+      liters: 300,
+    })
+    await service.recordEntry(TENANT_A, DRIVER_USER, runOne, {
+      id: secondTry,
+      producer_id: PROD_A2,
+      liters: 250,
+    })
+    await service.recordEntry(TENANT_A, SECOND_DRIVER, runTwo, {
+      id: rival,
+      producer_id: PROD_A2,
+      liters: 230,
+    })
+
+    await expectRefusal(
+      service.resolveConflict(TENANT_A, ADMIN_USER, {
+        id: uuidv7(),
+        producer_id: PROD_A2,
+        collection_date: day,
+        source_entry_id: firstTry,
+      }),
+      'source entry is not part of this conflict',
+    )
+
+    const resolutionId = uuidv7()
+    await service.resolveConflict(TENANT_A, ADMIN_USER, {
+      id: resolutionId,
+      producer_id: PROD_A2,
+      collection_date: day,
+      source_entry_id: secondTry,
+    })
+    const [resolution] = await db
+      .select()
+      .from(collectionEvents)
+      .where(eq(collectionEvents.id, resolutionId))
+    expect(resolution?.liters).toBe(250)
+  })
+
+  /**
+   * `correctEntry` does NOT share the defect above: it supersedes the event it NAMES and stays inside
+   * that run, so it can never add a part to the pair — whatever it leaves current belongs to a run that
+   * still speaks with one voice.
+   */
+  it('a correction never adds a part to the pair', async () => {
+    const day = nextDay()
+    const runId = await startedRun(day)
+    const firstTry = uuidv7()
+    const secondTry = uuidv7()
+    await service.recordEntry(TENANT_A, DRIVER_USER, runId, {
+      id: firstTry,
+      producer_id: PROD_A1,
+      liters: 300,
+    })
+    await service.recordEntry(TENANT_A, DRIVER_USER, runId, {
+      id: secondTry,
+      producer_id: PROD_A1,
+      liters: 250,
+    })
+    await service.correctEntry(TENANT_A, ADMIN_USER, secondTry, { id: uuidv7(), liters: 240 })
+    // Two current values left in that run — the untouched first try and the correction — and still
+    // exactly one part, so there is nothing to resolve.
+    expect(await currentValuesOf(PROD_A1, day)).toHaveLength(2)
+    await expectRefusal(
+      service.resolveConflict(TENANT_A, ADMIN_USER, {
+        id: uuidv7(),
+        producer_id: PROD_A1,
+        collection_date: day,
+        liters: 260,
+      }),
+      'no conflict for this producer and date',
+    )
+  })
+
+  /**
+   * Two current events in ONE run are not a conflict: a run is never in conflict with itself, whatever
+   * the driver typed and retyped. The conflict is between SOURCES, which is why a run is reduced to one
+   * part before anything is counted.
+   */
+  it('two measurements of the same run are not a conflict', async () => {
+    const day = nextDay()
+    const runId = await startedRun(day)
+    await service.recordEntry(TENANT_A, DRIVER_USER, runId, {
+      id: uuidv7(),
+      producer_id: PROD_A1,
+      liters: 300,
+    })
+    await service.recordEntry(TENANT_A, DRIVER_USER, runId, {
+      id: uuidv7(),
+      producer_id: PROD_A1,
+      liters: 250,
+    })
+    await expectRefusal(
+      service.resolveConflict(TENANT_A, ADMIN_USER, {
+        id: uuidv7(),
+        producer_id: PROD_A1,
+        collection_date: day,
+        liters: 260,
+      }),
+      'no conflict for this producer and date',
+    )
   })
 
   it('a chosen measurement carries ITS litres, not a number the client sent', async () => {
