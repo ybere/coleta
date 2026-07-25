@@ -75,12 +75,20 @@ export function createHttp(config: SdkConfig): Http {
    * an EXPIRED access token in the store would outrank the perfectly valid session on native, and the
    * refresh itself would 401 forever.
    */
-  const headers = (path: string): Record<string, string> => {
+  const headers = (path: string, hasBody: boolean): Record<string, string> => {
     const bearer = path.startsWith('/v1/auth')
       ? tokens.getSessionToken() // undefined on the web — the httpOnly cookie rides along instead
       : tokens.getAccessToken()
     return {
-      'content-type': 'application/json',
+      /**
+       * ONLY when a body is actually being sent. The header is a claim about the payload, and Fastify
+       * enforces it: a request that announces application/json and carries nothing is refused with
+       * 400 FST_ERR_CTP_EMPTY_JSON_BODY by the content-type parser, BEFORE any handler or guard runs.
+       * That is every `del`, every `postVoid` without a body, and every `post(path, undefined, …)` —
+       * the logout among them. Sending `{}` from the call sites would not be the same fix: an empty
+       * object is a body, and a route whose schema forbids one would then reject it.
+       */
+      ...(hasBody ? { 'content-type': 'application/json' } : {}),
       'x-client-type': clientType,
       ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
     }
@@ -106,7 +114,7 @@ export function createHttp(config: SdkConfig): Http {
 
     const res = await fetch(`${config.baseUrl}${REFRESH_PATH}`, {
       method: 'POST',
-      headers: headers(REFRESH_PATH), // the SESSION credential — see headers()
+      headers: headers(REFRESH_PATH, true), // the SESSION credential — see headers()
       credentials: 'include',
       body: JSON.stringify({ company_id: companyId }),
     })
@@ -154,7 +162,10 @@ export function createHttp(config: SdkConfig): Http {
   async function send(path: string, init: RequestInit, retry = true): Promise<Response> {
     const res = await fetch(`${config.baseUrl}${path}`, {
       ...init,
-      headers: headers(path),
+      // `init.body` is the single source of truth for whether a content-type may be claimed. Deriving it
+      // here rather than at each verb keeps `get`, `del` and a bodiless `postVoid` correct for free —
+      // note `write()` passes JSON.stringify(undefined), which IS undefined, so those land here too.
+      headers: headers(path, init.body !== undefined),
       credentials: 'include',
     })
     if (res.status === 401 && retry && path !== REFRESH_PATH && (await refresh())) {

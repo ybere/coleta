@@ -72,16 +72,44 @@ describe('http', () => {
     expect(init.body).toBeUndefined()
   })
 
-  it('sends a JSON content-type on every method — the API speaks nothing else', async () => {
-    for (const { name } of BODY_METHODS) {
+  /**
+   * The content-type header is a claim about the payload, so it is sent exactly when there IS one.
+   * Announcing application/json over an empty body makes Fastify refuse the request with
+   * 400 FST_ERR_CTP_EMPTY_JSON_BODY at the parser, before any handler or guard runs — which broke
+   * logout, every delete, and every completion endpoint.
+   *
+   * These cases stub `fetch`, so they pin the IMPLEMENTATION (which headers we build) and can never
+   * observe what a server does with them. The behaviour is covered end to end, over a real socket,
+   * by apps/api/test/sdk-transport.test.ts.
+   */
+  describe('content-type', () => {
+    const contentTypeOf = async (call: (http: Http) => Promise<unknown>) => {
       const fetch = stubFetch()
-      await createHttp({ baseUrl: BASE })[name]('/x', { a: 1 }, ok)
-      expect(sentHeaders(fetch)['content-type']).toBe('application/json')
-      vi.unstubAllGlobals()
+      await call(createHttp({ baseUrl: BASE }))
+      return sentHeaders(fetch)['content-type']
     }
-    const fetch = stubFetch()
-    await createHttp({ baseUrl: BASE }).get('/x', undefined, ok)
-    expect(sentHeaders(fetch)['content-type']).toBe('application/json')
+
+    it('is sent when a body goes with it', async () => {
+      for (const { name } of BODY_METHODS) {
+        expect(await contentTypeOf((http) => http[name]('/x', { a: 1 }, ok))).toBe(
+          'application/json',
+        )
+        vi.unstubAllGlobals()
+      }
+      expect(await contentTypeOf((http) => http.postVoid('/x', { a: 1 }))).toBe('application/json')
+    })
+
+    it('is omitted when there is no body', async () => {
+      expect(await contentTypeOf((http) => http.get('/x', undefined, ok))).toBeUndefined()
+      vi.unstubAllGlobals()
+      expect(await contentTypeOf((http) => http.postVoid('/x'))).toBeUndefined()
+      vi.unstubAllGlobals()
+      expect(await contentTypeOf((http) => http.del('/x'))).toBeUndefined()
+      vi.unstubAllGlobals()
+      // The larger half of the bug: `write()` stringifies undefined to undefined, so this POST is
+      // just as bodiless as a `del` — completion endpoints and collection finalize/reopen all land here.
+      expect(await contentTypeOf((http) => http.post('/x', undefined, ok))).toBeUndefined()
+    })
   })
 })
 
