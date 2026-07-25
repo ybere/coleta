@@ -279,6 +279,16 @@ export function collectionQueries(db: Db) {
       }
     },
 
+    /** The run an event belongs to — what a correction needs in order to answer with the run detail. */
+    async runOfEntry(companyId: string, entryId: string): Promise<string | null> {
+      const [row] = await db
+        .select({ runId: collectionEvents.runId })
+        .from(collectionEvents)
+        .where(and(eq(collectionEvents.id, entryId), eq(collectionEvents.companyId, companyId)))
+        .limit(1)
+      return row?.runId ?? null
+    },
+
     /**
      * The open conflicts (tela 26): (producer, date) pairs carrying two or more current PARTS (C3).
      * Two measurements inside ONE run are not a conflict — there the last one wins — so a run

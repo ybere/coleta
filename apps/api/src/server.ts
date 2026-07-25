@@ -17,6 +17,7 @@ import { type AuthModuleOptions, authModule } from './modules/auth'
 import { devAuthModule } from './modules/auth/dev'
 import { catalogPlugin } from './modules/catalog'
 import type { Db } from './modules/catalog/repository'
+import { collectionPlugin } from './modules/collection'
 import { companiesPlugin } from './modules/companies'
 import { createSessionAuthenticator } from './modules/identity/session-authenticator'
 import { mediaPlugin } from './modules/media'
@@ -137,6 +138,7 @@ export function buildApp(opts: {
     })
     app.register(catalogPlugin, { prefix: '/v1/catalog', db: opts.db })
     app.register(routesPlugin, { prefix: '/v1/routes', db: opts.db })
+    app.register(collectionPlugin, { prefix: '/v1/collection', db: opts.db })
     // Media routes always register when there is a database; without a configured store they answer with
     // a loud failure rather than a silent one (see `unconfiguredStorage`).
     app.register(mediaPlugin, {
