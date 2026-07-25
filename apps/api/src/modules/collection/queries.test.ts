@@ -565,12 +565,7 @@ describe('collection queues (open conflicts and pending loose collections)', () 
     expect(ids).not.toContain(discarded)
   })
 
-  it('both queues are tenant-scoped', async () => {
-    expect((await queries.listConflicts(TENANT_B, {})).items).toEqual([])
-    expect((await queries.listLooseEntries(TENANT_B, {})).items).toEqual([])
-  })
-
-  it('the queues page by keyset, size the badge over the WHOLE queue, and refuse a garbage cursor', async () => {
+  it('the loose queue pages by keyset, sizes the badge over the WHOLE queue, and refuses a garbage cursor', async () => {
     const runId = await startedRun(service)
     await service.recordLooseEntry(TENANT_A, DRIVER_USER, runId, { id: uuidv7(), liters: 15 })
     await service.recordLooseEntry(TENANT_A, DRIVER_USER, runId, { id: uuidv7(), liters: 25 })
@@ -604,5 +599,130 @@ describe('collection queues (open conflicts and pending loose collections)', () 
         code: 'validation failed',
       })
     }
+  })
+
+  it('both queues are tenant-scoped', async () => {
+    // The state is built HERE, on purpose. An empty answer for TENANT_B proves nothing unless TENANT_A
+    // has something to leak at that very moment — and by this point in the file its conflicts queue can
+    // be empty, which would let this case pass with the company filter deleted from the query.
+    const runOne = await startedRun(service)
+    const runTwo = await startedRun(service, SECOND_DRIVER)
+    await service.recordEntry(TENANT_A, DRIVER_USER, runOne, {
+      id: uuidv7(),
+      producer_id: PROD_A2,
+      liters: 61,
+    })
+    await service.recordEntry(TENANT_A, SECOND_DRIVER, runTwo, {
+      id: uuidv7(),
+      producer_id: PROD_A2,
+      liters: 62,
+    })
+    const looseId = uuidv7()
+    await service.recordLooseEntry(TENANT_A, DRIVER_USER, runOne, { id: looseId, liters: 77 })
+
+    // The tenant that owns them sees both...
+    const mine = await queries.listConflicts(TENANT_A, {})
+    expect(mine.items.map((item) => item.producer.id)).toContain(PROD_A2)
+    expect(mine.pending_total).toBeGreaterThanOrEqual(1)
+    expect(
+      (await queries.listLooseEntries(TENANT_A, {})).items.map((row) => row.entry_id),
+    ).toContain(looseId)
+
+    // ...and the other sees nothing, which only means something because there IS something to see.
+    const foreignConflicts = await queries.listConflicts(TENANT_B, {})
+    const foreignLoose = await queries.listLooseEntries(TENANT_B, {})
+    expect(foreignConflicts.items).toEqual([])
+    expect(foreignLoose.items).toEqual([])
+    // The badges are tenant-scoped too: a counter that leaked would show a backlog nobody can open.
+    expect(foreignConflicts.pending_total).toBe(0)
+    expect(foreignLoose.pending_total).toBe(0)
+    expect(foreignLoose.pending_liters).toBe(0)
+  })
+
+  it('the conflicts queue pages by keyset and stops with a null cursor', async () => {
+    // A SECOND open pair, so page 2 is actually taken. With one pair the cursor is never encoded and
+    // `(collection_date, producer_id) < (?::date, ?::uuid)` never reaches postgres — a wrong cast or a
+    // flipped tuple there is a 500 on every page 2, and neither typecheck nor a one-page suite sees it.
+    // Both pairs share the day, so it is the producer half of the tuple that has to do the work.
+    const late = await startedRun(service)
+    await service.recordEntry(TENANT_A, DRIVER_USER, late, {
+      id: uuidv7(),
+      producer_id: PROD_A1,
+      liters: 199,
+    })
+
+    const first = await queries.listConflicts(TENANT_A, { limit: 1 })
+    expect(first.items).toHaveLength(1)
+    expect(first.next_cursor).not.toBeNull()
+    expect(first.pending_total).toBe(2)
+
+    const second = await queries.listConflicts(TENANT_A, {
+      limit: 1,
+      cursor: first.next_cursor ?? undefined,
+    })
+    expect(second.items).toHaveLength(1)
+    expect(second.items[0]?.producer.id).not.toBe(first.items[0]?.producer.id)
+    // Every measurement still arrives on page 2 — the second read is keyed off the page, not the query.
+    expect(second.items[0]?.measurements.length).toBeGreaterThanOrEqual(2)
+    // The badge sizes the QUEUE, not what is left of it, so it does not shrink as the client walks.
+    expect(second.pending_total).toBe(2)
+    // Walking to the end must terminate, not hand out an endless last page.
+    expect(second.next_cursor).toBeNull()
+
+    const whole = await queries.listConflicts(TENANT_A, { limit: 200 })
+    expect(whole.items.map((item) => item.producer.id).sort()).toEqual([PROD_A1, PROD_A2].sort())
+    expect(whole.next_cursor).toBeNull()
+  })
+
+  it('a resolution closes EVERY current value, so a resolved pair does not re-open by itself', async () => {
+    // Two measurements in ONE run: neither supersedes the other (`recordEntry` asks only the snapshot
+    // and idempotency), so the run holds two CURRENT events while contributing a single PART. A
+    // resolution that closed only the parts left the older one standing, and it stood as its run's part
+    // again the instant the decision landed — resolution + leftover = 2 parts, and the pair re-opened
+    // on tela 26 with nobody having touched it.
+    const runOne = await startedRun(service)
+    await service.recordEntry(TENANT_A, DRIVER_USER, runOne, {
+      id: uuidv7(),
+      producer_id: PROD_A2,
+      liters: 300,
+    })
+    await service.recordEntry(TENANT_A, DRIVER_USER, runOne, {
+      id: uuidv7(),
+      producer_id: PROD_A2,
+      liters: 310,
+    })
+    const runTwo = await startedRun(service, SECOND_DRIVER)
+    await service.recordEntry(TENANT_A, SECOND_DRIVER, runTwo, {
+      id: uuidv7(),
+      producer_id: PROD_A2,
+      liters: 290,
+    })
+
+    const open = await queries.listConflicts(TENANT_A, {})
+    expect(open.items.map((item) => item.producer.id)).toContain(PROD_A2)
+
+    await service.resolveConflict(TENANT_A, ADMIN_USER, {
+      id: uuidv7(),
+      producer_id: PROD_A2,
+      collection_date: DAY,
+      liters: 305,
+    })
+
+    // Out of the queue — and STAYING out is the half that regressed: the decision has to close every
+    // current value, not just the one that spoke for each run.
+    const after = await queries.listConflicts(TENANT_A, {})
+    expect(after.items.some((item) => item.producer.id === PROD_A2)).toBe(false)
+    // And the endpoint agrees with the queue that there is nothing left to decide.
+    await expect(
+      service.resolveConflict(TENANT_A, ADMIN_USER, {
+        id: uuidv7(),
+        producer_id: PROD_A2,
+        collection_date: DAY,
+        liters: 305,
+      }),
+    ).rejects.toMatchObject({
+      name: 'DomainError',
+      code: 'no conflict for this producer and date',
+    })
   })
 })
