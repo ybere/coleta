@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { currentEvents, type LedgerEvent, projectRun, type SnapshotProducer } from '../src'
+import {
+  currentEvents,
+  type LedgerEvent,
+  projectRun,
+  resolveValue,
+  type SnapshotProducer,
+} from '../src'
 
 const RUN = 'run-1'
 const OTHER_RUN = 'run-2'
@@ -44,6 +50,40 @@ describe('currentEvents', () => {
     ]
     expect(currentEvents(events).map((e) => e.id)).toEqual(['c'])
   })
+
+  it('an empty ledger has no current events', () => {
+    expect(currentEvents([])).toEqual([])
+  })
+
+  it('a supersedes pointing at an id that does not exist replaces nothing', () => {
+    const events = [
+      event({ id: 'e1', producerId: 'p1', liters: 100 }),
+      event({ id: 'e2', producerId: 'p1', liters: 90, origin: 'admin', supersedesIds: ['ghost'] }),
+    ]
+    expect(currentEvents(events).map((e) => e.id)).toEqual(['e1', 'e2'])
+  })
+})
+
+describe('resolveValue', () => {
+  it('two successors of the same event: the later id wins, whatever the array order', () => {
+    const base = event({ id: 'base', producerId: 'p1', liters: 100 })
+    const early = event({
+      id: 'b-early',
+      producerId: 'p1',
+      liters: 90,
+      origin: 'admin',
+      supersedesIds: ['base'],
+    })
+    const late = event({
+      id: 'z-late',
+      producerId: 'p1',
+      liters: 95,
+      origin: 'admin',
+      supersedesIds: ['base'],
+    })
+    expect(resolveValue(base, [base, late, early]).id).toBe('z-late')
+    expect(resolveValue(base, [base, early, late]).id).toBe('z-late')
+  })
 })
 
 describe('projectRun', () => {
@@ -78,6 +118,60 @@ describe('projectRun', () => {
     })
     expect(projection.localities[0]?.producers[0]).toMatchObject({ liters: 130, entryId: 'e2' })
     expect(projection.totalLiters).toBe(130)
+  })
+
+  it('recency is uuidv7 order, not array order', () => {
+    const projection = projectRun({
+      runId: RUN,
+      snapshot,
+      events: [
+        event({ id: 'e2', producerId: 'p1', liters: 130 }),
+        event({ id: 'e1', producerId: 'p1', liters: 100 }),
+      ],
+    })
+    expect(projection.localities[0]?.producers[0]).toMatchObject({ liters: 130, entryId: 'e2' })
+    expect(projection.totalLiters).toBe(130)
+  })
+
+  it('a conflict across runs is never auto-resolved (C3)', () => {
+    const projection = projectRun({
+      runId: RUN,
+      snapshot,
+      events: [
+        event({ id: 'mine', producerId: 'p1', liters: 245 }),
+        event({ id: 'theirs', producerId: 'p1', liters: 230, runId: OTHER_RUN }),
+      ],
+    })
+    expect(projection.localities[0]?.producers[0]).toMatchObject({
+      liters: 245,
+      entryId: 'mine',
+      replaced: false,
+    })
+    expect(projection.totalLiters).toBe(245)
+  })
+
+  it('a correction to zero is a real value, not an absence (F3)', () => {
+    const projection = projectRun({
+      runId: RUN,
+      snapshot,
+      events: [
+        event({ id: 'e1', producerId: 'p1', liters: 120 }),
+        event({ id: 'e2', producerId: 'p1', liters: 0, origin: 'admin', supersedesIds: ['e1'] }),
+      ],
+    })
+    expect(projection.localities[0]?.producers[0]).toMatchObject({ liters: 0, entryId: 'e2' })
+    expect(projection.localities[0]?.visited).toBe(true)
+    expect(projection.recordedCount).toBe(1)
+    expect(projection.totalLiters).toBe(0)
+  })
+
+  it('an empty ledger projects every producer as pending', () => {
+    const projection = projectRun({ runId: RUN, snapshot, events: [] })
+    expect(projection.totalLiters).toBe(0)
+    expect(projection.recordedCount).toBe(0)
+    expect(projection.pendingCount).toBe(3)
+    expect(projection.loose).toEqual([])
+    expect(projection.localities.every((locality) => !locality.visited)).toBe(true)
   })
 
   it('follows the chain into an admin value that lives in NO run (decision 5)', () => {

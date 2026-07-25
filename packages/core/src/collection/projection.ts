@@ -34,7 +34,11 @@ export interface RunProducerRow {
   /** null = never recorded. A recorded 0 is a value, not an absence (F3). */
   liters: number | null
   entryId: string | null
-  /** The run's own measurement was replaced — by a correction or by a conflict resolution. */
+  /**
+   * The winning value came from OUTSIDE the run — the chain left the run's own latest event, in
+   * practice through an admin conflict resolution (`runId: null`). An in-run correction is itself
+   * the run's latest event, so it shows `replaced: false`: this flag is NOT a "was corrected" badge.
+   */
   replaced: boolean
 }
 
@@ -82,11 +86,18 @@ export function latestPerProducer<T extends LedgerEvent>(events: T[]): Map<strin
  * Walks forward from an event to whatever replaced it, and from there to whatever replaced THAT. The
  * chain is finite because a successor is always minted after its predecessors, so it can never point
  * back — and the loop is bounded by the event count regardless, so a corrupt cycle cannot hang a read.
+ *
+ * When several events replace the SAME event, the one with the highest id wins — the same uuidv7
+ * recency rule as `latestPerProducer`, so the result never depends on the order the rows arrived in.
  */
 export function resolveValue<T extends LedgerEvent>(start: T, events: T[]): T {
   let current = start
   for (let hop = 0; hop < events.length; hop++) {
-    const successor = events.find((event) => event.supersedesIds.includes(current.id))
+    let successor: T | undefined
+    for (const event of events) {
+      if (!event.supersedesIds.includes(current.id)) continue
+      if (!successor || event.id > successor.id) successor = event
+    }
     if (!successor) return current
     current = successor
   }
