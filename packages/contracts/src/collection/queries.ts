@@ -92,8 +92,13 @@ export const conflictItem = z.object({
     z.object({
       entry_id: uuidV7,
       liters: z.number().int().nonnegative(),
-      driver: person,
-      route_name: z.string(),
+      /**
+       * Null when the part belongs to NO run — a conflict resolution the dairy typed (F9). It counts as
+       * a part of its own, so a late entry from a third run re-opens the pair; dropping it from the list
+       * to keep `driver` non-null would make the list contradict `pending_total`.
+       */
+      driver: person.nullable(),
+      route_name: z.string().nullable(),
       recorded_at: z.string(),
     }),
   ),

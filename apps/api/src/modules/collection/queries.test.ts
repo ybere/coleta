@@ -1,7 +1,11 @@
 /**
- * The cases share ONE container and ONE seeded catalog, and they run in file order against a ledger
- * they keep appending to — so the order of the cases is significant. A case that finalises a run, or
- * resolves a conflict for a producer, changes what the cases below it read.
+ * Inside a `describe`, the cases share ONE container and ONE seeded catalog, and they run in file order
+ * against a ledger they keep appending to — so the order of the cases is significant. A case that
+ * finalises a run, or resolves a conflict for a producer, changes what the cases below it read.
+ *
+ * The two describes do NOT share that ledger: `bootFixture` gives each its own. The queues are derived
+ * from every event ever written, so what a run case leaves behind is not extra pressure on a queue case,
+ * only noise it would have to spell out.
  */
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
 import { drizzle } from 'drizzle-orm/postgres-js'
@@ -38,23 +42,22 @@ const ROUTE_A = uuidv7()
 
 const DAY = '2026-07-24'
 
-describe('collection queries (runs list and run detail)', () => {
-  let container: StartedPostgreSqlContainer
-  let sql: ReturnType<typeof postgres>
-  let db: ReturnType<typeof drizzle>
-  let service: CollectionService
-  let routesService: ReturnType<typeof createRoutesService>
-  let queries: CollectionQueries
-
-  beforeAll(async () => {
-    container = await new PostgreSqlContainer('postgres:16-alpine').start()
-    const database = databaseConfigOf(container)
-    await runMigrations(database)
-    sql = postgres(database)
-    db = drizzle(sql)
-    service = createCollectionService(db)
-    routesService = createRoutesService(db)
-    queries = collectionQueries(db)
+/**
+ * One migrated container plus the world every case stands on: two tenants, three users, the catalog and
+ * the route the runs start from. Each `describe` boots its OWN, because the cases inside a describe are
+ * order-coupled — and the queue cases below need a ledger nobody has appended to yet, or the pairs they
+ * assert about arrive already carrying the measurements the run cases left behind.
+ */
+const bootFixture = async () => {
+  const container = await new PostgreSqlContainer('postgres:16-alpine').start()
+  const database = databaseConfigOf(container)
+  await runMigrations(database)
+  const sql = postgres(database)
+  const db = drizzle(sql)
+  const service = createCollectionService(db)
+  const routesService = createRoutesService(db)
+  const queries = collectionQueries(db)
+  {
     const catalog = createCatalogService(db)
 
     await db.insert(companies).values([
@@ -102,6 +105,37 @@ describe('collection queries (runs list and run detail)', () => {
       locality_ids: [LOC_A, LOC_B],
       quality: { tests: [] },
     })
+  }
+  return { container, sql, service, routesService, queries }
+}
+
+type Fixture = Awaited<ReturnType<typeof bootFixture>>
+
+/** A fresh started run — most cases need one and none of them care about its id. */
+const startedRun = async (service: CollectionService, driverId = DRIVER_USER): Promise<string> => {
+  const runId = uuidv7()
+  await service.startRun(TENANT_A, driverId, {
+    id: runId,
+    route_id: ROUTE_A,
+    collection_date: DAY,
+  })
+  return runId
+}
+
+describe('collection queries (runs list and run detail)', () => {
+  let container: StartedPostgreSqlContainer
+  let sql: ReturnType<typeof postgres>
+  let service: CollectionService
+  let routesService: ReturnType<typeof createRoutesService>
+  let queries: CollectionQueries
+
+  beforeAll(async () => {
+    const fixture: Fixture = await bootFixture()
+    container = fixture.container
+    sql = fixture.sql
+    service = fixture.service
+    routesService = fixture.routesService
+    queries = fixture.queries
   }, 180_000)
 
   afterAll(async () => {
@@ -109,19 +143,8 @@ describe('collection queries (runs list and run detail)', () => {
     await container?.stop()
   })
 
-  /** A fresh started run — most cases need one and none of them care about its id. */
-  const startedRun = async (driverId = DRIVER_USER): Promise<string> => {
-    const runId = uuidv7()
-    await service.startRun(TENANT_A, driverId, {
-      id: runId,
-      route_id: ROUTE_A,
-      collection_date: DAY,
-    })
-    return runId
-  }
-
   it('the detail lays the snapshot out by locality, telling zero from not-recorded (F3)', async () => {
-    const runId = await startedRun()
+    const runId = await startedRun(service)
     await service.recordEntry(TENANT_A, DRIVER_USER, runId, {
       id: uuidv7(),
       producer_id: PROD_A1,
@@ -151,7 +174,7 @@ describe('collection queries (runs list and run detail)', () => {
   })
 
   it('the detail reads the run OWN frozen snapshot, never the route current composition (§3.6)', async () => {
-    const runId = await startedRun()
+    const runId = await startedRun(service)
     // The route is recomposed AFTER the run started: LOC_B leaves it and LOC_C joins. A query that
     // resolved the roster live would drop Bia from this run and invent Cida into it.
     await routesService.setLocalities(TENANT_A, ROUTE_A, { locality_ids: [LOC_A, LOC_C] })
@@ -173,14 +196,14 @@ describe('collection queries (runs list and run detail)', () => {
   })
 
   it('the detail shows the dairy value after a conflict resolution, flagged as replaced', async () => {
-    const runId = await startedRun()
+    const runId = await startedRun(service)
     const mine = uuidv7()
     await service.recordEntry(TENANT_A, DRIVER_USER, runId, {
       id: mine,
       producer_id: PROD_A1,
       liters: 245,
     })
-    const otherRun = await startedRun(SECOND_DRIVER)
+    const otherRun = await startedRun(service, SECOND_DRIVER)
     await service.recordEntry(TENANT_A, SECOND_DRIVER, otherRun, {
       id: uuidv7(),
       producer_id: PROD_A1,
@@ -203,7 +226,7 @@ describe('collection queries (runs list and run detail)', () => {
   })
 
   it('a loose collection is listed apart and enters the total only once linked (C6)', async () => {
-    const runId = await startedRun()
+    const runId = await startedRun(service)
     const looseId = uuidv7()
     await service.recordLooseEntry(TENANT_A, DRIVER_USER, runId, {
       id: looseId,
@@ -255,13 +278,13 @@ describe('collection queries (runs list and run detail)', () => {
   })
 
   it('an unknown or foreign run reads as null', async () => {
-    const runId = await startedRun()
+    const runId = await startedRun(service)
     expect(await queries.runDetail(TENANT_B, runId)).toBeNull()
     expect(await queries.runDetail(TENANT_A, uuidv7())).toBeNull()
   })
 
   it('the list carries the day totals, the counters and the reopened flag', async () => {
-    const runId = await startedRun()
+    const runId = await startedRun(service)
     await service.recordEntry(TENANT_A, DRIVER_USER, runId, {
       id: uuidv7(),
       producer_id: PROD_A1,
@@ -285,7 +308,7 @@ describe('collection queries (runs list and run detail)', () => {
   })
 
   it('the list and the detail print the SAME total for the same run', async () => {
-    const runId = await startedRun()
+    const runId = await startedRun(service)
     const first = uuidv7()
     await service.recordEntry(TENANT_A, DRIVER_USER, runId, {
       id: first,
@@ -321,7 +344,7 @@ describe('collection queries (runs list and run detail)', () => {
   })
 
   it('the list filters by day, route and status, and never crosses tenants', async () => {
-    const finalized = await startedRun()
+    const finalized = await startedRun(service)
     await service.finalizeRun(TENANT_A, finalized)
     expect((await queries.listRuns(TENANT_A, { date: '2026-01-01' })).items).toEqual([])
     expect((await queries.listRuns(TENANT_B, { date: DAY })).items).toEqual([])
@@ -335,8 +358,8 @@ describe('collection queries (runs list and run detail)', () => {
   })
 
   it('pages by keyset and stops with a null cursor', async () => {
-    await startedRun()
-    await startedRun()
+    await startedRun(service)
+    await startedRun(service)
     const first = await queries.listRuns(TENANT_A, { date: DAY, limit: 1 })
     expect(first.items).toHaveLength(1)
     expect(first.next_cursor).not.toBeNull()
@@ -367,5 +390,219 @@ describe('collection queries (runs list and run detail)', () => {
     await expect(
       queries.listRuns(TENANT_A, { cursor: `not-a-day|${uuidv7()}` }),
     ).rejects.toMatchObject({ name: 'DomainError', code: 'validation failed' })
+  })
+})
+
+/**
+ * The two admin queues, on their OWN container. They are DERIVED from the ledger, so what they answer is
+ * a function of every event written before them — and the cases above deliberately leave (Ana, 2026-07-24)
+ * carrying a resolution and two late measurements. Sharing that ledger would not make these cases
+ * stricter, only unreadable: "two measurements from different runs" cannot be asserted on a pair that
+ * already holds five.
+ */
+describe('collection queues (open conflicts and pending loose collections)', () => {
+  let container: StartedPostgreSqlContainer
+  let sql: ReturnType<typeof postgres>
+  let service: CollectionService
+  let queries: CollectionQueries
+
+  beforeAll(async () => {
+    const fixture: Fixture = await bootFixture()
+    container = fixture.container
+    sql = fixture.sql
+    service = fixture.service
+    queries = fixture.queries
+  }, 180_000)
+
+  afterAll(async () => {
+    await sql?.end()
+    await container?.stop()
+  })
+
+  it('a conflict is two current measurements from DIFFERENT runs, with every measurement listed (C3)', async () => {
+    const runOne = await startedRun(service)
+    const runTwo = await startedRun(service, SECOND_DRIVER)
+    await service.recordEntry(TENANT_A, DRIVER_USER, runOne, {
+      id: uuidv7(),
+      producer_id: PROD_A1,
+      liters: 245,
+    })
+    await service.recordEntry(TENANT_A, SECOND_DRIVER, runTwo, {
+      id: uuidv7(),
+      producer_id: PROD_A1,
+      liters: 230,
+    })
+
+    const page = await queries.listConflicts(TENANT_A, {})
+    const conflict = page.items.find((item) => item.producer.id === PROD_A1)
+    expect(conflict?.collection_date).toBe('2026-07-24')
+    expect(conflict?.locality_name.length).toBeGreaterThan(0)
+    expect(conflict?.measurements.map((m) => m.liters).sort()).toEqual([230, 245])
+    expect(conflict?.measurements.map((m) => m.driver?.name).sort()).toEqual([
+      'Driver One',
+      'Driver Two',
+    ])
+    expect(page.pending_total).toBeGreaterThanOrEqual(1)
+  })
+
+  it('two measurements in the SAME run are not a conflict — the last one simply wins (tela 06)', async () => {
+    const runId = await startedRun(service)
+    await service.recordEntry(TENANT_A, DRIVER_USER, runId, {
+      id: uuidv7(),
+      producer_id: PROD_A2,
+      liters: 10,
+    })
+    await service.recordEntry(TENANT_A, DRIVER_USER, runId, {
+      id: uuidv7(),
+      producer_id: PROD_A2,
+      liters: 20,
+    })
+    const page = await queries.listConflicts(TENANT_A, {})
+    expect(page.items.some((item) => item.producer.id === PROD_A2)).toBe(false)
+  })
+
+  it('a resolved conflict leaves the queue', async () => {
+    const runOne = await startedRun(service)
+    const runTwo = await startedRun(service, SECOND_DRIVER)
+    await service.recordEntry(TENANT_A, DRIVER_USER, runOne, {
+      id: uuidv7(),
+      producer_id: PROD_A1,
+      liters: 245,
+    })
+    await service.recordEntry(TENANT_A, SECOND_DRIVER, runTwo, {
+      id: uuidv7(),
+      producer_id: PROD_A1,
+      liters: 230,
+    })
+    await service.resolveConflict(TENANT_A, ADMIN_USER, {
+      id: uuidv7(),
+      producer_id: PROD_A1,
+      collection_date: '2026-07-24',
+      liters: 240,
+    })
+    const page = await queries.listConflicts(TENANT_A, {})
+    expect(page.items.some((item) => item.producer.id === PROD_A1)).toBe(false)
+  })
+
+  it('a resolution is a PART of its own: a late entry re-opens the pair, listed without a driver', async () => {
+    const late = await startedRun(service, SECOND_DRIVER)
+    await service.recordEntry(TENANT_A, SECOND_DRIVER, late, {
+      id: uuidv7(),
+      producer_id: PROD_A1,
+      liters: 250,
+    })
+
+    // The resolution the case above wrote (240) plus the late measurement: two parts, so the pair is
+    // open AGAIN. Counting the resolution as no part at all is what used to strand it — the queue said
+    // "resolved" while the ledger held two current values.
+    const page = await queries.listConflicts(TENANT_A, {})
+    const conflict = page.items.find((item) => item.producer.id === PROD_A1)
+    expect(conflict?.measurements.map((m) => m.liters).sort()).toEqual([240, 250])
+
+    // The run-less part is LISTED, with the absent run told honestly rather than dropped — dropping it
+    // would leave a one-measurement "conflict" on screen and contradict pending_total.
+    const resolution = conflict?.measurements.find((m) => m.liters === 240)
+    expect(resolution?.driver).toBeNull()
+    expect(resolution?.route_name).toBeNull()
+    expect(conflict?.measurements.find((m) => m.liters === 250)?.driver?.name).toBe('Driver Two')
+
+    // And the endpoint agrees with the queue: what the queue calls open, `resolveConflict` resolves.
+    await expect(
+      service.resolveConflict(TENANT_A, ADMIN_USER, {
+        id: uuidv7(),
+        producer_id: PROD_A1,
+        collection_date: DAY,
+        liters: 248,
+      }),
+    ).resolves.toEqual({ created: true })
+  })
+
+  it('the loose queue carries the badge numbers and the driver context (tela 27)', async () => {
+    const runId = await startedRun(service)
+    const looseId = uuidv7()
+    await service.recordLooseEntry(TENANT_A, DRIVER_USER, runId, {
+      id: looseId,
+      liters: 120,
+      note: 'Sitio do Joao',
+      locality_id: LOC_A,
+    })
+    const page = await queries.listLooseEntries(TENANT_A, {})
+    const item = page.items.find((row) => row.entry_id === looseId)
+    expect(item).toMatchObject({
+      liters: 120,
+      collection_date: '2026-07-24',
+      note: 'Sitio do Joao',
+    })
+    expect(item?.driver.name).toBe('Driver One')
+    expect(item?.route.name).toBe('Rota Sul')
+    expect(item?.locality_name).not.toBeNull()
+    expect(page.pending_total).toBeGreaterThanOrEqual(1)
+    expect(page.pending_liters).toBeGreaterThanOrEqual(120)
+  })
+
+  it('a linked or discarded loose collection leaves the queue (F10)', async () => {
+    const runId = await startedRun(service)
+    const linked = uuidv7()
+    const discarded = uuidv7()
+    await service.recordLooseEntry(TENANT_A, DRIVER_USER, runId, { id: linked, liters: 40 })
+    await service.recordLooseEntry(TENANT_A, DRIVER_USER, runId, { id: discarded, liters: 30 })
+    // PROD_C1, OUTSIDE the run's frozen snapshot: linking to a producer the run already carries is what
+    // the write side refuses, precisely because the litres would then be counted twice.
+    await service.resolveLooseEntry(TENANT_A, ADMIN_USER, linked, {
+      id: uuidv7(),
+      action: 'link',
+      producer_id: PROD_C1,
+    })
+    await service.resolveLooseEntry(TENANT_A, ADMIN_USER, discarded, {
+      id: uuidv7(),
+      action: 'discard',
+    })
+
+    const page = await queries.listLooseEntries(TENANT_A, {})
+    const ids = page.items.map((item) => item.entry_id)
+    expect(ids).not.toContain(linked)
+    // The discard is itself producer-less: it stays out because its zero has nothing to review.
+    expect(ids).not.toContain(discarded)
+  })
+
+  it('both queues are tenant-scoped', async () => {
+    expect((await queries.listConflicts(TENANT_B, {})).items).toEqual([])
+    expect((await queries.listLooseEntries(TENANT_B, {})).items).toEqual([])
+  })
+
+  it('the queues page by keyset, size the badge over the WHOLE queue, and refuse a garbage cursor', async () => {
+    const runId = await startedRun(service)
+    await service.recordLooseEntry(TENANT_A, DRIVER_USER, runId, { id: uuidv7(), liters: 15 })
+    await service.recordLooseEntry(TENANT_A, DRIVER_USER, runId, { id: uuidv7(), liters: 25 })
+
+    const first = await queries.listLooseEntries(TENANT_A, { limit: 1 })
+    expect(first.items).toHaveLength(1)
+    expect(first.next_cursor).not.toBeNull()
+    // Three pending (120 + 15 + 25) behind a page of ONE: the badge counts the queue, not the page, so
+    // a counter built from the paged query would answer 2 here and under-report the backlog forever.
+    expect(first.pending_total).toBe(3)
+    expect(first.pending_liters).toBe(160)
+
+    const second = await queries.listLooseEntries(TENANT_A, {
+      limit: 1,
+      cursor: first.next_cursor ?? undefined,
+    })
+    expect(second.items[0]?.entry_id).not.toBe(first.items[0]?.entry_id)
+    expect(second.pending_total).toBe(3)
+
+    // Walking to the end must terminate on a null cursor, not on an endless last page.
+    expect((await queries.listLooseEntries(TENANT_A, { limit: 200 })).next_cursor).toBeNull()
+    expect((await queries.listConflicts(TENANT_A, { limit: 200 })).next_cursor).toBeNull()
+
+    for (const cursor of ['not-a-cursor', `${DAY}|nope`, `not-a-day|${uuidv7()}`]) {
+      await expect(queries.listConflicts(TENANT_A, { cursor })).rejects.toMatchObject({
+        name: 'DomainError',
+        code: 'validation failed',
+      })
+      await expect(queries.listLooseEntries(TENANT_A, { cursor })).rejects.toMatchObject({
+        name: 'DomainError',
+        code: 'validation failed',
+      })
+    }
   })
 })

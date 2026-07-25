@@ -1,15 +1,41 @@
-import type { RunDetailResult, RunsListParams, RunsListResult } from '@coleta/contracts'
+import type {
+  ConflictsResult,
+  LooseEntriesResult,
+  RunDetailResult,
+  RunsListParams,
+  RunsListResult,
+} from '@coleta/contracts'
 import { type LedgerEvent, projectRun, summarizeRun } from '@coleta/core'
-import { and, asc, desc, eq, inArray, type SQL, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import type { Db } from '../catalog/repository'
+import { localities, producers } from '../catalog/schema'
 import { users } from '../identity/schema'
 import { routes } from '../routes/schema'
+import { currentParts } from './current-parts'
 import { decodeCursor, encodeCursor } from './cursor'
 import { collectionEvents, runSnapshotProducers, runs } from './schema'
 
 /** Keyset page size when the caller omits `limit`. The contract schema already caps `limit` at 200. */
 const DEFAULT_LIMIT = 20
+
+/** Server-side paging params for the two admin queues — neither takes a filter of its own. */
+interface QueueParams {
+  cursor?: string
+  limit?: number
+}
+
+/**
+ * "No other event of this tenant replaces me" — the ONE definition of a current event, in SQL. The
+ * projection in @coleta/core says the same thing in memory, and `currentValues` on the write side says
+ * it in the repository; this is what keeps a QUEUE from having to load the whole ledger to know what is
+ * still open.
+ */
+const stillCurrent = (companyId: string) => sql`not exists (
+  select 1 from collection_events replacement
+  where replacement.company_id = ${companyId}
+    and ${collectionEvents.id} = any(replacement.supersedes_ids)
+)`
 
 /** Rows to the shape @coleta/core reasons about. The projection knows no columns, only the ledger. */
 const toLedgerEvents = (
@@ -250,6 +276,222 @@ export function collectionQueries(db: Db) {
             producer_id: loose.producerId,
           }
         }),
+      }
+    },
+
+    /**
+     * The open conflicts (tela 26): (producer, date) pairs carrying two or more current PARTS (C3).
+     * Two measurements inside ONE run are not a conflict — there the last one wins — so a run
+     * contributes exactly one part, never a plain row count.
+     *
+     * A conflict-resolution event has `run_id NULL` and counts as a part OF ITS OWN. That is what lets
+     * a resolved pair re-open when a late entry arrives from a third run: resolution + late entry = 2
+     * parts = a conflict again. This MUST match `currentParts` on the write side
+     * (`collection/current-parts.ts`), or the queue and the endpoint disagree about what a conflict is —
+     * the queue would hide a pair that `resolveConflict` happily resolves.
+     *
+     * CONSEQUENCE for the display below: a run-less part has no run, therefore no driver and no route.
+     * The measurement read LEFT-joins the run, and the contract admits a null `driver`/`route_name` —
+     * inner-joining would drop every resolution from the list while `pending_total` kept counting it.
+     *
+     * The client receives them flat and newest-first; grouping them into per-day action blocks is the
+     * web's job, the same way the routes changelog ships structure and the client writes the sentence.
+     */
+    async listConflicts(companyId: string, query: QueueParams): Promise<ConflictsResult> {
+      const limit = query.limit ?? DEFAULT_LIMIT
+      const openPairs = [
+        eq(collectionEvents.companyId, companyId),
+        isNotNull(collectionEvents.producerId),
+        stillCurrent(companyId),
+      ]
+      const pageWhere = [...openPairs]
+      if (query.cursor) {
+        const { date, id } = decodeCursor(query.cursor)
+        pageWhere.push(
+          sql`(${collectionEvents.collectionDate}, ${collectionEvents.producerId}) < (${date}::date, ${id}::uuid)`,
+        )
+      }
+
+      // A NEW builder per call, deliberately: drizzle's select methods mutate and return `this`, so
+      // reusing one would let the page's `limit` leak into the badge's `count(*)` and cap it.
+      const pairsQuery = (where: (SQL | undefined)[]) =>
+        db
+          .select({
+            producerId: collectionEvents.producerId,
+            collectionDate: collectionEvents.collectionDate,
+          })
+          .from(collectionEvents)
+          .where(and(...where))
+          .groupBy(collectionEvents.producerId, collectionEvents.collectionDate)
+          // One part per run, plus one part for EACH run-less event (a resolution belongs to no run and
+          // cannot be reduced against siblings). `count(distinct x)` ignores NULLs in Postgres, which is
+          // exactly why the run-less ones have to be counted separately rather than folded in.
+          .having(
+            sql`count(distinct ${collectionEvents.runId})
+              + count(*) filter (where ${collectionEvents.runId} is null) >= 2`,
+          )
+
+      const [rows, totalRows] = await Promise.all([
+        pairsQuery(pageWhere)
+          .orderBy(desc(collectionEvents.collectionDate), desc(collectionEvents.producerId))
+          .limit(limit + 1),
+        // The badge counts EVERY open conflict, so it ignores the cursor: it is the size of the queue,
+        // not of what is left of it.
+        db
+          .select({ value: sql<number>`count(*)::int` })
+          .from(pairsQuery(openPairs).as('open_conflicts')),
+      ])
+
+      const page = rows.slice(0, limit)
+      const pendingTotal = totalRows[0]?.value ?? 0
+      if (page.length === 0) return { items: [], next_cursor: null, pending_total: pendingTotal }
+
+      // One read for every measurement of the page's pairs. The page is capped at 200, so the OR chain
+      // is bounded; a tuple IN-list has no drizzle builder and would buy nothing here.
+      const measurementRows = await db
+        .select({
+          id: collectionEvents.id,
+          runId: collectionEvents.runId,
+          liters: collectionEvents.liters,
+          createdAt: collectionEvents.createdAt,
+          producerId: collectionEvents.producerId,
+          collectionDate: collectionEvents.collectionDate,
+          producerName: producers.name,
+          localityName: localities.name,
+          driverId: users.id,
+          driverName: users.name,
+          routeName: routes.name,
+        })
+        .from(collectionEvents)
+        .innerJoin(producers, eq(producers.id, collectionEvents.producerId))
+        .innerJoin(localities, eq(localities.id, producers.localityId))
+        .leftJoin(runs, eq(runs.id, collectionEvents.runId))
+        .leftJoin(routes, eq(routes.id, runs.routeId))
+        .leftJoin(users, eq(users.id, runs.driverId))
+        .where(
+          and(
+            eq(collectionEvents.companyId, companyId),
+            stillCurrent(companyId),
+            or(
+              ...page.map((pair) =>
+                and(
+                  eq(collectionEvents.producerId, pair.producerId as string),
+                  eq(collectionEvents.collectionDate, pair.collectionDate),
+                ),
+              ),
+            ),
+          ),
+        )
+
+      const items = page.map((pair) => {
+        const forPair = measurementRows.filter(
+          (row) => row.producerId === pair.producerId && row.collectionDate === pair.collectionDate,
+        )
+        // The SAME reduction the write side applies before it accepts a resolution.
+        const parts = currentParts(forPair).sort((a, b) => (a.id < b.id ? -1 : 1))
+        const first = forPair[0]
+        return {
+          collection_date: pair.collectionDate,
+          producer: { id: pair.producerId as string, name: first?.producerName ?? '' },
+          locality_name: first?.localityName ?? '',
+          measurements: parts.map((row) => ({
+            entry_id: row.id,
+            liters: row.liters,
+            // Both null together: they come from the run, and a resolution belongs to none.
+            driver:
+              row.driverId && row.driverName ? { id: row.driverId, name: row.driverName } : null,
+            route_name: row.routeName,
+            recorded_at: row.createdAt.toISOString(),
+          })),
+        }
+      })
+
+      const last = page.at(-1)
+      return {
+        items,
+        next_cursor:
+          rows.length > limit && last
+            ? encodeCursor(last.collectionDate, last.producerId as string)
+            : null,
+        pending_total: pendingTotal,
+      }
+    },
+
+    /**
+     * The loose-collection queue (tela 27). `liters > 0` is what excludes a DISCARD: a discard is a
+     * superseding zero, and a zero-litre loose collection has nothing to review — the same rule that
+     * made it impossible at capture time (C6). A LINK excludes itself by carrying a producer.
+     */
+    async listLooseEntries(companyId: string, query: QueueParams): Promise<LooseEntriesResult> {
+      const limit = query.limit ?? DEFAULT_LIMIT
+      const pending = [
+        eq(collectionEvents.companyId, companyId),
+        isNull(collectionEvents.producerId),
+        gt(collectionEvents.liters, 0),
+        stillCurrent(companyId),
+      ]
+      const pageWhere = [...pending]
+      if (query.cursor) {
+        const { date, id } = decodeCursor(query.cursor)
+        pageWhere.push(
+          sql`(${collectionEvents.collectionDate}, ${collectionEvents.id}) < (${date}::date, ${id}::uuid)`,
+        )
+      }
+
+      const [rows, totals] = await Promise.all([
+        db
+          .select({
+            id: collectionEvents.id,
+            liters: collectionEvents.liters,
+            collectionDate: collectionEvents.collectionDate,
+            occurredAt: collectionEvents.occurredAt,
+            note: collectionEvents.note,
+            lat: collectionEvents.lat,
+            lng: collectionEvents.lng,
+            localityName: localities.name,
+            driverId: users.id,
+            driverName: users.name,
+            routeId: routes.id,
+            routeName: routes.name,
+          })
+          .from(collectionEvents)
+          // A loose collection is always captured INSIDE a run, so here the run really is mandatory.
+          .innerJoin(runs, eq(runs.id, collectionEvents.runId))
+          .innerJoin(routes, eq(routes.id, runs.routeId))
+          .innerJoin(users, eq(users.id, runs.driverId))
+          .leftJoin(localities, eq(localities.id, collectionEvents.localityId))
+          .where(and(...pageWhere))
+          .orderBy(desc(collectionEvents.collectionDate), desc(collectionEvents.id))
+          .limit(limit + 1),
+        // Both badges, cursor-free for the same reason as the conflicts one: they size the queue.
+        db
+          .select({
+            count: sql<number>`count(*)::int`,
+            liters: sql<number>`coalesce(sum(${collectionEvents.liters}), 0)::int`,
+          })
+          .from(collectionEvents)
+          .where(and(...pending)),
+      ])
+
+      const page = rows.slice(0, limit)
+      const last = page.at(-1)
+      return {
+        items: page.map((row) => ({
+          entry_id: row.id,
+          liters: row.liters,
+          collection_date: row.collectionDate,
+          occurred_at: row.occurredAt.toISOString(),
+          note: row.note,
+          lat: row.lat,
+          lng: row.lng,
+          locality_name: row.localityName,
+          driver: { id: row.driverId, name: row.driverName },
+          route: { id: row.routeId, name: row.routeName },
+        })),
+        next_cursor:
+          rows.length > limit && last ? encodeCursor(last.collectionDate, last.id) : null,
+        pending_total: totals[0]?.count ?? 0,
+        pending_liters: totals[0]?.liters ?? 0,
       }
     },
   }
