@@ -1,6 +1,7 @@
 export * from './access'
 export * from './auth'
 export * from './catalog'
+export * from './collection'
 export * from './common/envelope'
 export * from './common/ids'
 export * from './common/media-status'

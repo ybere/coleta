@@ -24,6 +24,8 @@ export const problemCode = z.enum([
   'media not found',
   'destination locality not found',
   'unknown or inactive locality',
+  'run not found',
+  'entry not found',
   // 409 — well-formed, but the current state refuses it
   'already a member',
   'already invited',
@@ -31,6 +33,12 @@ export const problemCode = z.enum([
   'locality is referenced by routes',
   'invite is not pending',
   'the company would be left without an admin',
+  'producer not in run snapshot',
+  'entry already superseded',
+  'entry is not a loose collection',
+  'entry is not a producer collection',
+  'no conflict for this producer and date',
+  'source entry is not part of this conflict',
   // 401 — the credential is missing, wrong or dead. `consumed` and `expired` describe an OTP that
   // will never confirm again; they are deliberately as unhelpful to a guesser as `invalid code`.
   'authentication required',
@@ -70,6 +78,8 @@ export const PROBLEM_STATUS: Record<ProblemCode, number> = {
   'media not found': 404,
   'destination locality not found': 404,
   'unknown or inactive locality': 404,
+  'run not found': 404,
+  'entry not found': 404,
 
   'already a member': 409,
   'already invited': 409,
@@ -77,6 +87,12 @@ export const PROBLEM_STATUS: Record<ProblemCode, number> = {
   'locality is referenced by routes': 409,
   'invite is not pending': 409,
   'the company would be left without an admin': 409,
+  'producer not in run snapshot': 409,
+  'entry already superseded': 409,
+  'entry is not a loose collection': 409,
+  'entry is not a producer collection': 409,
+  'no conflict for this producer and date': 409,
+  'source entry is not part of this conflict': 409,
 
   'authentication required': 401,
   'invalid code': 401,
