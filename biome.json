@@ -4,7 +4,7 @@
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!prototype", "!docs", "!CONTEXT.md"]
+    "includes": ["**", "!prototype", "!docs", "!CONTEXT.md", "!**/migrations/meta"]
   },
   "overrides": [
     {
