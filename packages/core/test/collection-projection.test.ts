@@ -259,42 +259,93 @@ describe('projectRun', () => {
 })
 
 describe('summarizeRun', () => {
-  it('totals the current value per producer and counts what was recorded', () => {
-    const summary = summarizeRun({
+  /**
+   * THE rule of this function: a run has ONE total, and the list row and the detail must print the
+   * same one. `summarizeRun` and `projectRun` are two implementations of the same arithmetic — the
+   * first without a snapshot, and it is the snapshot that keeps the second honest — so every case
+   * below asserts them against each other as well as against a literal.
+   */
+  const bothAgree = (events: LedgerEvent[]) => {
+    const summary = summarizeRun({ runId: RUN, events })
+    const projection = projectRun({
       runId: RUN,
-      events: [
-        event({ id: 'e1', producerId: 'p1', liters: 100 }),
-        event({ id: 'e2', producerId: 'p1', liters: 130 }),
-        event({ id: 'e3', producerId: 'p2', liters: 0 }),
-        event({ id: 'loose', liters: 50 }),
-      ],
+      snapshot,
+      runEvents: events.filter((candidate) => candidate.runId === RUN),
+      successors: events,
     })
+    expect(summary).toEqual({
+      totalLiters: projection.totalLiters,
+      recordedCount: projection.recordedCount,
+    })
+    return summary
+  }
+
+  it('totals the current value per producer and counts what was recorded', () => {
+    const summary = bothAgree([
+      event({ id: 'e1', producerId: 'p1', liters: 100 }),
+      event({ id: 'e2', producerId: 'p1', liters: 130 }),
+      event({ id: 'e3', producerId: 'p2', liters: 0 }),
+      event({ id: 'loose', liters: 50 }),
+    ])
     expect(summary).toEqual({ totalLiters: 130, recordedCount: 2 })
   })
 
   it('follows a chain out of the run and counts a linked loose collection', () => {
-    const summary = summarizeRun({
-      runId: RUN,
-      events: [
-        event({ id: 'mine', producerId: 'p1', liters: 245 }),
-        event({
-          id: 'dairy',
-          producerId: 'p1',
-          liters: 240,
-          runId: null,
-          origin: 'admin',
-          supersedesIds: ['mine'],
-        }),
-        event({ id: 'loose', liters: 50 }),
-        event({
-          id: 'link',
-          liters: 50,
-          producerId: 'p9',
-          origin: 'admin',
-          supersedesIds: ['loose'],
-        }),
-      ],
-    })
+    const summary = bothAgree([
+      event({ id: 'mine', producerId: 'p1', liters: 245 }),
+      event({
+        id: 'dairy',
+        producerId: 'p1',
+        liters: 240,
+        runId: null,
+        origin: 'admin',
+        supersedesIds: ['mine'],
+      }),
+      event({ id: 'loose', liters: 50 }),
+      event({
+        id: 'link',
+        liters: 50,
+        producerId: 'p9',
+        origin: 'admin',
+        supersedesIds: ['loose'],
+      }),
+    ])
     expect(summary).toEqual({ totalLiters: 290, recordedCount: 1 })
+  })
+
+  it('a correction of the OLDER of two records is the run value, in the list as in the detail', () => {
+    // All three are reachable through the write side: a re-record supersedes nothing, so the first
+    // measurement stays correctable. Electing over the run's ORIGINS alone would answer 120 here —
+    // the re-record — while the detail answers 90, and one run would print two totals.
+    const summary = bothAgree([
+      event({ id: 'a', producerId: 'p1', liters: 100 }),
+      event({ id: 'c', producerId: 'p1', liters: 120 }),
+      event({ id: 'd', producerId: 'p1', liters: 90, origin: 'admin', supersedesIds: ['a'] }),
+    ])
+    expect(summary).toEqual({ totalLiters: 90, recordedCount: 1 })
+  })
+
+  it('a correction ON a linked loose collection is still counted exactly once', () => {
+    // The chain out of a loose collection can be longer than one hop: the admin links it, and may
+    // then correct the link. Claiming only the chain's endpoint for the loose half would leave the
+    // link itself electable as p9's measurement, and the litres would be counted twice again.
+    const summary = bothAgree([
+      event({ id: 'loose', liters: 50 }),
+      event({
+        id: 'link',
+        producerId: 'p9',
+        liters: 50,
+        origin: 'admin',
+        supersedesIds: ['loose'],
+      }),
+      event({
+        id: 'zfix',
+        producerId: 'p9',
+        liters: 40,
+        origin: 'admin',
+        supersedesIds: ['link'],
+      }),
+    ])
+    expect(summary).toEqual({ totalLiters: 40, recordedCount: 0 })
   })
 })

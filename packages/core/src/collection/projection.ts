@@ -113,23 +113,39 @@ export function summarizeRun(input: { runId: string; events: LedgerEvent[] }): {
   totalLiters: number
   recordedCount: number
 } {
-  // Both halves start from the run's ORIGIN events — what was captured in the field — and follow the
-  // chain forward from there. The snapshot is what stops `projectRun` from counting a LINKED loose
-  // collection twice; without it, the origin is: the link names a producer, so electing "the latest
-  // event per producer" over every own event would count those litres once as that producer's
-  // measurement and once again as the loose collection they still are.
-  const origins = input.events.filter(
-    (event) => event.runId === input.runId && event.supersedesIds.length === 0,
+  const own = input.events.filter((event) => event.runId === input.runId)
+  const looseOrigins = own.filter(
+    (event) => event.producerId === null && event.supersedesIds.length === 0,
   )
+
+  // Everything downstream of a loose collection belongs to the loose half and to nothing else. Its
+  // link NAMES a producer and belongs to this run, so without this the producer half would elect it
+  // as that producer's measurement and the same litres would be counted twice — the snapshot is what
+  // spares `projectRun` from that, and a summary has none. The claim is TRANSITIVE: the admin may
+  // correct the link afterwards, and claiming only the chain's end would leave the link electable.
+  const claimed = new Set(looseOrigins.map((event) => event.id))
+  for (let hop = 0; hop < input.events.length; hop++) {
+    const before = claimed.size
+    for (const event of input.events) {
+      if (event.supersedesIds.some((id) => claimed.has(id))) claimed.add(event.id)
+    }
+    // A fixpoint, not a walk: the chain is followed however the events happen to be ordered, and the
+    // bound means a corrupt cycle cannot hang a read — the same stance as `resolveValue`.
+    if (claimed.size === before) break
+  }
+
   let totalLiters = 0
   let recordedCount = 0
 
-  for (const mine of latestPerProducer(origins).values()) {
+  // What the run measured: its own events minus the loose chains, elected by recency exactly as
+  // `projectRun` elects them, then followed forward — the winning value may live outside the run.
+  for (const mine of latestPerProducer(own.filter((event) => !claimed.has(event.id))).values()) {
     totalLiters += resolveValue(mine, input.events).liters
     recordedCount++
   }
 
-  for (const loose of origins.filter((event) => event.producerId === null)) {
+  // Litres nobody has attributed yet count nowhere; once linked they count once, and only here (C6).
+  for (const loose of looseOrigins) {
     const winner = resolveValue(loose, input.events)
     if (winner.producerId !== null) totalLiters += winner.liters
   }
