@@ -5,6 +5,7 @@ import {
   projectRun,
   resolveValue,
   type SnapshotProducer,
+  summarizeRun,
 } from '../src'
 
 const RUN = 'run-1'
@@ -254,5 +255,46 @@ describe('projectRun', () => {
     expect(projection.loose).toEqual([
       { entryId: 'gone', originId: 'loose', liters: 0, producerId: null },
     ])
+  })
+})
+
+describe('summarizeRun', () => {
+  it('totals the current value per producer and counts what was recorded', () => {
+    const summary = summarizeRun({
+      runId: RUN,
+      events: [
+        event({ id: 'e1', producerId: 'p1', liters: 100 }),
+        event({ id: 'e2', producerId: 'p1', liters: 130 }),
+        event({ id: 'e3', producerId: 'p2', liters: 0 }),
+        event({ id: 'loose', liters: 50 }),
+      ],
+    })
+    expect(summary).toEqual({ totalLiters: 130, recordedCount: 2 })
+  })
+
+  it('follows a chain out of the run and counts a linked loose collection', () => {
+    const summary = summarizeRun({
+      runId: RUN,
+      events: [
+        event({ id: 'mine', producerId: 'p1', liters: 245 }),
+        event({
+          id: 'dairy',
+          producerId: 'p1',
+          liters: 240,
+          runId: null,
+          origin: 'admin',
+          supersedesIds: ['mine'],
+        }),
+        event({ id: 'loose', liters: 50 }),
+        event({
+          id: 'link',
+          liters: 50,
+          producerId: 'p9',
+          origin: 'admin',
+          supersedesIds: ['loose'],
+        }),
+      ],
+    })
+    expect(summary).toEqual({ totalLiters: 290, recordedCount: 1 })
   })
 })

@@ -105,6 +105,39 @@ export function resolveValue<T extends LedgerEvent>(start: T, events: T[]): T {
 }
 
 /**
+ * The run's numbers without its layout — what a LIST row needs. Same rules as `projectRun` (last event
+ * per producer, follow the chain, count a loose collection only once it is linked), minus the snapshot:
+ * a list of 200 runs must not load 200 rosters to print a total.
+ */
+export function summarizeRun(input: { runId: string; events: LedgerEvent[] }): {
+  totalLiters: number
+  recordedCount: number
+} {
+  // Both halves start from the run's ORIGIN events — what was captured in the field — and follow the
+  // chain forward from there. The snapshot is what stops `projectRun` from counting a LINKED loose
+  // collection twice; without it, the origin is: the link names a producer, so electing "the latest
+  // event per producer" over every own event would count those litres once as that producer's
+  // measurement and once again as the loose collection they still are.
+  const origins = input.events.filter(
+    (event) => event.runId === input.runId && event.supersedesIds.length === 0,
+  )
+  let totalLiters = 0
+  let recordedCount = 0
+
+  for (const mine of latestPerProducer(origins).values()) {
+    totalLiters += resolveValue(mine, input.events).liters
+    recordedCount++
+  }
+
+  for (const loose of origins.filter((event) => event.producerId === null)) {
+    const winner = resolveValue(loose, input.events)
+    if (winner.producerId !== null) totalLiters += winner.liters
+  }
+
+  return { totalLiters, recordedCount }
+}
+
+/**
  * The run's account of itself: every snapshot producer inside its locality, carrying the value that is
  * current TODAY — following corrections and the dairy's conflict decisions, which live outside the run.
  * A producer the snapshot never had (a linked loose collection) is not invented into a locality; it
