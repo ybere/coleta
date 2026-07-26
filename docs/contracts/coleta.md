@@ -148,7 +148,10 @@ Notas que não se adivinham:
   uuidv7 dele é a chave de idempotência). Trocar os dois compila — quem prende a direção é
   `apps/api/test/collection-http.test.ts`.
 - **Idempotência**: o cliente cunha o uuidv7 e ele **é** o id do recurso. Reenviar responde **200** com
-  o estado existente e não escreve nada — nunca 409.
+  o estado existente e não escreve nada — nunca 409. Reenviar o MESMO id contra **outro run** não é
+  replay: é outra medição usando um id já tomado, e é recusada (`entry belongs to another run`).
+  Responder `created: false` ali perderia a medição em silêncio, que é exatamente o retry que a outbox
+  offline vai tornar rotina.
 - **`pending_total` / `pending_liters` são contadores de badge, não metadados de paginação**: contam a
   fila inteira e ignoram o cursor.
 - **O motorista NUNCA é validado contra o motorista da rota.** Assumir a rota de um colega é suportado —
@@ -169,6 +172,7 @@ O `code` é estável e switchable pelo cliente; o status sai da tabela única em
 | `entry already superseded` | 409 | corrigir/decidir sobre um evento que já não é o corrente |
 | `entry is not a producer collection` | 409 | corrigir uma avulsa ainda não atribuída |
 | `entry is not a run measurement` | 409 | corrigir uma **resolução de conflito** — para mudar a decisão, resolva o par de novo |
+| `entry belongs to another run` | 409 | reenviar um `id` de evento já usado contra OUTRO run — o id É o recurso, e pertence a um run só |
 | `entry is not a loose collection` | 409 | decidir sobre um evento que tem produtor |
 | `no conflict for this producer and date` | 409 | menos de duas partes correntes |
 | `source entry is not part of this conflict` | 409 | escolheu um evento que não é parte do par |

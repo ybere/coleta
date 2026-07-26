@@ -39,6 +39,7 @@ export const problemCode = z.enum([
   'entry is not a loose collection',
   'entry is not a producer collection',
   'entry is not a run measurement',
+  'entry belongs to another run',
   'no conflict for this producer and date',
   'source entry is not part of this conflict',
   // 401 — the credential is missing, wrong or dead. `consumed` and `expired` describe an OTP that
@@ -95,6 +96,7 @@ export const PROBLEM_STATUS: Record<ProblemCode, number> = {
   'entry is not a loose collection': 409,
   'entry is not a producer collection': 409,
   'entry is not a run measurement': 409,
+  'entry belongs to another run': 409,
   'no conflict for this producer and date': 409,
   'source entry is not part of this conflict': 409,
 

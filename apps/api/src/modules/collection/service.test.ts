@@ -210,6 +210,46 @@ describe('collection service (run lifecycle and driver ledger)', () => {
     expect(await service.recordEntry(TENANT_A, DRIVER_USER, runId, cmd)).toEqual({ created: false })
   })
 
+  /**
+   * The idempotency probe asks "does this tenant already have an event with this id" and stops there,
+   * so replaying an entry against a DIFFERENT run answered `created: false` and wrote NOTHING — a
+   * measurement lost with no signal at all, on the one screen that would have shown it. Unreachable
+   * from the admin web today; the offline outbox, which retries a batch it may re-address, makes
+   * replay the ordinary case. The id is the resource, so it belongs to exactly one run.
+   */
+  it('replaying an entry id against ANOTHER run is refused, never a silent no-op', async () => {
+    const runId = await startedRun()
+    const otherRun = await startedRun(SECOND_DRIVER)
+    const cmd = { id: uuidv7(), producer_id: PROD_A1, liters: 77 }
+    expect(await service.recordEntry(TENANT_A, DRIVER_USER, runId, cmd)).toEqual({ created: true })
+
+    await expectRefusal(
+      service.recordEntry(TENANT_A, SECOND_DRIVER, otherRun, cmd),
+      'entry belongs to another run',
+    )
+    // The original is untouched and the second run got nothing: the refusal is the whole point —
+    // answering `created: false` here would drop 77 litres and report success.
+    const rows = await db.select().from(collectionEvents).where(eq(collectionEvents.id, cmd.id))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ runId, liters: 77 })
+  })
+
+  it('replaying a loose collection id against ANOTHER run is refused too', async () => {
+    const runId = await startedRun()
+    const otherRun = await startedRun()
+    const cmd = { id: uuidv7(), liters: 33 }
+    expect(await service.recordLooseEntry(TENANT_A, DRIVER_USER, runId, cmd)).toEqual({
+      created: true,
+    })
+    await expectRefusal(
+      service.recordLooseEntry(TENANT_A, DRIVER_USER, otherRun, cmd),
+      'entry belongs to another run',
+    )
+    const rows = await db.select().from(collectionEvents).where(eq(collectionEvents.id, cmd.id))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.runId).toBe(runId)
+  })
+
   it('an entry against a finalized run is ACCEPTED and flagged, never lost (F6)', async () => {
     const runId = await startedRun()
     await service.finalizeRun(TENANT_A, runId)

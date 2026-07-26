@@ -59,6 +59,25 @@ const assertLinkable = async (
 }
 
 /**
+ * The idempotency probe for a write ADDRESSED to a run. The client mints the uuidv7 and it IS the
+ * resource id, so finding it means this is a replay — but only if the row names THIS run. The same id
+ * against a DIFFERENT run is another measurement wearing a taken id, and both alternatives are wrong:
+ * answering `created: false` drops it in silence (the offline outbox makes exactly that retry
+ * ordinary), and inserting violates the primary key with a 500 the client cannot act on.
+ */
+const isReplayOf = async (
+  repo: CollectionRepository,
+  companyId: string,
+  runId: string,
+  id: string,
+): Promise<boolean> => {
+  const existing = await repo.findEvent(companyId, id)
+  if (!existing) return false
+  if (existing.runId !== runId) reject('entry belongs to another run')
+  return true
+}
+
+/**
  * Collection write side. Every write runs inside ONE db.transaction; the tenant and the author always
  * come from the caller, never from the payload; and the client's uuidv7 IS the idempotency key, so a
  * replay answers `created: false` and writes nothing.
@@ -143,7 +162,7 @@ export function createCollectionService(db: Db) {
       cmd: RecordEntry,
     ): Promise<CreateOutcome> {
       return withRun(companyId, runId, async (repo, run) => {
-        if (await repo.findEvent(companyId, cmd.id)) return { created: false }
+        if (await isReplayOf(repo, companyId, runId, cmd.id)) return { created: false }
         // The frozen roster only — NOT `active`: a producer deactivated mid-run was still visited, and
         // the milk in the tank is not undone by a catalog edit (contrast `resolveLooseEntry`).
         if (!(await repo.snapshotHas(runId, cmd.producer_id))) {
@@ -175,7 +194,7 @@ export function createCollectionService(db: Db) {
       cmd: RecordLooseEntry,
     ): Promise<CreateOutcome> {
       return withRun(companyId, runId, async (repo, run) => {
-        if (await repo.findEvent(companyId, cmd.id)) return { created: false }
+        if (await isReplayOf(repo, companyId, runId, cmd.id)) return { created: false }
         if (cmd.locality_id && !(await repo.localityExists(companyId, cmd.locality_id))) {
           reject('locality not found')
         }
