@@ -53,11 +53,14 @@ function CorrectionForm({ row, onDone }: { row: ProducerRow; onDone: () => void 
 /** One day of one route, as the dairy reads and repairs it. */
 export function RunDetail() {
   const { id = '' } = useParams<{ id: string }>()
-  const { data: detail, isLoading } = useRun(id)
+  const { data: detail, isLoading, isError } = useRun(id)
   const [correcting, setCorrecting] = useState<string | null>(null)
   const finalize = useFinalizeRun()
   const reopen = useReopenRun()
 
+  /* A failed read must not be an eternal "Carregando..." — the run detail is where corrections
+     happen, and a silent failure would quietly block the day's repairs. */
+  if (isError) return <p className="text-destructive">Não foi possível carregar a coleta.</p>
   if (isLoading || !detail) return <p className="text-muted-foreground">Carregando...</p>
 
   return (

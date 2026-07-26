@@ -128,6 +128,18 @@ describe('RunDetail', () => {
     expect(await screen.findByRole('button', { name: 'Reabrir coleta' })).toBeInTheDocument()
   })
 
+  /**
+   * A failed read must not be an eternal "Carregando...": the admin gets no signal that anything
+   * went wrong and nothing to retry — the run detail is where corrections happen, so a silent
+   * failure here quietly blocks the day's repairs.
+   */
+  it('says the run could not be loaded when the read fails, never loads forever', async () => {
+    run.mockRejectedValue(new Error('network down'))
+    renderDetail()
+    expect(await screen.findByText('Não foi possível carregar a coleta.')).toBeInTheDocument()
+    expect(screen.queryByText('Carregando...')).not.toBeInTheDocument()
+  })
+
   it('lists the run loose collections and says they are out of the total (C6)', async () => {
     run.mockResolvedValue({
       ...detail,
