@@ -103,6 +103,51 @@ describe('LooseEntriesQueue', () => {
     )
   })
 
+  it('surfaces a failed producer creation and sends no link', async () => {
+    createProducer.mockRejectedValue(new Error('offline'))
+    render()
+    await userEvent.click(await screen.findByRole('button', { name: 'Criar produtor e vincular' }))
+    await userEvent.type(screen.getByLabelText('Nome do produtor'), 'Novo Produtor')
+    await userEvent.selectOptions(screen.getByLabelText('Localidade'), LOCALITY)
+    await userEvent.click(screen.getByRole('button', { name: 'Criar e vincular' }))
+    expect(
+      await screen.findByText('Não foi possível criar o produtor. Tente de novo.'),
+    ).toBeInTheDocument()
+    expect(resolveLooseEntry).not.toHaveBeenCalled()
+    // The form stays open for the retry — nothing was created, so retrying is safe.
+    expect(screen.getByRole('button', { name: 'Criar e vincular' })).toBeInTheDocument()
+  })
+
+  /**
+   * The create half PERSISTED: closing the form and letting the operator start over would mint a
+   * second uuidv7 and a duplicate producer in the catalog. The retry must send only the missing
+   * half — the link — with the already-created producer preserved and pre-selected.
+   */
+  it('keeps the created producer when the link fails — a retry never creates a duplicate', async () => {
+    const NEW_PRODUCER = '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5a04'
+    createProducer.mockResolvedValue({ producer_id: NEW_PRODUCER, name: 'Novo Produtor' })
+    resolveLooseEntry.mockRejectedValueOnce(new Error('offline'))
+    render()
+    await userEvent.click(await screen.findByRole('button', { name: 'Criar produtor e vincular' }))
+    await userEvent.type(screen.getByLabelText('Nome do produtor'), 'Novo Produtor')
+    await userEvent.selectOptions(screen.getByLabelText('Localidade'), LOCALITY)
+    await userEvent.click(screen.getByRole('button', { name: 'Criar e vincular' }))
+    expect(
+      await screen.findByText('Produtor criado, mas o vínculo falhou. Vincule novamente.'),
+    ).toBeInTheDocument()
+    // The link form opens with the created producer pre-selected, even though the producers list
+    // (not yet refetched) does not carry it.
+    expect(screen.getByLabelText('Produtor')).toHaveValue(NEW_PRODUCER)
+    expect(screen.getByRole('option', { name: 'Novo Produtor' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Vincular coleta' }))
+    expect(resolveLooseEntry).toHaveBeenLastCalledWith(
+      ENTRY,
+      expect.objectContaining({ action: 'link', producer_id: NEW_PRODUCER }),
+    )
+    // One creation total: the retry reused the producer instead of minting another uuidv7.
+    expect(createProducer).toHaveBeenCalledTimes(1)
+  })
+
   it('discards without a producer — the ledger keeps the record either way', async () => {
     render()
     await userEvent.click(await screen.findByRole('button', { name: 'Descartar' }))

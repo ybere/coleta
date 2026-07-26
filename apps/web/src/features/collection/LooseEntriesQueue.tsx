@@ -7,6 +7,134 @@ import { useProducers } from '../producers/hooks'
 import { useLooseEntries, useResolveLooseEntry } from './hooks'
 
 type Action = 'link' | 'create' | null
+type Option = { id: string; name: string }
+
+/** The link half of the resolution: pick an existing producer, then send the declared `link`. */
+function LinkProducerForm({
+  options,
+  producerId,
+  onSelect,
+  onSubmit,
+}: {
+  options: Option[]
+  producerId: string
+  onSelect: (id: string) => void
+  onSubmit: () => void
+}) {
+  return (
+    <div className="flex items-end gap-2">
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="text-muted-foreground">Produtor</span>
+        <select
+          value={producerId}
+          onChange={(event) => onSelect(event.target.value)}
+          className="rounded-sm border border-border bg-surface px-3 py-2"
+        >
+          <option value="">Selecione</option>
+          {options.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        disabled={!producerId}
+        onClick={onSubmit}
+        className="rounded-pill bg-primary px-4 py-2 font-medium text-surface"
+      >
+        Vincular coleta
+      </button>
+    </div>
+  )
+}
+
+/** The create half: name + locality for the producer the catalog does not know yet. */
+function CreateProducerForm({
+  localities,
+  name,
+  localityId,
+  onName,
+  onLocality,
+  onSubmit,
+}: {
+  localities: Option[]
+  name: string
+  localityId: string
+  onName: (name: string) => void
+  onLocality: (id: string) => void
+  onSubmit: () => void
+}) {
+  return (
+    <div className="flex items-end gap-2">
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="text-muted-foreground">Nome do produtor</span>
+        <input
+          value={name}
+          onChange={(event) => onName(event.target.value)}
+          className="rounded-sm border border-border bg-surface px-3 py-2"
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="text-muted-foreground">Localidade</span>
+        <select
+          value={localityId}
+          onChange={(event) => onLocality(event.target.value)}
+          className="rounded-sm border border-border bg-surface px-3 py-2"
+        >
+          <option value="">Selecione</option>
+          {localities.map((locality) => (
+            <option key={locality.id} value={locality.id}>
+              {locality.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        disabled={!name || !localityId}
+        onClick={onSubmit}
+        className="rounded-pill bg-primary px-4 py-2 font-medium text-surface"
+      >
+        Criar e vincular
+      </button>
+    </div>
+  )
+}
+
+/** How the two-call create-and-link flow ended — each failure half maps to its own recovery. */
+type CreateAndLinkResult =
+  | { outcome: 'linked' }
+  | { outcome: 'create-failed' }
+  | { outcome: 'link-failed'; producer: Option }
+
+/**
+ * Two calls, in this order: no endpoint creates a producer as a side effect of a collection. The
+ * split result matters because the halves fail differently — a failed creation persisted nothing,
+ * while a failed link leaves a REAL producer behind that the retry must reuse, never recreate.
+ */
+async function createThenLink(
+  create: () => Promise<Option>,
+  link: (producerId: string) => Promise<unknown>,
+): Promise<CreateAndLinkResult> {
+  const producer = await create().catch(() => null)
+  if (!producer) return { outcome: 'create-failed' }
+  try {
+    await link(producer.id)
+    return { outcome: 'linked' }
+  } catch {
+    return { outcome: 'link-failed', producer }
+  }
+}
+
+/* The just-created producer is not in the cached list until the link succeeds and invalidates
+   it — without this option the preserved selection would render blank. */
+function withCreated(options: Option[], created: Option | null): Option[] {
+  return created && !options.some((option) => option.id === created.id)
+    ? options.concat(created)
+    : options
+}
 
 /** The three mutually exclusive destinations of a loose collection (F10). */
 function RowActions({ entry }: { entry: LooseEntryItem }) {
@@ -14,20 +142,58 @@ function RowActions({ entry }: { entry: LooseEntryItem }) {
   const [producerId, setProducerId] = useState('')
   const [name, setName] = useState('')
   const [localityId, setLocalityId] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  /** A producer whose creation persisted but whose link did not — it must survive the retry. */
+  const [created, setCreated] = useState<Option | null>(null)
   const { data: producers } = useProducers({ active: true })
   const { data: localities } = useLocalities()
   const resolve = useResolveLooseEntry()
   const sdk = useSdk()
 
+  const producerOptions = withCreated(
+    producers?.items.map((producer) => ({ id: producer.producer_id, name: producer.name })) ?? [],
+    created,
+  )
+  const localityOptions =
+    localities?.items.map((locality) => ({ id: locality.locality_id, name: locality.name })) ?? []
+
   const createAndLink = async () => {
-    // Two calls, in this order: no endpoint creates a producer as a side effect of a collection.
-    const created = await sdk.catalog.createProducer({
-      id: uuidv7(),
-      name,
-      locality_id: localityId,
-      active: true,
-    })
-    resolve.mutate({ entryId: entry.entry_id, action: 'link', producerId: created.producer_id })
+    setError(null)
+    const result = await createThenLink(
+      async () => {
+        const producer = await sdk.catalog.createProducer({
+          id: uuidv7(),
+          name,
+          locality_id: localityId,
+          active: true,
+        })
+        return { id: producer.producer_id, name: producer.name }
+      },
+      (newProducerId) =>
+        resolve.mutateAsync({ entryId: entry.entry_id, action: 'link', producerId: newProducerId }),
+    )
+    if (result.outcome === 'create-failed') {
+      // Nothing persisted, so the form stays open and retrying is safe.
+      setError('Não foi possível criar o produtor. Tente de novo.')
+      return
+    }
+    if (result.outcome === 'link-failed') {
+      // The producer EXISTS now: restarting from the create form would mint another uuidv7 and a
+      // duplicate in the catalog. Reopen the link form with it selected, so the retry sends only
+      // the missing half.
+      setCreated(result.producer)
+      setProducerId(result.producer.id)
+      setAction('link')
+      setError('Produtor criado, mas o vínculo falhou. Vincule novamente.')
+      return
+    }
+    setAction(null)
+  }
+
+  const link = () => {
+    // `action` is explicit: the empty "Selecione" option is exactly the `''` that used to reach
+    // the destructive arm when the arm was chosen by truthiness.
+    resolve.mutate({ entryId: entry.entry_id, action: 'link', producerId })
     setAction(null)
   }
 
@@ -43,79 +209,36 @@ function RowActions({ entry }: { entry: LooseEntryItem }) {
         <button
           type="button"
           onClick={() => resolve.mutate({ entryId: entry.entry_id, action: 'discard' })}
-          className="text-danger text-sm"
+          className="text-destructive text-sm"
         >
           Descartar
         </button>
       </div>
 
       {action === 'link' ? (
-        <div className="flex items-end gap-2">
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">Produtor</span>
-            <select
-              value={producerId}
-              onChange={(event) => setProducerId(event.target.value)}
-              className="rounded-sm border border-border bg-surface px-3 py-2"
-            >
-              <option value="">Selecione</option>
-              {producers?.items.map((producer) => (
-                <option key={producer.producer_id} value={producer.producer_id}>
-                  {producer.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            disabled={!producerId}
-            onClick={() => {
-              // `action` is explicit: the empty option above is exactly the `''` that used to
-              // reach the destructive arm when the arm was chosen by truthiness.
-              resolve.mutate({ entryId: entry.entry_id, action: 'link', producerId })
-              setAction(null)
-            }}
-            className="rounded-pill bg-primary px-4 py-2 font-medium text-surface"
-          >
-            Vincular coleta
-          </button>
-        </div>
+        <LinkProducerForm
+          options={producerOptions}
+          producerId={producerId}
+          onSelect={setProducerId}
+          onSubmit={link}
+        />
       ) : null}
 
       {action === 'create' ? (
-        <div className="flex items-end gap-2">
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">Nome do produtor</span>
-            <input
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              className="rounded-sm border border-border bg-surface px-3 py-2"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">Localidade</span>
-            <select
-              value={localityId}
-              onChange={(event) => setLocalityId(event.target.value)}
-              className="rounded-sm border border-border bg-surface px-3 py-2"
-            >
-              <option value="">Selecione</option>
-              {localities?.items.map((locality) => (
-                <option key={locality.locality_id} value={locality.locality_id}>
-                  {locality.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            disabled={!name || !localityId}
-            onClick={createAndLink}
-            className="rounded-pill bg-primary px-4 py-2 font-medium text-surface"
-          >
-            Criar e vincular
-          </button>
-        </div>
+        <CreateProducerForm
+          localities={localityOptions}
+          name={name}
+          localityId={localityId}
+          onName={setName}
+          onLocality={setLocalityId}
+          onSubmit={createAndLink}
+        />
+      ) : null}
+
+      {error ? (
+        <p role="alert" className="text-destructive text-sm">
+          {error}
+        </p>
       ) : null}
     </div>
   )
