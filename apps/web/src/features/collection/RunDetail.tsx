@@ -35,9 +35,11 @@ function CorrectionForm({ row, onDone }: { row: ProducerRow; onDone: () => void 
         Para remover a coleta, registre 0. Nada é apagado.
       </p>
       <div className="flex gap-2">
+        {/* An empty field is an unfinished thought, and `Number('') === 0` is the DELETION of the
+            collection — absence of a choice must never reach a destructive operation. */}
         <button
           type="submit"
-          disabled={correct.isPending}
+          disabled={correct.isPending || liters === ''}
           className="rounded-pill bg-primary px-4 py-2 font-medium text-surface"
         >
           Salvar correção

@@ -23,7 +23,7 @@ const detail = {
   route: { id: '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5a02', name: 'Rota Sul' },
   driver: { id: '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5a03', name: 'Antônio Silva' },
   total_liters: 120,
-  recorded_count: 1,
+  recorded_count: 2,
   pending_count: 1,
   localities: [
     {
@@ -44,6 +44,15 @@ const detail = {
           name: 'Maria Rocha',
           liters: null,
           entry_id: null,
+          replaced: false,
+        },
+        // Visited and had no milk: a REAL measurement of 0 (F3), the value the whole domain
+        // exists to keep apart from "nobody went there".
+        {
+          producer_id: '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5a09',
+          name: 'Francisca Lima',
+          liters: 0,
+          entry_id: '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5a0a',
           replaced: false,
         },
       ],
@@ -84,6 +93,10 @@ describe('RunDetail', () => {
     expect(screen.getByText('Pé de Serra')).toBeInTheDocument()
     const pending = screen.getByRole('listitem', { name: /Maria Rocha/ })
     expect(within(pending).getByText('Não registrado')).toBeInTheDocument()
+    // Zero is a measurement, not an absence: `producer.liters ? …` would collapse the two.
+    const zeroRow = screen.getByRole('listitem', { name: /Francisca Lima/ })
+    expect(within(zeroRow).getByText('0 L')).toBeInTheDocument()
+    expect(within(zeroRow).queryByText('Não registrado')).not.toBeInTheDocument()
   })
 
   it('corrects a producer through a new value, never an edit (#22)', async () => {
@@ -110,6 +123,21 @@ describe('RunDetail', () => {
     ).toBeInTheDocument()
   })
 
+  /**
+   * `Number('') === 0`, and 0 is the append-only DELETION of the collection. An admin clearing the
+   * field to retype must find the save button dead — "registre 0" is a deliberate act (#22), never
+   * the fallout of an empty input reaching a destructive operation.
+   */
+  it('never lets an emptied field record the zero that deletes the collection', async () => {
+    renderDetail()
+    await userEvent.click(await screen.findByRole('button', { name: 'Corrigir José Pereira' }))
+    await userEvent.clear(screen.getByLabelText('Novo valor em litros'))
+    const save = screen.getByRole('button', { name: 'Salvar correção' })
+    expect(save).toBeDisabled()
+    await userEvent.click(save)
+    expect(correctEntry).not.toHaveBeenCalled()
+  })
+
   it('finalizes an open run and reopens a closed one — never both at once', async () => {
     const open = renderDetail()
     await userEvent.click(await screen.findByRole('button', { name: 'Finalizar coleta' }))
@@ -125,7 +153,12 @@ describe('RunDetail', () => {
       finalized_at: '2026-07-24T18:00:00.000Z',
     })
     renderDetail()
-    expect(await screen.findByRole('button', { name: 'Reabrir coleta' })).toBeInTheDocument()
+    // Exercise the reopen, not just its button: a copy-paste slip wiring it to `finalize.mutate`
+    // would REFINALIZE the run the admin asked to reopen, with every other assertion green.
+    finalize.mockClear()
+    await userEvent.click(await screen.findByRole('button', { name: 'Reabrir coleta' }))
+    expect(reopen).toHaveBeenCalledWith(RUN_ID)
+    expect(finalize).not.toHaveBeenCalled()
   })
 
   /**
