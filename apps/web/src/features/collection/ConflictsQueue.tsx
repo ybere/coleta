@@ -38,11 +38,16 @@ export function ConflictsQueue() {
   }
 
   const confirmDay = (day: string, items: ConflictItem[]) => {
-    // The titular measurement is the default, so a block with no interaction still resolves.
-    const decisions = items.map((item) => ({
-      item,
-      choice: choices[keyOf(item)] ?? { entryId: item.measurements[0]?.entry_id ?? '' },
-    }))
+    /* Every card carries an EXPLICIT decision — the parts arrive oldest-first, and a pre-selected
+       default would let one click promote the oldest record for every card the admin never looked
+       at. The button stays disabled until then, so the guard below is unreachable; it exists to
+       keep the types honest. */
+    const decisions: { item: ConflictItem; choice: Choice }[] = []
+    for (const item of items) {
+      const choice = choices[keyOf(item)]
+      if (choice === undefined) return
+      decisions.push({ item, choice })
+    }
     if (decisions.some(({ choice }) => isDairy(choice) && choice.liters.trim() === '')) {
       setErrors((current) => ({
         ...current,
@@ -54,13 +59,24 @@ export function ConflictsQueue() {
     // wrong-day confusion in reverse.
     setErrors(({ [day]: _cleared, ...rest }) => rest)
     for (const { item, choice } of decisions) {
-      resolve.mutate({
-        producerId: item.producer.id,
-        date: item.collection_date,
-        ...(isDairy(choice)
-          ? { liters: Number(choice.liters) }
-          : { sourceEntryId: choice.entryId }),
-      })
+      resolve.mutate(
+        {
+          producerId: item.producer.id,
+          date: item.collection_date,
+          ...(isDairy(choice)
+            ? { liters: Number(choice.liters) }
+            : { sourceEntryId: choice.entryId }),
+        },
+        {
+          /* A refused resolution must not look like a confirmed one — the server refuses a second
+             resolution for an already-resolved pair, and the network can drop the first. */
+          onError: () =>
+            setErrors((current) => ({
+              ...current,
+              [day]: 'Não foi possível confirmar os valores. Tente de novo.',
+            })),
+        },
+      )
     }
   }
 
@@ -86,7 +102,8 @@ export function ConflictsQueue() {
 
           {items.map((item) => {
             const key = keyOf(item)
-            const choice = choices[key] ?? { entryId: item.measurements[0]?.entry_id ?? '' }
+            // Undefined until the admin decides — nothing is ever pre-selected on their behalf.
+            const choice = choices[key]
             return (
               <div
                 key={key}
@@ -109,7 +126,11 @@ export function ConflictsQueue() {
                         type="radio"
                         name={key}
                         aria-label={`${measurement.driver?.name ?? 'Laticínio'} · ${measurement.liters} L`}
-                        checked={!isDairy(choice) && choice.entryId === measurement.entry_id}
+                        checked={
+                          choice !== undefined &&
+                          !isDairy(choice) &&
+                          choice.entryId === measurement.entry_id
+                        }
                         onChange={() =>
                           setChoices((current) => ({
                             ...current,
@@ -161,11 +182,16 @@ export function ConflictsQueue() {
             )
           })}
 
-          {errors[day] ? <p className="text-destructive text-sm">{errors[day]}</p> : null}
+          {errors[day] ? (
+            <p role="alert" className="text-destructive text-sm">
+              {errors[day]}
+            </p>
+          ) : null}
           <button
             type="button"
             onClick={() => confirmDay(day, items)}
-            className="self-start rounded-pill bg-primary px-4 py-2 font-medium text-surface"
+            disabled={items.some((item) => choices[keyOf(item)] === undefined) || resolve.isPending}
+            className="self-start rounded-pill bg-primary px-4 py-2 font-medium text-surface disabled:opacity-50"
           >
             Confirmar valores deste dia
           </button>

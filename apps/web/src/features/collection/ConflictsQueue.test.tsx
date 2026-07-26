@@ -149,4 +149,87 @@ describe('ConflictsQueue', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar valores deste dia' }))
     expect(resolveConflict).toHaveBeenCalledWith(expect.objectContaining({ source_entry_id: E2 }))
   })
+
+  /**
+   * The API ships the parts oldest-first, so a pre-selected default would let one click silently
+   * promote the OLDEST record for every card the admin never inspected — under a header that says
+   * nothing is discarded alone. The friction is the feature: no radio comes checked, and the day
+   * only confirms once every card carries an explicit decision.
+   */
+  it('requires an explicit choice on every card before the day confirms', async () => {
+    conflicts.mockResolvedValue({
+      items: [
+        {
+          collection_date: '2026-06-11',
+          producer: { id: P1, name: 'João Mendes' },
+          locality_name: 'Sítio Três Lagoas',
+          measurements: [
+            measurement(E1, 245, 'Antônio Silva'),
+            measurement(E2, 230, 'Carla Nunes'),
+          ],
+        },
+        {
+          collection_date: '2026-06-11',
+          producer: { id: P2, name: 'Sebastião Alves' },
+          locality_name: 'Sítio Três Lagoas',
+          measurements: [
+            measurement('e3', 310, 'Antônio Silva'),
+            measurement('e4', 295, 'Carla Nunes'),
+          ],
+        },
+      ],
+      next_cursor: null,
+      pending_total: 2,
+    })
+    render()
+    const joao = await screen.findByRole('radiogroup', { name: 'João Mendes' })
+    expect(screen.queryAllByRole('radio', { checked: true })).toHaveLength(0)
+    const confirm = screen.getByRole('button', { name: 'Confirmar valores deste dia' })
+    expect(confirm).toBeDisabled()
+    await userEvent.click(within(joao).getByRole('radio', { name: /Antônio Silva.*245/ }))
+    expect(confirm).toBeDisabled()
+    const sebastiao = screen.getByRole('radiogroup', { name: 'Sebastião Alves' })
+    await userEvent.click(within(sebastiao).getByRole('radio', { name: /Carla Nunes.*295/ }))
+    expect(confirm).toBeEnabled()
+  })
+
+  /**
+   * A refused resolution must never look like a confirmed one: the server refuses a second
+   * resolution for an already-resolved pair, and the network can drop the first. Silence after the
+   * click reads as success on the most expensive decision of the domain.
+   */
+  it('announces a refused confirmation instead of failing silently', async () => {
+    resolveConflict.mockRejectedValue(new Error('no conflict for this producer and date'))
+    render()
+    const card = await screen.findByRole('radiogroup', { name: 'João Mendes' })
+    await userEvent.click(within(card).getByRole('radio', { name: /Carla Nunes.*230/ }))
+    await userEvent.click(
+      screen.getAllByRole('button', { name: 'Confirmar valores deste dia' })[0] as HTMLElement,
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível confirmar os valores. Tente de novo.',
+    )
+  })
+
+  /**
+   * The subtle half of the per-day error decision: confirming one day clears THAT day's error and
+   * no other. A clear-everything implementation would pass every other case and quietly delete the
+   * neighbour block's refusal.
+   */
+  it('clears only the confirmed day error, never the neighbour block one', async () => {
+    render()
+    const joao = await screen.findByRole('radiogroup', { name: 'João Mendes' })
+    const sebastiao = screen.getByRole('radiogroup', { name: 'Sebastião Alves' })
+    await userEvent.click(within(joao).getByRole('radio', { name: 'Valor do laticínio' }))
+    await userEvent.click(within(sebastiao).getByRole('radio', { name: 'Valor do laticínio' }))
+    const buttons = screen.getAllByRole('button', { name: 'Confirmar valores deste dia' })
+    await userEvent.click(buttons[0] as HTMLElement)
+    await userEvent.click(buttons[1] as HTMLElement)
+    expect(screen.getAllByText('Informe o valor do laticínio antes de confirmar')).toHaveLength(2)
+
+    await userEvent.type(within(joao).getByLabelText('Litros do laticínio'), '240')
+    await userEvent.click(buttons[0] as HTMLElement)
+    expect(resolveConflict).toHaveBeenCalledWith(expect.objectContaining({ producer_id: P1 }))
+    expect(screen.getAllByText('Informe o valor do laticínio antes de confirmar')).toHaveLength(1)
+  })
 })
