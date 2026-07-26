@@ -211,6 +211,11 @@ export function createCollectionService(db: Db) {
       return withEntry(companyId, entryId, async (repo, entry) => {
         if (entry.producerId === null) reject('entry is not a producer collection')
         if (await repo.findEvent(companyId, cmd.id)) return { created: false }
+        // A conflict resolution has a producer but NO run, so it slips past the check above. Correcting
+        // one has to be refused BEFORE the insert: the write would otherwise commit and the HTTP layer,
+        // finding no run to answer with, would report the whole thing as `entry not found` — a
+        // successful write reported as a missing resource. To change that value, resolve the pair again.
+        if (entry.runId === null) reject('entry is not a run measurement')
         if (await repo.isSuperseded(companyId, entryId)) reject('entry already superseded')
         await repo.insertEvent({
           id: cmd.id,

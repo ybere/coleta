@@ -241,6 +241,116 @@ describe('collection service (admin ledger)', () => {
     )
   })
 
+  /**
+   * A resolution is not a measurement of anybody's run: it has a producer but no `run_id`. Correcting
+   * one used to be ACCEPTED and committed, and only then did the HTTP layer notice there was no run to
+   * answer with and reply `entry not found` — a successful write reported as a missing resource, which
+   * a retry could not even discover, since idempotency then answered `created: false`. To change the
+   * dairy's decision the path is the one that already exists: resolve the conflict again.
+   */
+  it('refuses to correct a conflict resolution, and writes NOTHING while refusing', async () => {
+    const day = nextDay()
+    await conflictingMeasurements(PROD_A1, day)
+    const resolutionId = uuidv7()
+    await service.resolveConflict(TENANT_A, ADMIN_USER, {
+      id: resolutionId,
+      producer_id: PROD_A1,
+      collection_date: day,
+      liters: 240,
+    })
+
+    const correctionId = uuidv7()
+    await expectRefusal(
+      service.correctEntry(TENANT_A, ADMIN_USER, resolutionId, {
+        id: correctionId,
+        liters: 200,
+      }),
+      'entry is not a run measurement',
+    )
+    // The refusal has to be a NON-EVENT. Both halves matter: no row was appended, and the pair's
+    // standing value is untouched — 240, still the resolution, still unsuperseded.
+    const [written] = await db
+      .select()
+      .from(collectionEvents)
+      .where(eq(collectionEvents.id, correctionId))
+    expect(written).toBeUndefined()
+    const current = await currentValuesOf(PROD_A1, day)
+    expect(current.map((row) => row.id)).toEqual([resolutionId])
+    expect(current[0]?.liters).toBe(240)
+  })
+
+  /**
+   * The idempotency probe stays AHEAD of the state guards. A client that replays a correction id it has
+   * already spent must hear about the replay — answering with a refusal about the target instead would
+   * leave it unable to tell "already done" from "never allowed".
+   */
+  it('a replayed correction answers created:false, not the refusal its target would earn', async () => {
+    const day = nextDay()
+    const runId = await startedRun(day)
+    const entryId = uuidv7()
+    await service.recordEntry(TENANT_A, DRIVER_USER, runId, {
+      id: entryId,
+      producer_id: PROD_A1,
+      liters: 100,
+    })
+    const correctionId = uuidv7()
+    expect(
+      await service.correctEntry(TENANT_A, ADMIN_USER, entryId, {
+        id: correctionId,
+        liters: 90,
+      }),
+    ).toEqual({ created: true })
+
+    const otherDay = nextDay()
+    await conflictingMeasurements(PROD_A2, otherDay)
+    const resolutionId = uuidv7()
+    await service.resolveConflict(TENANT_A, ADMIN_USER, {
+      id: resolutionId,
+      producer_id: PROD_A2,
+      collection_date: otherDay,
+      liters: 240,
+    })
+
+    expect(
+      await service.correctEntry(TENANT_A, ADMIN_USER, resolutionId, {
+        id: correctionId,
+        liters: 80,
+      }),
+    ).toEqual({ created: false })
+  })
+
+  /**
+   * `resolveLooseEntry` cannot reach the same state, and this pins WHY rather than trusting it: a
+   * run-less event is always a resolution, and a resolution always names a producer, so the loose
+   * guard turns it away before any write. The two guards together cover every run-less target.
+   */
+  it('a loose decision on a conflict resolution is refused before anything is written', async () => {
+    const day = nextDay()
+    await conflictingMeasurements(PROD_A2, day)
+    const resolutionId = uuidv7()
+    await service.resolveConflict(TENANT_A, ADMIN_USER, {
+      id: resolutionId,
+      producer_id: PROD_A2,
+      collection_date: day,
+      liters: 240,
+    })
+
+    const decisionId = uuidv7()
+    await expectRefusal(
+      service.resolveLooseEntry(TENANT_A, ADMIN_USER, resolutionId, {
+        id: decisionId,
+        action: 'discard',
+      }),
+      'entry is not a loose collection',
+    )
+    const [written] = await db
+      .select()
+      .from(collectionEvents)
+      .where(eq(collectionEvents.id, decisionId))
+    expect(written).toBeUndefined()
+    expect((await currentValuesOf(PROD_A2, day)).map((row) => row.id)).toEqual([resolutionId])
+  })
+
   it('resolving a conflict supersedes EVERY measurement of the pair with one admin event (F9)', async () => {
     const day = nextDay()
     const { first, second } = await conflictingMeasurements(PROD_A1, day)
