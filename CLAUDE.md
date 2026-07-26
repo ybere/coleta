@@ -125,6 +125,22 @@ Normalisation belongs to the REQUEST schema — hence the pair `phone` (normalis
 by `apps/api/test/response-encoding.test.ts`, which walks the app's own route table, so a new route is
 covered the day it is registered. See [ADR-0008](docs/adr/0008-api-rest-orientada-a-recursos.md).
 
+**A coleta é um ledger append-only, e nada nele é atualizado.** Um run congela o roster resolvido da
+rota no start (`run_snapshot_producers`) e a partir daí só existem eventos: uma correção, uma resolução
+de conflito e a decisão sobre uma avulsa são LINHAS NOVAS que nomeiam o que substituem em
+`supersedes_ids` (`[]` = medição, 1 = correção, N = resolução). O valor atual é "o evento que ninguém
+substituiu" — regra que vive em UM lugar, `@coleta/core` (`projectRun`), e não em SQL espalhado. Quatro
+consequências que se erram por adivinhação: `0` litros é um valor deliberado e `null` é ausência de
+registro (F3), então corrigir para `0` É o delete deste sistema; conflito é 2+ PARTES correntes do mesmo
+`(produtor, data)` — uma por run, mais cada evento sem run sozinho (`currentParts`) — derivado na
+leitura, nunca uma tabela de estado, e nunca resolvido automaticamente (C3); uma resolução tem de
+substituir todos os valores correntes do par e sempre o evento CORRENTE, ou o par reabre sozinho ou a
+decisão do laticínio some; e finalizar é hard só para o app — um lançamento tardio é ACEITO com
+`late_entry`, não recusado (F6). Não há índice único em `(company, rota, data, motorista)`: dois
+motoristas no mesmo dia é real, e é o que produz os conflitos. Contrato completo em
+[docs/contracts/coleta.md](docs/contracts/coleta.md); o walk end-to-end em
+`apps/api/scripts/smoke-collection.sh`.
+
 **A 500 says nothing on the wire, so it has to say everything in the log.** The problem plugin
 deliberately withholds internal messages from the client, which makes the log the only account of the
 failure: it records the route, the tenant (`company_id`/`user_id`) and the flattened `cause` chain —
