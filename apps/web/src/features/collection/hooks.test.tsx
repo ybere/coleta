@@ -138,20 +138,33 @@ describe('collection command hooks', () => {
   })
 
   it('links a loose entry to a producer, and discards it when there is none', async () => {
-    await command(useResolveLooseEntry, { entryId: ENTRY, producerId: PRODUCER })
+    await command(useResolveLooseEntry, { entryId: ENTRY, action: 'link', producerId: PRODUCER })
     expect(collection.resolveLooseEntry).toHaveBeenCalledWith(
       ENTRY,
       expect.objectContaining({ action: 'link', producer_id: PRODUCER }),
     )
 
     collection.resolveLooseEntry.mockClear()
-    await command(useResolveLooseEntry, { entryId: ENTRY })
+    await command(useResolveLooseEntry, { entryId: ENTRY, action: 'discard' })
     expect(collection.resolveLooseEntry).toHaveBeenCalledWith(
       ENTRY,
       expect.objectContaining({ action: 'discard' }),
     )
     const [, body] = collection.resolveLooseEntry.mock.calls[0] as [string, Record<string, unknown>]
     expect(body).not.toHaveProperty('producer_id')
+  })
+
+  /**
+   * `discard` appends a superseding zero — it destroys the attribution, it is not a no-op. So it may
+   * only ever come from someone ASKING to discard. An empty producer id is an unfinished form (the
+   * repo's selects use `value=""` for "nothing chosen"), and a link with nothing chosen is a link the
+   * server must refuse, never a discard the client performed on the operator's behalf.
+   */
+  it('never turns a link with no producer chosen into a discard', async () => {
+    await command(useResolveLooseEntry, { entryId: ENTRY, action: 'link', producerId: '' })
+    const [, body] = collection.resolveLooseEntry.mock.calls[0] as [string, Record<string, unknown>]
+    expect(body).toMatchObject({ action: 'link', producer_id: '' })
+    expect(body.action).not.toBe('discard')
   })
 
   /**

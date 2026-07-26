@@ -11,7 +11,7 @@ function statusLabel(run: RunSummary): string {
 /** The day's collections (the admin's entry point into a run). */
 export function RunsList() {
   const [date, setDate] = useState(today())
-  const { data, isLoading } = useRuns({ date })
+  const { data, isLoading, isError } = useRuns({ date })
 
   return (
     <section className="flex flex-col gap-4">
@@ -35,6 +35,10 @@ export function RunsList() {
 
       {isLoading ? (
         <p className="text-muted-foreground">Carregando...</p>
+      ) : /* A failed read is NOT an empty day: the admin acts on "nobody collected" — calls the driver,
+             disputes the delivery — while the collections sit safely on the server. */
+      isError ? (
+        <p className="text-destructive">Não foi possível carregar as coletas deste dia.</p>
       ) : data && data.items.length > 0 ? (
         <ul className="flex flex-col gap-2">
           {data.items.map((run) => (

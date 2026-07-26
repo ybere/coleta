@@ -64,4 +64,17 @@ describe('RunsList', () => {
     expect(await screen.findByText('Nenhuma coleta neste dia.')).toBeInTheDocument()
     expect(screen.queryByRole('list')).not.toBeInTheDocument()
   })
+
+  /**
+   * A failed read must never read as "nobody collected today": the admin acts on that — calls the
+   * driver, disputes the delivery — and the day's collections are in fact sitting on the server.
+   */
+  it('says the day could not be loaded when the read fails, never that it was empty', async () => {
+    runs.mockRejectedValue(new Error('network down'))
+    renderWithProviders(<RunsList />, { sdk })
+    expect(
+      await screen.findByText('Não foi possível carregar as coletas deste dia.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Nenhuma coleta neste dia.')).not.toBeInTheDocument()
+  })
 })

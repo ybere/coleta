@@ -115,14 +115,25 @@ export function useResolveConflict() {
   )
 }
 
+/**
+ * The action is DECLARED, never inferred from a missing producer: `discard` appends a superseding zero
+ * that destroys the attribution (F10), so it may only ever be what the operator asked for. An unfinished
+ * form — a select still on its empty `value=""` — must stay a `link` the server refuses, and the union
+ * makes `tsc` demand the choice from every caller.
+ */
 export function useResolveLooseEntry() {
   const sdk = useSdk()
-  return useCollectionCommand((input: { entryId: string; producerId?: string }) =>
-    sdk.collection.resolveLooseEntry(
-      input.entryId,
-      input.producerId
-        ? { id: uuidv7(), action: 'link', producer_id: input.producerId }
-        : { id: uuidv7(), action: 'discard' },
-    ),
+  return useCollectionCommand(
+    (
+      input:
+        | { entryId: string; action: 'link'; producerId: string }
+        | { entryId: string; action: 'discard' },
+    ) =>
+      sdk.collection.resolveLooseEntry(
+        input.entryId,
+        input.action === 'link'
+          ? { id: uuidv7(), action: 'link', producer_id: input.producerId }
+          : { id: uuidv7(), action: 'discard' },
+      ),
   )
 }
