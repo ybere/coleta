@@ -10,13 +10,17 @@
 #
 # It walks the whole ledger story with curl and asserts the numbers at every step: start, measure,
 # idempotency, a loose collection, a link, finalisation, a late entry, a conflict between two runs, the
-# dairy's resolution, and a correction to zero. It ends by proving `collection_events` only ever GREW.
+# dairy's resolution, and a correction to zero. It ends in the database: `collection_events` grew by
+# EXACTLY the ten rows the walk writes, and the superseded row is still there with its original litres.
 #
-# It writes to whatever database the API points at, so run it against a DEV stack. Everything it creates
-# is named with the RUN_TAG below, so its rows are identifiable afterwards.
+# It writes to whatever database the API points at, so run it against a DEV stack. Everything it CREATES
+# is named with the RUN_TAG below, so its rows are identifiable afterwards. It also MODIFIES one existing
+# row: the logged-in user's own membership, to add the `driver` role — the existing roles are preserved,
+# and no other member is touched.
 #
-# Requires: bash, curl, jq. The final append-only assertion also needs `docker compose exec postgres`
-# and is skipped, with a warning, when psql is unreachable.
+# Requires: bash 4+, curl, jq, `od` and GNU `date` (for `date +%s%3N`, the uuidv7 millisecond prefix).
+# The two ledger assertions additionally shell out to `docker compose exec postgres psql`, which needs
+# the repo ROOT as the working directory; they are skipped, with a warning, when psql is unreachable.
 #
 # Env overrides: BASE_URL, PHONE_CC, PHONE_NUMBER, OTP_CODE.
 
@@ -63,10 +67,12 @@ expect() { # expect <label> <actual> <expected>
 #
 # A request with NO body deliberately sends no content-type: Fastify rejects `application/json` with an
 # empty body with a 400 before any handler runs (the bug that bit the SDK in this slice).
-call() { # call <METHOD> <path> [json-body] [extra curl args...]
+call() { # call <METHOD> <path> <json-body|''> [extra curl args...]
+  # The body is POSITIONAL and mandatory — pass '' for a request that has none. Letting curl flags slide
+  # into $3 would send the flag as the body and the header as the URL.
   local method="$1" path="$2" body="${3-}"
   shift 2
-  [ $# -gt 0 ] && shift
+  if [ $# -gt 0 ]; then shift; fi
   if [ -n "$body" ]; then
     curl -sS -X "$method" "$BASE_URL$path" -H 'content-type: application/json' \
       --data "$body" -o "$RESP_FILE" -w '%{http_code}' "$@"
@@ -91,15 +97,18 @@ uuidv7() {
   printf '%s-%s-%s-%s-%s' "${hex:0:8}" "${hex:8:4}" "${hex:12:4}" "${hex:16:4}" "${hex:20:12}"
 }
 
-ledger_count() {
+# The ledger assertions read the table DIRECTLY, because the whole point is to check something the API
+# will never show: that the superseded row is still there, unchanged. Needs the repo root as cwd.
+psql_scalar() {
   docker compose exec -T postgres \
-    psql -U "${POSTGRES_USER:-coleta}" -d "${POSTGRES_DB:-coleta}" -tAc \
-    'select count(*) from collection_events' 2>/dev/null | tr -d '[:space:]'
+    psql -U "${POSTGRES_USER:-coleta}" -d "${POSTGRES_DB:-coleta}" -tAc "$1" 2>/dev/null |
+    tr -d '[:space:]'
 }
+ledger_count() { psql_scalar 'select count(*) from collection_events'; }
 
 # --- 0. the stack answers ---------------------------------------------------------------------------
 step "0. GET /health"
-call GET /health >/dev/null
+call GET /health '' >/dev/null
 [ "$(field .status)" = "ok" ] || die "the API is not answering at $BASE_URL"
 ok "the API is up"
 LEDGER_BEFORE="$(ledger_count || true)"
@@ -110,7 +119,18 @@ OTP_STATUS=$(call POST /v1/auth/otp "{\"phone\":{\"country_code\":\"$PHONE_CC\",
 # The 60-second anti-abuse cooldown is real and applies to this script too — the most likely reason a
 # re-run fails on its first request. Say so, instead of leaving a bare 429.
 if [ "$OTP_STATUS" = "429" ]; then
-  die "OTP $(field .code): wait ~60s between runs, or point PHONE_NUMBER at another seeded admin"
+  # Two different limits (packages/core/src/auth/otp.ts, applied per PHONE *and* per IP in
+  # auth/service.ts): a 60s cooldown between sends, and 5 sends per hour. A bare 429 here reads like a
+  # broken script, and the per-IP half is the one that surprises — changing PHONE_NUMBER does not help,
+  # because every run of this script comes from the same address.
+  case "$(field .code)" in
+  cooldown) die "OTP cooldown: at most one send per 60s — wait a minute and re-run" ;;
+  hourly-cap) die "OTP hourly-cap: 5 sends/hour, per phone AND per IP. Roughly the sixth run of this
+     script within an hour from one machine. Wait it out, or clear the window on a DEV database:
+     docker compose exec -T postgres psql -U \${POSTGRES_USER:-coleta} -d \${POSTGRES_DB:-coleta} \\
+       -c \"delete from otp_codes where created_at > now() - interval '1 hour'\"" ;;
+  *) die "OTP refused with 429 / $(field .code)" ;;
+  esac
 fi
 expect "otp status" "$OTP_STATUS" "202"
 
@@ -139,15 +159,26 @@ mint_access_token
 ok "admin access token minted"
 
 step "3. PUT /v1/access/members/{id}/roles — the same person drives and administers"
-auth GET /v1/access/members >/dev/null
-MEMBERSHIP_ID=$(field '[.items[] | select(.type=="membership")][0].membership_id')
-USER_ID=$(field '[.items[] | select(.type=="membership")][0].user_id')
-[ "$MEMBERSHIP_ID" != "null" ] || die "no membership in this company"
-expect "set roles status" \
-  "$(auth PUT "/v1/access/members/$MEMBERSHIP_ID/roles" '{"roles":["admin","driver"]}')" "200"
+# WHOSE membership: the logged-in user's, resolved from the token, never "the first row of the list".
+# The list is ordered invites-first then memberships A-Z, so [0] is somebody ELSE in any real dairy —
+# and this endpoint REPLACES the whole role set, so guessing here would strip a colleague's roles and
+# still leave this script's token without `driver`.
+call GET /v1/auth/me '' -H "authorization: Bearer $SESSION_TOKEN" >/dev/null
+USER_ID=$(field '.user_id // empty')
+[ -n "$USER_ID" ] || die "GET /v1/auth/me did not answer with a user_id"
+
+auth GET '/v1/access/members?limit=200' >/dev/null
+MINE=$(jq --arg u "$USER_ID" -c \
+  '[.items[] | select(.type=="membership" and .user_id == $u)][0] // empty' "$RESP_FILE")
+[ -n "$MINE" ] || die "no membership for user $USER_ID on the first page of /v1/access/members"
+MEMBERSHIP_ID=$(jq -r .membership_id <<<"$MINE")
+# The roles are REPLACED wholesale, so the union is built here — adding `driver` must not cost `admin`,
+# nor any other role this membership already holds.
+ROLES=$(jq -c '{ roles: (.roles + ["driver"] | unique) }' <<<"$MINE")
+expect "set roles status" "$(auth PUT "/v1/access/members/$MEMBERSHIP_ID/roles" "$ROLES")" "200"
 # The roles live IN the access token, so the one already in hand still says admin-only.
 mint_access_token
-ok "access token re-issued, now carrying both roles"
+ok "access token re-issued, now carrying $(jq -c .roles <<<"$ROLES")"
 
 # --- 4. the catalog the run needs ----------------------------------------------------------------------
 step "4. localities, producers and a route"
@@ -307,15 +338,26 @@ expect "recorded_count still counts B" "$(field .recorded_count)" "2"
 expect "pending_count did not grow" "$(field .pending_count)" "0"
 expect "the total lost B's 50 L" "$(field .total_liters)" "200"
 
-# --- 13. the ledger only ever grew --------------------------------------------------------------------------------------
+# --- 13. the ledger is append-only, checked where the API cannot lie about it ---------------------------------------------
 step "13. the ledger is append-only"
+# The walk writes EXACTLY these ten rows, and the 409s above write none:
+#   A=100 · B=50 · loose 90 · link · loose 7 · discard · A=120 late · A=95 (run 2) · resolution · B→0
+# `-gt` is NOT enough: if a correction ever became an UPDATE, the count would still grow (by 9), and a
+# "greater than" check would report green while the central invariant of the domain was broken.
+EXPECTED_INSERTS=10
 LEDGER_AFTER="$(ledger_count || true)"
 if [ -n "$LEDGER_BEFORE" ] && [ -n "$LEDGER_AFTER" ]; then
-  [ "$LEDGER_AFTER" -gt "$LEDGER_BEFORE" ] ||
-    die "collection_events did not grow ($LEDGER_BEFORE → $LEDGER_AFTER)"
-  ok "collection_events: $LEDGER_BEFORE → $LEDGER_AFTER (nothing was updated, nothing was deleted)"
+  expect "collection_events grew by exactly $EXPECTED_INSERTS (from $LEDGER_BEFORE)" \
+    "$LEDGER_AFTER" "$((LEDGER_BEFORE + EXPECTED_INSERTS))"
+  # And the superseded row itself: still there, still carrying the ORIGINAL 50 L. This is the one fact
+  # no endpoint will ever show — the projection only ever answers with the current value.
+  expect "the superseded event still reads its original litres" \
+    "$(psql_scalar "select liters from collection_events where id = '$ENTRY_B1'")" "50"
+  expect "and the correction points at it" \
+    "$(psql_scalar "select count(*) from collection_events
+        where supersedes_ids @> ARRAY['$ENTRY_B1']::uuid[]")" "1"
 else
-  warn "psql unreachable — skipped the append-only count assertion"
+  warn "psql unreachable — skipped the append-only assertions (exact delta and superseded row)"
 fi
 
 printf '\n\033[32m%d assertions passed\033[0m — %s, company %s, runs %s / %s\n' \

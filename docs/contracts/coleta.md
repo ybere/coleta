@@ -137,9 +137,10 @@ GET  /v1/collection/runs/{id}                     → run detail
 
 Notas que não se adivinham:
 
-- **Toda escrita que pertence a um run responde com o detalhe do run**, para que nenhum cliente precise
-  de uma leitura de follow-up. Uma resolução não pertence a run nenhum, então responde **a fila que
-  acabou de mudar**.
+- **Toda escrita ENDEREÇADA a um run responde com o detalhe do run**, para que nenhum cliente precise de
+  uma leitura de follow-up. Quem escolhe é o recurso do path, não onde a linha cai: a decisão sobre uma
+  avulsa grava um evento COM `run_id`, mas o path endereça `/loose-entries/{id}`, então ela responde a
+  fila. As duas resoluções respondem **a fila que acabaram de mudar**.
 - **`conflicts` e `loose-entries` são registradas ANTES de `/runs/:id`** — segmento estático antes do
   irmão paramétrico, ou o Fastify casa `conflicts` como um id.
 - **Dois ids do mesmo formato, em lugares diferentes de propósito** numa correção: o **path** nomeia o
@@ -161,6 +162,8 @@ O `code` é estável e switchable pelo cliente; o status sai da tabela única em
 | `code` | Status | Quando |
 | --- | --- | --- |
 | `run not found` / `entry not found` | 404 | ausente ou de outro tenant |
+| `producer not found` | 404 | vincular avulsa a produtor inexistente **ou inativo** — vincular exige `active` |
+| `locality not found` | 404 | avulsa com `locality_id` que o tenant não conhece |
 | `producer not in run snapshot` | 409 | medição para quem não está no roster congelado — a resposta de campo é a avulsa (F4) |
 | `producer already in run snapshot` | 409 | vincular avulsa a produtor que o run já tem contaria os litros duas vezes |
 | `entry already superseded` | 409 | corrigir/decidir sobre um evento que já não é o corrente |

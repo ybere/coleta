@@ -161,8 +161,10 @@ GET  /runs?date=&route_id=&status=     the day list                             
 GET  /runs/{id}                        the run detail                            (admin)
 ```
 
-Every write that belongs to a run answers with the **run detail**, so no client needs a follow-up read;
-a resolution belongs to no run and answers **the queue it just changed**. In a correction the **path**
+Every write **addressed to** a run answers with the **run detail**, so no client needs a follow-up read.
+The path decides, not where the row lands: a loose-collection decision writes an event that DOES carry a
+`run_id`, but it is addressed to `/loose-entries/{id}`, so it answers the queue. Both resolutions answer
+**the queue they just changed**. In a correction the **path**
 names the entry being superseded and the **body** names the new event — swapping them compiles, so the
 direction is pinned by `test/collection-http.test.ts`.
 
