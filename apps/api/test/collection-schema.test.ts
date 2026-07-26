@@ -134,6 +134,32 @@ describe('collection schema', () => {
     ).resolves.not.toThrow()
   })
 
+  /**
+   * ZERO is the measurement this domain is built around (F3): "coletado · 0 L" is a real visit, and a
+   * correction to 0 IS the delete (#22). A `check` mistakenly written `liters > 0` instead of `>= 0`
+   * passes every other case in this file — only -1 is ever inserted — and would refuse both.
+   */
+  it('accepts ZERO litres — a visit with no milk is a measurement, not an absence (F3)', async () => {
+    await expect(
+      db.insert(collectionEvents).values({
+        id: '01890000-0000-7000-8000-0000000000d4',
+        companyId: TENANT,
+        runId: RUN_A,
+        producerId: PRODUCER,
+        collectionDate: '2026-07-24',
+        liters: 0,
+        origin: 'admin',
+        authorId: DRIVER,
+        occurredAt: new Date(),
+      }),
+    ).resolves.not.toThrow()
+    const [row] = await db
+      .select()
+      .from(collectionEvents)
+      .where(eq(collectionEvents.id, '01890000-0000-7000-8000-0000000000d4'))
+    expect(row?.liters).toBe(0)
+  })
+
   it('refuses negative litres at the database, not only in the schema', async () => {
     await expect(
       db.insert(collectionEvents).values({
