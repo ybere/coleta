@@ -208,7 +208,18 @@ export function collectionQueries(db: Db) {
           // `projectRun` groups localities in the order it meets them and keeps the producers in
           // the order given, so THIS is the order of tela 10's rows. The frozen roster has no
           // position column of its own, and an unordered read would reshuffle the screen at random.
-          .orderBy(asc(runSnapshotProducers.localityName), asc(runSnapshotProducers.producerName)),
+          //
+          // The two IDs are the TIE-BREAK, and they are not decoration: homonyms exist in a dairy —
+          // two "Sítio São José", two "Zé" — and ordering by name alone hands their relative order
+          // back to postgres, reintroducing exactly the nondeterminism this ORDER BY was added to
+          // kill. Worse for localities: without it, rows of two same-named localities can interleave
+          // and the screen's GROUP order changes between two loads.
+          .orderBy(
+            asc(runSnapshotProducers.localityName),
+            asc(runSnapshotProducers.localityId),
+            asc(runSnapshotProducers.producerName),
+            asc(runSnapshotProducers.producerId),
+          ),
         eventsTouching(companyId, [row.collectionDate]),
         // The driver's ORIGINAL loose events — where the note and the capture time live.
         db

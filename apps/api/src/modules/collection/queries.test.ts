@@ -18,6 +18,7 @@ import { createCatalogService } from '../catalog/service'
 import { companies, memberships, users } from '../identity/schema'
 import { createRoutesService } from '../routes/service'
 import { type CollectionQueries, collectionQueries } from './queries'
+import { collectionEvents } from './schema'
 import { type CollectionService, createCollectionService } from './service'
 
 // Two isolated tenants. Generated once so every test shares the same owners.
@@ -36,6 +37,12 @@ const LOC_C = uuidv7() // deliberately OUTSIDE the route: what a live roster rea
 const PROD_A1 = uuidv7() // in LOC_A
 const PROD_A2 = uuidv7() // in LOC_B
 const PROD_C1 = uuidv7() // in LOC_C — never in a run snapshot, so a loose collection may be linked to it
+
+// TENANT_B's own catalog. It exists so the OTHER tenant can write a collection event of its own —
+// without one, the `replacement.company_id` filter that keeps a foreign event from closing a conflict
+// here has nothing to be tested against, and deleting it from the SQL leaves the suite green.
+const LOC_OTHER = uuidv7()
+const PROD_OTHER = uuidv7()
 
 // The route every run starts from — composed of LOC_A + LOC_B, driven by DRIVER_USER.
 const ROUTE_A = uuidv7()
@@ -57,56 +64,61 @@ const bootFixture = async () => {
   const service = createCollectionService(db)
   const routesService = createRoutesService(db)
   const queries = collectionQueries(db)
-  {
-    const catalog = createCatalogService(db)
+  const catalog = createCatalogService(db)
+  await db.insert(companies).values([
+    { id: TENANT_A, name: 'Test Dairy' },
+    { id: TENANT_B, name: 'Other Dairy' },
+  ])
+  await db.insert(users).values([
+    { id: DRIVER_USER, name: 'Driver One', phoneCountryCode: '55', phoneNumber: '11900000001' },
+    { id: SECOND_DRIVER, name: 'Driver Two', phoneCountryCode: '55', phoneNumber: '11900000002' },
+    { id: ADMIN_USER, name: 'Admin Only', phoneCountryCode: '55', phoneNumber: '11900000003' },
+  ])
+  await db.insert(memberships).values([
+    { id: uuidv7(), userId: DRIVER_USER, companyId: TENANT_A, roles: ['driver'], active: true },
+    { id: uuidv7(), userId: SECOND_DRIVER, companyId: TENANT_A, roles: ['driver'], active: true },
+    { id: uuidv7(), userId: ADMIN_USER, companyId: TENANT_A, roles: ['admin'], active: true },
+  ])
 
-    await db.insert(companies).values([
-      { id: TENANT_A, name: 'Test Dairy' },
-      { id: TENANT_B, name: 'Other Dairy' },
-    ])
-    await db.insert(users).values([
-      { id: DRIVER_USER, name: 'Driver One', phoneCountryCode: '55', phoneNumber: '11900000001' },
-      { id: SECOND_DRIVER, name: 'Driver Two', phoneCountryCode: '55', phoneNumber: '11900000002' },
-      { id: ADMIN_USER, name: 'Admin Only', phoneCountryCode: '55', phoneNumber: '11900000003' },
-    ])
-    await db.insert(memberships).values([
-      { id: uuidv7(), userId: DRIVER_USER, companyId: TENANT_A, roles: ['driver'], active: true },
-      { id: uuidv7(), userId: SECOND_DRIVER, companyId: TENANT_A, roles: ['driver'], active: true },
-      { id: uuidv7(), userId: ADMIN_USER, companyId: TENANT_A, roles: ['admin'], active: true },
-    ])
+  await catalog.createLocality(TENANT_A, { id: LOC_A, name: 'Loc A' })
+  await catalog.createLocality(TENANT_A, { id: LOC_B, name: 'Loc B' })
+  await catalog.createLocality(TENANT_A, { id: LOC_C, name: 'Loc C' })
+  await catalog.createProducer(TENANT_A, {
+    id: PROD_A1,
+    name: 'Ana',
+    locality_id: LOC_A,
+    active: true,
+  })
+  await catalog.createProducer(TENANT_A, {
+    id: PROD_A2,
+    name: 'Bia',
+    locality_id: LOC_B,
+    active: true,
+  })
+  await catalog.createProducer(TENANT_A, {
+    id: PROD_C1,
+    name: 'Cida',
+    locality_id: LOC_C,
+    active: true,
+  })
 
-    await catalog.createLocality(TENANT_A, { id: LOC_A, name: 'Loc A' })
-    await catalog.createLocality(TENANT_A, { id: LOC_B, name: 'Loc B' })
-    await catalog.createLocality(TENANT_A, { id: LOC_C, name: 'Loc C' })
-    await catalog.createProducer(TENANT_A, {
-      id: PROD_A1,
-      name: 'Ana',
-      locality_id: LOC_A,
-      active: true,
-    })
-    await catalog.createProducer(TENANT_A, {
-      id: PROD_A2,
-      name: 'Bia',
-      locality_id: LOC_B,
-      active: true,
-    })
-    await catalog.createProducer(TENANT_A, {
-      id: PROD_C1,
-      name: 'Cida',
-      locality_id: LOC_C,
-      active: true,
-    })
+  await catalog.createLocality(TENANT_B, { id: LOC_OTHER, name: 'Loc Other' })
+  await catalog.createProducer(TENANT_B, {
+    id: PROD_OTHER,
+    name: 'Outra',
+    locality_id: LOC_OTHER,
+    active: true,
+  })
 
-    await routesService.createRoute(TENANT_A, {
-      id: ROUTE_A,
-      name: 'Rota Sul',
-      weekday: 'tuesday',
-      driver_id: DRIVER_USER,
-      locality_ids: [LOC_A, LOC_B],
-      quality: { tests: [] },
-    })
-  }
-  return { container, sql, service, routesService, queries }
+  await routesService.createRoute(TENANT_A, {
+    id: ROUTE_A,
+    name: 'Rota Sul',
+    weekday: 'tuesday',
+    driver_id: DRIVER_USER,
+    locality_ids: [LOC_A, LOC_B],
+    quality: { tests: [] },
+  })
+  return { container, sql, db, catalog, service, routesService, queries }
 }
 
 type Fixture = Awaited<ReturnType<typeof bootFixture>>
@@ -127,12 +139,14 @@ describe('collection queries (runs list and run detail)', () => {
   let sql: ReturnType<typeof postgres>
   let service: CollectionService
   let routesService: ReturnType<typeof createRoutesService>
+  let catalog: Fixture['catalog']
   let queries: CollectionQueries
 
   beforeAll(async () => {
     const fixture: Fixture = await bootFixture()
     container = fixture.container
     sql = fixture.sql
+    catalog = fixture.catalog
     service = fixture.service
     routesService = fixture.routesService
     queries = fixture.queries
@@ -369,6 +383,10 @@ describe('collection queries (runs list and run detail)', () => {
       limit: 1,
       cursor: first.next_cursor ?? undefined,
     })
+    // The LENGTH first: `undefined !== <uuid>` is true, so the inequality below passes on an EMPTY
+    // page 2 — which is exactly what inverting the keyset predicate, or swapping the tuple halves,
+    // produces. The assertion meant to prove page 2 exists proved nothing without this.
+    expect(second.items).toHaveLength(1)
     expect(second.items[0]?.run_id).not.toBe(first.items[0]?.run_id)
 
     // Walking to the end must terminate on a null cursor, not on an endless last page.
@@ -391,6 +409,109 @@ describe('collection queries (runs list and run detail)', () => {
       queries.listRuns(TENANT_A, { cursor: `not-a-day|${uuidv7()}` }),
     ).rejects.toMatchObject({ name: 'DomainError', code: 'validation failed' })
   })
+
+  /**
+   * The snapshot copies the two NAMES, and that is half the reason the table exists (§3.6): renaming a
+   * producer or a locality must never rewrite a run that already happened. The COMPOSITION half of the
+   * rule is pinned above; the NAME half was not, so swapping the snapshot read for a live join left
+   * every suite green while every past run silently took today's names.
+   */
+  it('the detail keeps the names FROZEN at start, so a rename never rewrites a past run (§3.6)', async () => {
+    const runId = await startedRun(service)
+    await catalog.patchProducer(TENANT_A, PROD_A1, { name: 'Ana Maria' })
+    await catalog.patchLocality(TENANT_A, LOC_A, { name: 'Loc A Nova' })
+    try {
+      const detail = await queries.runDetail(TENANT_A, runId)
+      expect(detail?.localities.map((locality) => locality.locality_name)).toEqual([
+        'Loc A',
+        'Loc B',
+      ])
+      expect(
+        detail?.localities
+          .flatMap((locality) => locality.producers)
+          .find((producer) => producer.producer_id === PROD_A1)?.name,
+      ).toBe('Ana')
+
+      // A run started AFTER the rename carries the new names — the freeze is per run, not a cache.
+      const fresh = await queries.runDetail(TENANT_A, await startedRun(service))
+      expect(fresh?.localities.map((locality) => locality.locality_name)).toEqual([
+        'Loc A Nova',
+        'Loc B',
+      ])
+      expect(
+        fresh?.localities
+          .flatMap((locality) => locality.producers)
+          .find((producer) => producer.producer_id === PROD_A1)?.name,
+      ).toBe('Ana Maria')
+    } finally {
+      // The rest of the file reads these names.
+      await catalog.patchProducer(TENANT_A, PROD_A1, { name: 'Ana' })
+      await catalog.patchLocality(TENANT_A, LOC_A, { name: 'Loc A' })
+    }
+  })
+
+  /**
+   * Homonyms exist in a dairy — two "Sítio São José", two "Zé". The frozen roster is read by `run_id`
+   * alone, which the primary key `(run_id, producer_id)` serves in PRODUCER-ID order: with the two
+   * localities sharing a name, sorting by name alone leaves that order untouched, so the GROUPS come
+   * out in whatever order the producer ids happen to interleave them. Below, the second locality owns
+   * the smallest producer id, and without `asc(locality_id)` it wins the first block — the same screen
+   * reshuffled by nothing but a catalog accident.
+   *
+   * `asc(producer_id)` is the same rule one level down. It cannot be caught here today, because the
+   * primary key already delivers that order; it is written so the read stays deterministic if the key
+   * or the plan ever changes, which is the only thing holding it up now.
+   */
+  it('orders the detail deterministically when two localities share a name', async () => {
+    const backdated = () => uuidv7({ msecs: Date.now() - 86_400_000 })
+    // The LOW-id locality deliberately holds the HIGH-id producers, so producer order and locality
+    // order disagree — which is exactly when the tie-break decides the screen.
+    const localityLow = backdated()
+    const localityHigh = uuidv7()
+    const producerAlone = backdated()
+    const producerOne = uuidv7()
+    const producerTwo = uuidv7()
+    const routeId = uuidv7()
+
+    await catalog.createLocality(TENANT_A, { id: localityLow, name: 'Loc Gemea' })
+    await catalog.createLocality(TENANT_A, { id: localityHigh, name: 'Loc Gemea' })
+    for (const [id, localityId] of [
+      [producerAlone, localityHigh],
+      [producerOne, localityLow],
+      [producerTwo, localityLow],
+    ] as const) {
+      await catalog.createProducer(TENANT_A, {
+        id,
+        name: 'Homonimo',
+        locality_id: localityId,
+        active: true,
+      })
+    }
+    await routesService.createRoute(TENANT_A, {
+      id: routeId,
+      name: 'Rota Gemea',
+      weekday: 'tuesday',
+      driver_id: DRIVER_USER,
+      locality_ids: [localityLow, localityHigh],
+      quality: { tests: [] },
+    })
+    const runId = uuidv7()
+    await service.startRun(TENANT_A, DRIVER_USER, {
+      id: runId,
+      route_id: routeId,
+      collection_date: DAY,
+    })
+
+    const detail = await queries.runDetail(TENANT_A, runId)
+    expect(detail?.localities.map((locality) => locality.locality_id)).toEqual([
+      localityLow,
+      localityHigh,
+    ])
+    expect(detail?.localities[0]?.producers.map((producer) => producer.producer_id)).toEqual([
+      producerOne,
+      producerTwo,
+    ])
+  })
 })
 
 /**
@@ -403,6 +524,7 @@ describe('collection queries (runs list and run detail)', () => {
 describe('collection queues (open conflicts and pending loose collections)', () => {
   let container: StartedPostgreSqlContainer
   let sql: ReturnType<typeof postgres>
+  let db: Fixture['db']
   let service: CollectionService
   let queries: CollectionQueries
 
@@ -410,6 +532,7 @@ describe('collection queues (open conflicts and pending loose collections)', () 
     const fixture: Fixture = await bootFixture()
     container = fixture.container
     sql = fixture.sql
+    db = fixture.db
     service = fixture.service
     queries = fixture.queries
   }, 180_000)
@@ -582,6 +705,8 @@ describe('collection queues (open conflicts and pending loose collections)', () 
       limit: 1,
       cursor: first.next_cursor ?? undefined,
     })
+    // Same trap as the runs list: without the length, an empty page 2 satisfies the inequality.
+    expect(second.items).toHaveLength(1)
     expect(second.items[0]?.entry_id).not.toBe(first.items[0]?.entry_id)
     expect(second.pending_total).toBe(3)
 
@@ -724,5 +849,59 @@ describe('collection queues (open conflicts and pending loose collections)', () 
       name: 'DomainError',
       code: 'no conflict for this producer and date',
     })
+  })
+
+  /**
+   * "Current" means NO EVENT OF THIS TENANT replaces me. The tenant half of that sentence is one line
+   * of SQL written twice — `stillCurrent` in queries.ts and the same `not exists` inside
+   * `currentValues` in the repository — and nothing exercised it, because no fixture in this repo ever
+   * wrote a `collection_events` row for the other tenant. Deleting `replacement.company_id` from BOTH
+   * left the whole suite green.
+   *
+   * It carries more weight than a filter usually would: NO foreign key in this schema is composite
+   * with `company_id`, so postgres happily accepts a TENANT_B row naming TENANT_A's event ids. That
+   * line is the only thing between another tenant and this dairy's open conflict.
+   *
+   * Last case of the file on purpose — it resolves (Ana, DAY), which the cases above read.
+   */
+  it('another tenant event can never close a conflict here, in the queue or at the endpoint', async () => {
+    const open = await queries.listConflicts(TENANT_A, {})
+    const pair = open.items.find((item) => item.producer.id === PROD_A1)
+    const before = (pair?.measurements ?? []).map((measurement) => measurement.entry_id).sort()
+    expect(before.length).toBeGreaterThanOrEqual(2)
+
+    // TENANT_B appends an event of its OWN producer claiming to supersede every current value of
+    // TENANT_A's open pair. Nothing at the database level refuses this write.
+    await db.insert(collectionEvents).values({
+      id: uuidv7(),
+      companyId: TENANT_B,
+      runId: null,
+      producerId: PROD_OTHER,
+      collectionDate: DAY,
+      liters: 1,
+      origin: 'admin',
+      authorId: ADMIN_USER,
+      supersedesIds: before,
+      occurredAt: new Date(),
+    })
+
+    // The queue still shows every measurement — the foreign row replaced nothing.
+    const after = await queries.listConflicts(TENANT_A, {})
+    const stillOpen = after.items.find((item) => item.producer.id === PROD_A1)
+    expect(
+      (stillOpen?.measurements ?? []).map((measurement) => measurement.entry_id).sort(),
+    ).toEqual(before)
+
+    // And the write side agrees: `currentValues` carries the same filter, so the pair is still
+    // resolvable. Without it the endpoint would answer `no conflict for this producer and date` for a
+    // pair the ledger holds wide open, and the admin would have no way to close it.
+    await expect(
+      service.resolveConflict(TENANT_A, ADMIN_USER, {
+        id: uuidv7(),
+        producer_id: PROD_A1,
+        collection_date: DAY,
+        liters: 111,
+      }),
+    ).resolves.toEqual({ created: true })
   })
 })
