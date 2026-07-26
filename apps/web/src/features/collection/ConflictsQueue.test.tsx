@@ -1,0 +1,152 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderWithProviders } from '../../../test/render'
+import { ConflictsQueue } from './ConflictsQueue'
+
+const conflicts = vi.fn()
+const resolveConflict = vi.fn()
+const P1 = '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5a01'
+const P2 = '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5a02'
+const E1 = '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5a11'
+const E2 = '018f3e2a-aaaa-7b4e-89ab-1c2d3e4f5a12'
+
+const measurement = (entryId: string, liters: number, name: string) => ({
+  entry_id: entryId,
+  liters,
+  driver: { id: `${entryId}-d`, name },
+  route_name: 'Rota Quinta',
+  recorded_at: '2026-06-11T11:14:00.000Z',
+})
+
+beforeEach(() => {
+  conflicts.mockReset().mockResolvedValue({
+    items: [
+      {
+        collection_date: '2026-06-11',
+        producer: { id: P1, name: 'João Mendes' },
+        locality_name: 'Sítio Três Lagoas',
+        measurements: [measurement(E1, 245, 'Antônio Silva'), measurement(E2, 230, 'Carla Nunes')],
+      },
+      {
+        collection_date: '2026-06-09',
+        producer: { id: P2, name: 'Sebastião Alves' },
+        locality_name: 'Sítio Três Lagoas',
+        measurements: [
+          measurement('e3', 310, 'Antônio Silva'),
+          measurement('e4', 295, 'Carla Nunes'),
+        ],
+      },
+    ],
+    next_cursor: null,
+    pending_total: 2,
+  })
+  resolveConflict.mockReset().mockResolvedValue({ items: [], next_cursor: null, pending_total: 0 })
+})
+
+const render = () =>
+  renderWithProviders(<ConflictsQueue />, { sdk: { collection: { conflicts, resolveConflict } } })
+
+describe('ConflictsQueue', () => {
+  it('groups the conflicts into one independent block per day (F9)', async () => {
+    render()
+    expect(await screen.findByText('11/06/2026')).toBeInTheDocument()
+    expect(screen.getByText('09/06/2026')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Confirmar valores deste dia' })).toHaveLength(2)
+  })
+
+  it('offers every measurement plus the dairy value, as a radio group per producer', async () => {
+    render()
+    const card = await screen.findByRole('radiogroup', { name: 'João Mendes' })
+    expect(within(card).getByRole('radio', { name: /Antônio Silva.*245/ })).toBeInTheDocument()
+    expect(within(card).getByRole('radio', { name: /Carla Nunes.*230/ })).toBeInTheDocument()
+    expect(within(card).getByRole('radio', { name: 'Valor do laticínio' })).toBeInTheDocument()
+  })
+
+  it('confirms a chosen measurement by its entry id, never by its number', async () => {
+    render()
+    const card = await screen.findByRole('radiogroup', { name: 'João Mendes' })
+    await userEvent.click(within(card).getByRole('radio', { name: /Carla Nunes.*230/ }))
+    await userEvent.click(
+      screen.getAllByRole('button', { name: 'Confirmar valores deste dia' })[0] as HTMLElement,
+    )
+    expect(resolveConflict).toHaveBeenCalledWith(
+      expect.objectContaining({
+        producer_id: P1,
+        collection_date: '2026-06-11',
+        source_entry_id: E2,
+      }),
+    )
+  })
+
+  it('sends the typed dairy value, and refuses to confirm it empty', async () => {
+    render()
+    const card = await screen.findByRole('radiogroup', { name: 'João Mendes' })
+    await userEvent.click(within(card).getByRole('radio', { name: 'Valor do laticínio' }))
+    await userEvent.click(
+      screen.getAllByRole('button', { name: 'Confirmar valores deste dia' })[0] as HTMLElement,
+    )
+    expect(resolveConflict).not.toHaveBeenCalled()
+    expect(screen.getByText('Informe o valor do laticínio antes de confirmar')).toBeInTheDocument()
+
+    await userEvent.type(within(card).getByLabelText('Litros do laticínio'), '240')
+    await userEvent.click(
+      screen.getAllByRole('button', { name: 'Confirmar valores deste dia' })[0] as HTMLElement,
+    )
+    expect(resolveConflict).toHaveBeenCalledWith(expect.objectContaining({ liters: 240 }))
+  })
+
+  it('shows the reconciled empty state', async () => {
+    conflicts.mockResolvedValue({ items: [], next_cursor: null, pending_total: 0 })
+    render()
+    expect(await screen.findByText('Sem conflitos em aberto. Tudo conciliado.')).toBeInTheDocument()
+  })
+
+  /**
+   * The empty queue is the GOOD news of this screen, which is exactly why a failed read must never
+   * borrow its sentence: "Tudo conciliado." sends the admin away while an unresolved conflict —
+   * milk attributed to the wrong producer, and therefore the wrong payment — sits on the server.
+   */
+  it('reads as a failure when the queue cannot load, never as reconciled', async () => {
+    conflicts.mockRejectedValue(new Error('network down'))
+    render()
+    expect(await screen.findByText('Não foi possível carregar os conflitos.')).toBeInTheDocument()
+    expect(screen.queryByText('Sem conflitos em aberto. Tudo conciliado.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Carregando...')).not.toBeInTheDocument()
+  })
+
+  /**
+   * A run-less part IS the dairy's earlier resolution (F9): it has no driver and no route by
+   * contract, it counts as a part of its own, and hiding it would make the list contradict
+   * `pending_total`. The row names the absence and stays selectable like any other measurement.
+   */
+  it('renders the dairy earlier resolution — no driver, no route — as its own selectable row', async () => {
+    conflicts.mockResolvedValue({
+      items: [
+        {
+          collection_date: '2026-06-11',
+          producer: { id: P1, name: 'João Mendes' },
+          locality_name: 'Sítio Três Lagoas',
+          measurements: [
+            measurement(E1, 245, 'Antônio Silva'),
+            {
+              entry_id: E2,
+              liters: 240,
+              driver: null,
+              route_name: null,
+              recorded_at: '2026-06-11T18:00:00.000Z',
+            },
+          ],
+        },
+      ],
+      next_cursor: null,
+      pending_total: 1,
+    })
+    render()
+    const card = await screen.findByRole('radiogroup', { name: 'João Mendes' })
+    expect(within(card).getByText('Laticínio · resolução anterior')).toBeInTheDocument()
+    await userEvent.click(within(card).getByRole('radio', { name: 'Laticínio · 240 L' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar valores deste dia' }))
+    expect(resolveConflict).toHaveBeenCalledWith(expect.objectContaining({ source_entry_id: E2 }))
+  })
+})
