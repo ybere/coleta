@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '../../../test/render'
@@ -209,6 +209,60 @@ describe('ConflictsQueue', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Não foi possível confirmar os valores. Tente de novo.',
     )
+  })
+
+  /**
+   * D6 is defeated by RETAINED STATE, not by markup. `choices` is keyed by (day, producer) — stable
+   * and reusable — and a resolved pair legitimately RE-OPENS when a late entry arrives from a third
+   * run (D2). Admin confirms 11/06, leaves the tab, a late entry lands, the refetch brings the pair
+   * back — and the card renders PRE-SELECTED with the day button enabled. One click then promotes a
+   * decision taken about a ledger that no longer exists, on a card nobody looked at. The choice must
+   * die with the confirmation that consumed it.
+   */
+  it('forgets the day choices once confirmed, so a re-opened pair is undecided again', async () => {
+    render()
+    const card = await screen.findByRole('radiogroup', { name: 'João Mendes' })
+    await userEvent.click(within(card).getByRole('radio', { name: /Carla Nunes.*230/ }))
+    const confirm = screen.getAllByRole('button', {
+      name: 'Confirmar valores deste dia',
+    })[0] as HTMLElement
+    await userEvent.click(confirm)
+    expect(resolveConflict).toHaveBeenCalledTimes(1)
+
+    // The invalidation refetches, and the same pair comes back — exactly what a late entry from a
+    // third run produces. Nothing about that new pair was decided.
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('radiogroup', { name: 'João Mendes' })).queryAllByRole('radio', {
+          checked: true,
+        }),
+      ).toHaveLength(0)
+    })
+    expect(screen.getAllByRole('button', { name: 'Confirmar valores deste dia' })[0]).toBeDisabled()
+  })
+
+  /** The neighbour block's decision is NOT consumed by the confirmation of another day. */
+  it('keeps the other day choices when one day is confirmed', async () => {
+    render()
+    const joao = await screen.findByRole('radiogroup', { name: 'João Mendes' })
+    const sebastiao = screen.getByRole('radiogroup', { name: 'Sebastião Alves' })
+    await userEvent.click(within(joao).getByRole('radio', { name: /Carla Nunes.*230/ }))
+    await userEvent.click(within(sebastiao).getByRole('radio', { name: /Carla Nunes.*295/ }))
+    const buttons = screen.getAllByRole('button', { name: 'Confirmar valores deste dia' })
+    await userEvent.click(buttons[0] as HTMLElement)
+
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('radiogroup', { name: 'João Mendes' })).queryAllByRole('radio', {
+          checked: true,
+        }),
+      ).toHaveLength(0)
+    })
+    expect(
+      within(screen.getByRole('radiogroup', { name: 'Sebastião Alves' })).getByRole('radio', {
+        name: /Carla Nunes.*295/,
+      }),
+    ).toBeChecked()
   })
 
   /**

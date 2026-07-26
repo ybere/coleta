@@ -191,10 +191,27 @@ function RowActions({ entry }: { entry: LooseEntryItem }) {
   }
 
   const link = () => {
+    setError(null)
     // `action` is explicit: the empty "Selecione" option is exactly the `''` that used to reach
     // the destructive arm when the arm was chosen by truthiness.
-    resolve.mutate({ entryId: entry.entry_id, action: 'link', producerId })
-    setAction(null)
+    resolve.mutate(
+      { entryId: entry.entry_id, action: 'link', producerId },
+      {
+        // The ACCEPTED write closes the form, never the click: a refused link that closed it would
+        // leave the collection in the queue with no explanation, and the operator reads that as done.
+        onSuccess: () => setAction(null),
+        onError: () => setError('Não foi possível vincular a coleta. Tente de novo.'),
+      },
+    )
+  }
+
+  /** The arm that DESTROYS the attribution (a superseding zero, F10) — the last one that may be mute. */
+  const discard = () => {
+    setError(null)
+    resolve.mutate(
+      { entryId: entry.entry_id, action: 'discard' },
+      { onError: () => setError('Não foi possível descartar a coleta. Tente de novo.') },
+    )
   }
 
   return (
@@ -206,11 +223,7 @@ function RowActions({ entry }: { entry: LooseEntryItem }) {
         <button type="button" onClick={() => setAction('create')} className="text-primary text-sm">
           Criar produtor e vincular
         </button>
-        <button
-          type="button"
-          onClick={() => resolve.mutate({ entryId: entry.entry_id, action: 'discard' })}
-          className="text-destructive text-sm"
-        >
+        <button type="button" onClick={discard} className="text-destructive text-sm">
           Descartar
         </button>
       </div>

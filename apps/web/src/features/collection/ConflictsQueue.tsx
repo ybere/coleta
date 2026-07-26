@@ -58,6 +58,16 @@ export function ConflictsQueue() {
     // Clear only THIS day's error: a message vanishing because the neighbour was fixed is the same
     // wrong-day confusion in reverse.
     setErrors(({ [day]: _cleared, ...rest }) => rest)
+    /* A decision is CONSUMED by the confirmation it produced. `choices` is keyed by (day, producer),
+       which is stable and reusable — and a resolved pair legitimately re-opens when a late entry
+       arrives from a third run (D2). Keeping the choice would bring that pair back pre-selected and
+       one click from a stale decision, which is precisely what D6 exists to prevent. Only THIS day's
+       keys go: the neighbour block decides for itself. */
+    const dayKeys = new Set(items.map(keyOf))
+    const forgetDay = () =>
+      setChoices((current) =>
+        Object.fromEntries(Object.entries(current).filter(([key]) => !dayKeys.has(key))),
+      )
     for (const { item, choice } of decisions) {
       resolve.mutate(
         {
@@ -68,6 +78,7 @@ export function ConflictsQueue() {
             : { sourceEntryId: choice.entryId }),
         },
         {
+          onSuccess: forgetDay,
           /* A refused resolution must not look like a confirmed one — the server refuses a second
              resolution for an already-resolved pair, and the network can drop the first. */
           onError: () =>

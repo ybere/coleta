@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '../../../test/render'
@@ -154,6 +154,51 @@ describe('LooseEntriesQueue', () => {
     expect(resolveLooseEntry).toHaveBeenCalledWith(
       ENTRY,
       expect.objectContaining({ action: 'discard' }),
+    )
+  })
+
+  /**
+   * The two most destructive actions of this screen used to be MUTE. `link` fired the mutation with
+   * no `onError` and closed the form unconditionally: a refused link left the collection in the queue
+   * with no explanation, and the operator's only reading is that it worked. The error state and the
+   * `role="alert"` were already there — only `createAndLink` ever wrote to them.
+   */
+  it('announces a refused link and keeps the form open for the retry', async () => {
+    resolveLooseEntry.mockRejectedValue(new Error('offline'))
+    render()
+    await userEvent.click(await screen.findByRole('button', { name: 'Vincular a produtor' }))
+    await userEvent.selectOptions(screen.getByLabelText('Produtor'), PRODUCER)
+    await userEvent.click(screen.getByRole('button', { name: 'Vincular coleta' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível vincular a coleta. Tente de novo.',
+    )
+    // Still selected and still on screen: closing the form would send the operator back to the start
+    // of a decision that never happened.
+    expect(screen.getByLabelText('Produtor')).toHaveValue(PRODUCER)
+  })
+
+  /** The successful link is what closes the form — never the click. */
+  it('closes the link form only once the server accepted it', async () => {
+    render()
+    await userEvent.click(await screen.findByRole('button', { name: 'Vincular a produtor' }))
+    await userEvent.selectOptions(screen.getByLabelText('Produtor'), PRODUCER)
+    await userEvent.click(screen.getByRole('button', { name: 'Vincular coleta' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Vincular coleta' })).not.toBeInTheDocument(),
+    )
+  })
+
+  /**
+   * `Descartar` is the arm that writes a superseding zero and DESTROYS the attribution. A failure it
+   * never reports is the worst silence on the screen: the row stays, and the operator either walks
+   * away believing the milk was written off, or clicks again.
+   */
+  it('announces a refused discard instead of failing silently', async () => {
+    resolveLooseEntry.mockRejectedValue(new Error('offline'))
+    render()
+    await userEvent.click(await screen.findByRole('button', { name: 'Descartar' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível descartar a coleta. Tente de novo.',
     )
   })
 

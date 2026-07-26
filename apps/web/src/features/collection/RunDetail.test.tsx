@@ -1,5 +1,5 @@
 import { UUID_V7_RE } from '@coleta/contracts'
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -159,6 +159,66 @@ describe('RunDetail', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Reabrir coleta' }))
     expect(reopen).toHaveBeenCalledWith(RUN_ID)
     expect(finalize).not.toHaveBeenCalled()
+  })
+
+  /**
+   * The write half of "a failure must be loud", which the slice applied to reads only. A refused
+   * correction changed nothing on screen and left the form open with no message — indistinguishable
+   * from a saved one, on an append-only ledger where the admin's next move is to walk away.
+   */
+  it('announces a refused correction and keeps the form open', async () => {
+    correctEntry.mockRejectedValue(new Error('entry already superseded'))
+    renderDetail()
+    await userEvent.click(await screen.findByRole('button', { name: 'Corrigir José Pereira' }))
+    const field = screen.getByLabelText('Novo valor em litros')
+    await userEvent.clear(field)
+    await userEvent.type(field, '90')
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar correção' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível salvar a correção. Tente de novo.',
+    )
+    expect(screen.getByRole('button', { name: 'Salvar correção' })).toBeInTheDocument()
+  })
+
+  /**
+   * Finalising twice is not idempotent to the operator: the second call reports nothing, and a
+   * double click on a slow network fires two of them. The button must go dead while one is in
+   * flight — the correction form at line :42 already guards exactly this way.
+   */
+  it('does not fire a second finalization while the first is in flight', async () => {
+    let release: (value: unknown) => void = () => {}
+    finalize.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve
+        }),
+    )
+    renderDetail()
+    const button = await screen.findByRole('button', { name: 'Finalizar coleta' })
+    await userEvent.click(button)
+    await waitFor(() => expect(button).toBeDisabled())
+    await userEvent.click(button)
+    expect(finalize).toHaveBeenCalledTimes(1)
+    release({ ...detail, status: 'finalized' })
+  })
+
+  it('announces a refused finalization instead of leaving the run apparently open', async () => {
+    finalize.mockRejectedValue(new Error('run not found'))
+    renderDetail()
+    await userEvent.click(await screen.findByRole('button', { name: 'Finalizar coleta' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível finalizar a coleta. Tente de novo.',
+    )
+  })
+
+  it('announces a refused reopening', async () => {
+    run.mockResolvedValue({ ...detail, status: 'finalized' })
+    reopen.mockRejectedValue(new Error('run not found'))
+    renderDetail()
+    await userEvent.click(await screen.findByRole('button', { name: 'Reabrir coleta' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível reabrir a coleta. Tente de novo.',
+    )
   })
 
   /**

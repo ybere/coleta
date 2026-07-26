@@ -11,6 +11,7 @@ type ProducerRow = RunDetailResult['localities'][number]['producers'][number]
  */
 function CorrectionForm({ row, onDone }: { row: ProducerRow; onDone: () => void }) {
   const [liters, setLiters] = useState(String(row.liters ?? 0))
+  const [error, setError] = useState<string | null>(null)
   const correct = useCorrectEntry()
 
   return (
@@ -19,7 +20,17 @@ function CorrectionForm({ row, onDone }: { row: ProducerRow; onDone: () => void 
       onSubmit={(event) => {
         event.preventDefault()
         if (!row.entry_id) return
-        correct.mutate({ entryId: row.entry_id, liters: Number(liters) }, { onSuccess: onDone })
+        setError(null)
+        correct.mutate(
+          { entryId: row.entry_id, liters: Number(liters) },
+          {
+            onSuccess: onDone,
+            /* A refused correction that says nothing is indistinguishable from a saved one — the
+               server refuses an already-superseded entry, and the form closing on its own would be
+               the only feedback. The write half of the rule the reads already follow. */
+            onError: () => setError('Não foi possível salvar a correção. Tente de novo.'),
+          },
+        )
       }}
     >
       <label className="flex flex-col gap-1 text-sm">
@@ -48,6 +59,11 @@ function CorrectionForm({ row, onDone }: { row: ProducerRow; onDone: () => void 
           Cancelar
         </button>
       </div>
+      {error ? (
+        <p role="alert" className="text-destructive text-sm">
+          {error}
+        </p>
+      ) : null}
     </form>
   )
 }
@@ -57,6 +73,8 @@ export function RunDetail() {
   const { id = '' } = useParams<{ id: string }>()
   const { data: detail, isLoading, isError } = useRun(id)
   const [correcting, setCorrecting] = useState<string | null>(null)
+  /** Finalise/reopen have no form of their own, so their refusal needs a place to be said. */
+  const [statusError, setStatusError] = useState<string | null>(null)
   const finalize = useFinalizeRun()
   const reopen = useReopenRun()
 
@@ -84,23 +102,45 @@ export function RunDetail() {
           <span className="text-muted-foreground text-sm">
             {detail.recorded_count} registrados · {detail.pending_count} pendentes
           </span>
+          {/* `disabled` while in flight is a REENTRANCY guard, not decoration: without it a double
+              click on a slow network fires two finalisations. The correction form guards the same
+              way, and both writes now say so when the server refuses them. */}
           {detail.status === 'in_progress' ? (
             <button
               type="button"
-              onClick={() => finalize.mutate(id)}
-              className="rounded-pill bg-primary px-4 py-2 font-medium text-surface"
+              disabled={finalize.isPending}
+              onClick={() => {
+                setStatusError(null)
+                finalize.mutate(id, {
+                  onError: () =>
+                    setStatusError('Não foi possível finalizar a coleta. Tente de novo.'),
+                })
+              }}
+              className="rounded-pill bg-primary px-4 py-2 font-medium text-surface disabled:opacity-50"
             >
               Finalizar coleta
             </button>
           ) : (
             <button
               type="button"
-              onClick={() => reopen.mutate(id)}
-              className="rounded-pill border border-border px-4 py-2 font-medium"
+              disabled={reopen.isPending}
+              onClick={() => {
+                setStatusError(null)
+                reopen.mutate(id, {
+                  onError: () =>
+                    setStatusError('Não foi possível reabrir a coleta. Tente de novo.'),
+                })
+              }}
+              className="rounded-pill border border-border px-4 py-2 font-medium disabled:opacity-50"
             >
               Reabrir coleta
             </button>
           )}
+          {statusError ? (
+            <p role="alert" className="text-destructive text-sm">
+              {statusError}
+            </p>
+          ) : null}
         </div>
       </header>
 
