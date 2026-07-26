@@ -1,8 +1,8 @@
 import type { CompanySummary } from '@coleta/contracts'
 import type { Sdk } from '@coleta/sdk'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render } from '@testing-library/react'
-import type { ReactElement } from 'react'
+import { render, renderHook } from '@testing-library/react'
+import type { ReactElement, ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { AuthProvider } from '../src/features/auth/AuthProvider'
 import { SdkProvider } from '../src/providers/app'
@@ -12,6 +12,7 @@ export type PartialSdk = {
   access?: Partial<Sdk['access']>
   auth?: Partial<Sdk['auth']>
   routes?: Partial<Sdk['routes']>
+  collection?: Partial<Sdk['collection']>
 }
 
 export type RenderOptions = {
@@ -57,22 +58,39 @@ function mergeSdk(override: PartialSdk): Sdk {
     access: { ...override.access },
     catalog: { ...override.catalog },
     routes: { ...override.routes },
+    collection: { ...override.collection },
   } as Sdk
+}
+
+/**
+ * A fresh QueryClient, an injected SDK, the AuthProvider and an in-memory router — the tree every web
+ * screen boots under. Built as a component so a hook can be exercised under the same providers a screen
+ * gets, without a screen standing in for it.
+ */
+function providers(options: RenderOptions) {
+  const { initialEntries = ['/'], sdk = {} } = options
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return function Providers({ children }: { children: ReactNode }) {
+    return (
+      <SdkProvider sdk={mergeSdk(sdk)}>
+        <QueryClientProvider client={client}>
+          <AuthProvider>
+            <MemoryRouter initialEntries={initialEntries}>{children}</MemoryRouter>
+          </AuthProvider>
+        </QueryClientProvider>
+      </SdkProvider>
+    )
+  }
 }
 
 /** Render a UI tree wrapped in a fresh QueryClient, an injected SDK, the AuthProvider and an in-memory router. */
 export function renderWithProviders(ui: ReactElement, options: RenderOptions = {}) {
-  const { initialEntries = ['/'], sdk = {} } = options
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
-  return render(
-    <SdkProvider sdk={mergeSdk(sdk)}>
-      <QueryClientProvider client={client}>
-        <AuthProvider>
-          <MemoryRouter initialEntries={initialEntries}>{ui}</MemoryRouter>
-        </AuthProvider>
-      </QueryClientProvider>
-    </SdkProvider>,
-  )
+  return render(ui, { wrapper: providers(options) })
+}
+
+/** The same tree, for a hook that no screen exercises yet — the data seam tested on its own terms. */
+export function renderHookWithProviders<TResult>(hook: () => TResult, options: RenderOptions = {}) {
+  return renderHook(hook, { wrapper: providers(options) })
 }
