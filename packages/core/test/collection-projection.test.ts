@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   currentEvents,
+  indexSuccessors,
   type LedgerEvent,
   projectRun,
   resolveValue,
@@ -84,6 +85,44 @@ describe('resolveValue', () => {
     })
     expect(resolveValue(base, [base, late, early]).id).toBe('z-late')
     expect(resolveValue(base, [base, early, late]).id).toBe('z-late')
+  })
+
+  /**
+   * The index is a PRECOMPUTATION, not a second rule: it decides the same greatest-id winner, once,
+   * instead of re-deciding it on every hop of every chain. A caller that walks one chain per producer
+   * over a whole day's ledger builds it once — that is the difference between a page of runs costing
+   * O(producers x events x hops) of synchronous CPU and O(events + producers x hops).
+   *
+   * Every case here asserts the SHARED index and the default one answer identically, so a divergence
+   * between the two paths cannot hide behind either of them.
+   */
+  it('a shared successor index resolves exactly as the per-call one, over a branching chain', () => {
+    const events = [
+      event({ id: 'a', producerId: 'p1', liters: 100 }),
+      event({ id: 'b-early', producerId: 'p1', liters: 90, origin: 'admin', supersedesIds: ['a'] }),
+      event({ id: 'z-late', producerId: 'p1', liters: 95, origin: 'admin', supersedesIds: ['a'] }),
+      event({ id: 'zz', producerId: 'p1', liters: 80, origin: 'admin', supersedesIds: ['z-late'] }),
+      event({ id: 'lone', producerId: 'p2', liters: 10 }),
+    ]
+    const index = indexSuccessors(events)
+    for (const start of events) {
+      expect(resolveValue(start, events, index).id).toBe(resolveValue(start, events).id)
+    }
+    // The chain follows the greatest-id branch and then keeps going: a -> z-late -> zz.
+    expect(resolveValue(events[0] as LedgerEvent, events, index).id).toBe('zz')
+    // An event nobody replaced is its own answer.
+    expect(resolveValue(events[4] as LedgerEvent, events, index).id).toBe('lone')
+  })
+
+  it('a corrupt CYCLE still terminates, with or without a shared index', () => {
+    const events = [
+      event({ id: 'x', producerId: 'p1', liters: 1, supersedesIds: ['y'] }),
+      event({ id: 'y', producerId: 'p1', liters: 2, supersedesIds: ['x'] }),
+    ]
+    const index = indexSuccessors(events)
+    expect(resolveValue(events[0] as LedgerEvent, events, index).id).toBe(
+      resolveValue(events[0] as LedgerEvent, events).id,
+    )
   })
 })
 

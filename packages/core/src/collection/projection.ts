@@ -83,21 +83,44 @@ export function latestPerProducer<T extends LedgerEvent>(events: T[]): Map<strin
 }
 
 /**
+ * Who replaces whom, resolved ONCE: superseded id -> the event that wins the right to replace it.
+ *
+ * The election is unchanged — when several events replace the SAME event, the one with the highest id
+ * wins, the same uuidv7 recency rule as `latestPerProducer` — it is simply decided in one pass instead
+ * of being re-decided on every hop of every chain. That matters because the callers walk one chain PER
+ * PRODUCER over the whole day's ledger: re-scanning made a page of runs O(producers x events x hops)
+ * of synchronous CPU on a single-threaded event loop, which is invisible at the default limit of 20
+ * and a multi-second handler at 200.
+ */
+export type SuccessorIndex<T extends LedgerEvent> = Map<string, T>
+
+export function indexSuccessors<T extends LedgerEvent>(events: T[]): SuccessorIndex<T> {
+  const best: SuccessorIndex<T> = new Map()
+  for (const event of events) {
+    for (const supersededId of event.supersedesIds) {
+      const current = best.get(supersededId)
+      if (!current || event.id > current.id) best.set(supersededId, event)
+    }
+  }
+  return best
+}
+
+/**
  * Walks forward from an event to whatever replaced it, and from there to whatever replaced THAT. The
  * chain is finite because a successor is always minted after its predecessors, so it can never point
  * back — and the loop is bounded by the event count regardless, so a corrupt cycle cannot hang a read.
  *
- * When several events replace the SAME event, the one with the highest id wins — the same uuidv7
- * recency rule as `latestPerProducer`, so the result never depends on the order the rows arrived in.
+ * `index` is `indexSuccessors(events)` and defaults to it, so a single call reads exactly as before. A
+ * caller resolving MANY chains over the same ledger builds it once and hands it in.
  */
-export function resolveValue<T extends LedgerEvent>(start: T, events: T[]): T {
+export function resolveValue<T extends LedgerEvent>(
+  start: T,
+  events: T[],
+  index: SuccessorIndex<T> = indexSuccessors(events),
+): T {
   let current = start
   for (let hop = 0; hop < events.length; hop++) {
-    let successor: T | undefined
-    for (const event of events) {
-      if (!event.supersedesIds.includes(current.id)) continue
-      if (!successor || event.id > successor.id) successor = event
-    }
+    const successor = index.get(current.id)
     if (!successor) return current
     current = successor
   }
@@ -136,17 +159,19 @@ export function summarizeRun(input: { runId: string; events: LedgerEvent[] }): {
 
   let totalLiters = 0
   let recordedCount = 0
+  // One pass for every chain this function walks, instead of one scan per hop per producer.
+  const successors = indexSuccessors(input.events)
 
   // What the run measured: its own events minus the loose chains, elected by recency exactly as
   // `projectRun` elects them, then followed forward — the winning value may live outside the run.
   for (const mine of latestPerProducer(own.filter((event) => !claimed.has(event.id))).values()) {
-    totalLiters += resolveValue(mine, input.events).liters
+    totalLiters += resolveValue(mine, input.events, successors).liters
     recordedCount++
   }
 
   // Litres nobody has attributed yet count nowhere; once linked they count once, and only here (C6).
   for (const loose of looseOrigins) {
-    const winner = resolveValue(loose, input.events)
+    const winner = resolveValue(loose, input.events, successors)
     if (winner.producerId !== null) totalLiters += winner.liters
   }
 
@@ -183,6 +208,8 @@ export function projectRun(input: {
   // auto-resolve a conflict.
   const own = events.filter((event) => event.runId === input.runId)
   const latest = latestPerProducer(own)
+  // One pass for every chain below — a roster of N producers used to cost N scans of the ledger.
+  const successors = indexSuccessors(events)
 
   const byLocality = new Map<string, RunLocalityProjection>()
   let totalLiters = 0
@@ -215,7 +242,7 @@ export function projectRun(input: {
       continue
     }
 
-    const winner = resolveValue(mine, events)
+    const winner = resolveValue(mine, events, successors)
     locality.producers.push({
       producerId: producer.producerId,
       name: producer.producerName,
@@ -234,7 +261,7 @@ export function projectRun(input: {
   const loose = own
     .filter((event) => event.producerId === null && event.supersedesIds.length === 0)
     .map((origin) => {
-      const winner = resolveValue(origin, events)
+      const winner = resolveValue(origin, events, successors)
       return {
         entryId: winner.id,
         originId: origin.id,
