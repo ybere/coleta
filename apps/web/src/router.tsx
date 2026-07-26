@@ -1,6 +1,7 @@
 import { Navigate, type RouteObject } from 'react-router-dom'
 import { ConflictsQueue } from './features/collection/ConflictsQueue'
 import { LooseEntriesQueue } from './features/collection/LooseEntriesQueue'
+import { PendingQueuesLayout } from './features/collection/PendingQueuesLayout'
 import { RunDetail } from './features/collection/RunDetail'
 import { RunsList } from './features/collection/RunsList'
 import { LocalitiesList } from './features/localities/LocalitiesList'
@@ -26,8 +27,15 @@ export const appRoutes: RouteObject[] = [
   { path: '/routes/:id/edit', element: <RouteFormPage /> },
   { path: '/collection', element: <RunsList /> },
   { path: '/collection/runs/:id', element: <RunDetail /> },
-  { path: '/pendencias/conflitos', element: <ConflictsQueue /> },
-  { path: '/pendencias/avulsas', element: <LooseEntriesQueue /> },
+  {
+    path: '/pendencias',
+    element: <PendingQueuesLayout />,
+    children: [
+      { index: true, element: <Navigate to="/pendencias/conflitos" replace /> },
+      { path: 'conflitos', element: <ConflictsQueue /> },
+      { path: 'avulsas', element: <LooseEntriesQueue /> },
+    ],
+  },
   { path: '/team', element: <TeamList /> },
   { path: '/team/new', element: <InviteForm /> },
   { path: '/team/:membershipId', element: <MemberDetail /> },
