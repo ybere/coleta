@@ -244,6 +244,47 @@ describe('projectRun', () => {
     ])
   })
 
+  /**
+   * THE PRECONDITION, written down where the function lives: **no `loose` event may name a producer the
+   * snapshot already carries.** The projection has no defence against it — a link is a normal event with
+   * a producer, so `latestPerProducer` elects it as that producer's measurement AND `resolveValue` follows
+   * the loose origin to it, and the same litres land in `totalLiters` twice.
+   *
+   * That is why the invariant is enforced ON THE WRITE SIDE and nowhere else: decision D1 makes
+   * `resolveLooseEntry` refuse the link with `producer already in run snapshot` (409), so the state below
+   * never enters the ledger. This case asserts the divergence rather than a "correct" number on purpose —
+   * it is the evidence that the rule cannot be moved into the projection by someone who forgets why, and
+   * the number it pins is what a broken write side would start printing.
+   */
+  it('a loose collection linked to a SNAPSHOT producer double-counts — which is why D1 refuses it', () => {
+    const events = [
+      event({ id: 'loose', liters: 50 }),
+      event({
+        id: 'link',
+        liters: 50,
+        producerId: 'p1',
+        origin: 'admin',
+        supersedesIds: ['loose'],
+      }),
+    ]
+    const projection = projectRun({
+      runId: RUN,
+      snapshot,
+      runEvents: events,
+      successors: [],
+    })
+    // p1's own line carries the litres...
+    expect(projection.localities[0]?.producers[0]).toMatchObject({ liters: 50, entryId: 'link' })
+    // ...and `loose` carries them a second time.
+    expect(projection.loose).toEqual([
+      { entryId: 'link', originId: 'loose', liters: 50, producerId: 'p1' },
+    ])
+    expect(projection).toMatchObject({ totalLiters: 100, recordedCount: 1 })
+    // `summarizeRun` has no snapshot, so it claims the whole loose chain and counts 50 once. The two
+    // halves of the same arithmetic disagree — which they never do on any state the write side allows.
+    expect(summarizeRun({ runId: RUN, events })).toEqual({ totalLiters: 50, recordedCount: 0 })
+  })
+
   it('a discarded loose collection counts nowhere and shows as a zero', () => {
     const projection = projectRun({
       runId: RUN,
@@ -267,16 +308,30 @@ describe('summarizeRun', () => {
    */
   const bothAgree = (events: LedgerEvent[]) => {
     const summary = summarizeRun({ runId: RUN, events })
+    // The PARTITION `runDetail` actually performs (queries.ts): the run's own events on one side, the
+    // rest on the other, with no overlap. Handing `successors: events` wholesale — as this oracle used
+    // to — never exercises it, so a projection that only worked because the run's events arrived twice
+    // would have gone unnoticed here and failed against the real query.
     const projection = projectRun({
       runId: RUN,
       snapshot,
       runEvents: events.filter((candidate) => candidate.runId === RUN),
-      successors: events,
+      successors: events.filter((candidate) => candidate.runId !== RUN),
     })
     expect(summary).toEqual({
       totalLiters: projection.totalLiters,
       recordedCount: projection.recordedCount,
     })
+    // And the overlapping form the contract also admits must answer the same: `successors` may repeat
+    // `runEvents`, and the projection is documented to dedup by id.
+    const overlapping = projectRun({
+      runId: RUN,
+      snapshot,
+      runEvents: events.filter((candidate) => candidate.runId === RUN),
+      successors: events,
+    })
+    expect(overlapping.totalLiters).toBe(projection.totalLiters)
+    expect(overlapping.recordedCount).toBe(projection.recordedCount)
     return summary
   }
 
