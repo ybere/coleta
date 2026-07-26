@@ -1,15 +1,72 @@
-import type { Weekday } from '@coleta/contracts'
+import type { RouteSummary, RoutesListResult, Weekday } from '@coleta/contracts'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useRouteFormOptions, useRoutes, WEEKDAY_LABEL } from './hooks'
 
 const WEEKDAYS = Object.keys(WEEKDAY_LABEL) as Weekday[]
 
-export function RoutesList() {
+/** One route as the list shows it. Extracted so the list body stays one readable chain of states. */
+function RouteRow({ route, onOpen }: { route: RouteSummary; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex w-full items-center justify-between rounded-sm border border-border bg-surface px-4 py-3 text-left"
+    >
+      <span className="flex flex-col">
+        <span className="text-muted-foreground text-sm">{WEEKDAY_LABEL[route.weekday]}</span>
+        <span className="font-medium text-foreground">{route.name}</span>
+        <span className="text-muted-foreground text-sm">{route.driver.name}</span>
+      </span>
+      <span className="flex items-center gap-3">
+        {route.quality_active ? (
+          <span className="rounded-pill bg-primary-wash px-3 py-1 text-primary-ink text-sm">
+            Qualidade
+          </span>
+        ) : null}
+        <span className="text-muted-foreground text-sm">
+          {route.localities_count} localidades · {route.producers_count} produtores
+        </span>
+      </span>
+    </button>
+  )
+}
+
+/**
+ * The list's four states, as early returns rather than a ternary chain. A failed read is NOT an empty
+ * catalogue: "Nenhuma rota encontrada" is a statement about the dairy and the operator acts on it —
+ * they go create the route, or stop looking for the run that should already be there.
+ */
+function RoutesBody({
+  data,
+  isLoading,
+  isError,
+}: {
+  data: RoutesListResult | undefined
+  isLoading: boolean
+  isError: boolean
+}) {
   const navigate = useNavigate()
+  if (isLoading) return <p className="text-muted-foreground">Carregando...</p>
+  if (isError) return <p className="text-destructive">Não foi possível carregar as rotas.</p>
+  if (!data || data.items.length === 0) {
+    return <p className="text-muted-foreground">Nenhuma rota encontrada</p>
+  }
+  return (
+    <ul className="flex flex-col gap-2">
+      {data.items.map((route) => (
+        <li key={route.route_id}>
+          <RouteRow route={route} onOpen={() => navigate(`/routes/${route.route_id}`)} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function RoutesList() {
   const [weekday, setWeekday] = useState<Weekday | ''>('')
   const [driverId, setDriverId] = useState('')
-  const { data, isLoading } = useRoutes({
+  const { data, isLoading, isError } = useRoutes({
     ...(weekday ? { weekday } : {}),
     ...(driverId ? { driver_id: driverId } : {}),
   })
@@ -70,41 +127,7 @@ export function RoutesList() {
         </label>
       </div>
 
-      {isLoading ? (
-        <p className="text-muted-foreground">Carregando...</p>
-      ) : data && data.items.length > 0 ? (
-        <ul className="flex flex-col gap-2">
-          {data.items.map((route) => (
-            <li key={route.route_id}>
-              <button
-                type="button"
-                onClick={() => navigate(`/routes/${route.route_id}`)}
-                className="flex w-full items-center justify-between rounded-sm border border-border bg-surface px-4 py-3 text-left"
-              >
-                <span className="flex flex-col">
-                  <span className="text-muted-foreground text-sm">
-                    {WEEKDAY_LABEL[route.weekday]}
-                  </span>
-                  <span className="font-medium text-foreground">{route.name}</span>
-                  <span className="text-muted-foreground text-sm">{route.driver.name}</span>
-                </span>
-                <span className="flex items-center gap-3">
-                  {route.quality_active ? (
-                    <span className="rounded-pill bg-primary-wash px-3 py-1 text-primary-ink text-sm">
-                      Qualidade
-                    </span>
-                  ) : null}
-                  <span className="text-muted-foreground text-sm">
-                    {route.localities_count} localidades · {route.producers_count} produtores
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-muted-foreground">Nenhuma rota encontrada</p>
-      )}
+      <RoutesBody data={data} isLoading={isLoading} isError={isError} />
     </section>
   )
 }

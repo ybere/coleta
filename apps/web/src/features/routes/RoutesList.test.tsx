@@ -49,6 +49,21 @@ describe('RoutesList', () => {
     expect(await screen.findByText('Nenhuma rota encontrada')).toBeInTheDocument()
   })
 
+  /**
+   * A failed read is NOT an empty catalogue. "Nenhuma rota encontrada" tells the operator the dairy
+   * has no routes, and they act on it — they go create one, or they stop looking for the run that
+   * should be there. The four collection screens closed this hole; this list has the same one.
+   */
+  it('reads as a failure when the list cannot load, never as an empty catalogue', async () => {
+    list.mockRejectedValue(new Error('network down'))
+    renderWithProviders(<RoutesList />, { sdk })
+    expect(
+      await screen.findByText('N\u00e3o foi poss\u00edvel carregar as rotas.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Nenhuma rota encontrada')).not.toBeInTheDocument()
+    expect(screen.queryByText('Carregando...')).not.toBeInTheDocument()
+  })
+
   it('refetches with the weekday filter when one is picked', async () => {
     const user = userEvent.setup()
     renderWithProviders(<RoutesList />, { sdk })

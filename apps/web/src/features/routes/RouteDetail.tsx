@@ -17,9 +17,12 @@ function changelogSentence(item: RouteChangelogItem): string {
 /** Read-only view of a route's composition (tela 29 model cards) plus its human-readable changelog. */
 export function RouteDetail() {
   const { id = '' } = useParams<{ id: string }>()
-  const { data: model, isLoading } = useRouteModel(id)
+  const { data: model, isLoading, isError } = useRouteModel(id)
   const { data: changelog } = useRouteChangelog(id)
 
+  /* A failed read must not be an eternal "Carregando...": the operator is left with no signal and
+     nothing to retry, on the screen that says which localities a run should have covered. */
+  if (isError) return <p className="text-destructive">Não foi possível carregar a rota.</p>
   if (isLoading || !model) {
     return <p className="text-muted-foreground">Carregando...</p>
   }

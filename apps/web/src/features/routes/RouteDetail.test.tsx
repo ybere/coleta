@@ -50,6 +50,20 @@ describe('RouteDetail', () => {
     expect(screen.getByRole('link', { name: 'Editar rota' })).toBeInTheDocument()
   })
 
+  /**
+   * A failed read must not be an eternal "Carregando...". The route model is where the operator
+   * checks which localities a run should have covered; a silent failure leaves them staring at a
+   * spinner with nothing to retry.
+   */
+  it('says the route could not be loaded when the read fails, never loads forever', async () => {
+    get.mockRejectedValue(new Error('network down'))
+    renderDetail()
+    expect(
+      await screen.findByText('N\u00e3o foi poss\u00edvel carregar a rota.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Carregando...')).not.toBeInTheDocument()
+  })
+
   it('shows the empty changelog state', async () => {
     changelog.mockResolvedValue({ items: [] })
     renderDetail()
