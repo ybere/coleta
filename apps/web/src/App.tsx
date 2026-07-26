@@ -22,6 +22,12 @@ function Shell() {
         <Link to="/routes" className="font-medium text-primary">
           Rotas
         </Link>
+        <Link to="/collection" className="font-medium text-primary">
+          Coletas
+        </Link>
+        <Link to="/pendencias/conflitos" className="font-medium text-primary">
+          Pendências
+        </Link>
         <Link to="/team" className="font-medium text-primary">
           Equipe
         </Link>

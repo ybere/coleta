@@ -1,4 +1,8 @@
 import { Navigate, type RouteObject } from 'react-router-dom'
+import { ConflictsQueue } from './features/collection/ConflictsQueue'
+import { LooseEntriesQueue } from './features/collection/LooseEntriesQueue'
+import { RunDetail } from './features/collection/RunDetail'
+import { RunsList } from './features/collection/RunsList'
 import { LocalitiesList } from './features/localities/LocalitiesList'
 import { ProducerFormPage } from './features/producers/ProducerFormPage'
 import { ProducersList } from './features/producers/ProducersList'
@@ -20,6 +24,10 @@ export const appRoutes: RouteObject[] = [
   { path: '/routes/new', element: <RouteFormPage /> },
   { path: '/routes/:id', element: <RouteDetail /> },
   { path: '/routes/:id/edit', element: <RouteFormPage /> },
+  { path: '/collection', element: <RunsList /> },
+  { path: '/collection/runs/:id', element: <RunDetail /> },
+  { path: '/pendencias/conflitos', element: <ConflictsQueue /> },
+  { path: '/pendencias/avulsas', element: <LooseEntriesQueue /> },
   { path: '/team', element: <TeamList /> },
   { path: '/team/new', element: <InviteForm /> },
   { path: '/team/:membershipId', element: <MemberDetail /> },
