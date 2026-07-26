@@ -77,7 +77,7 @@ Catalog writes require the `admin` role; reads are open to any member of the com
 reads the catalog. Routes endpoints — writes AND reads — are all admin-only (see below). There is no
 production mode until the real messaging provider lands:
 `start()` wires the OTP-in-the-log stub and mounts `devAuthModule` (the `000000` master code) only
-outside production — in production login answers `messaging_unavailable` and only a really delivered
+outside production — in production login answers `messaging unavailable` and only a really delivered
 code could ever confirm (ADR-0006).
 
 ## Database & migrations

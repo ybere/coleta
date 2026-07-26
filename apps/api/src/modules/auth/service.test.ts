@@ -119,7 +119,7 @@ describe('requestOtp', () => {
     expect(logged).toHaveLength(1)
   })
 
-  it('refuses with messaging_unavailable when no port is wired — and generates NO code', async () => {
+  it('refuses with `messaging unavailable` when no port is wired — and generates NO code', async () => {
     // Production runs with messaging: null until the provider slice lands. No code may be created,
     // and none may be logged (ADR-0006: the OTP-in-the-log stub must not exist in production).
     const svc = createAuthService({
@@ -131,7 +131,7 @@ describe('requestOtp', () => {
       devOtpCode: null,
       now: () => NOW,
     })
-    await expectRefusal(svc.requestOtp(PHONE, '10.0.0.1'), 'messaging_unavailable')
+    await expectRefusal(svc.requestOtp(PHONE, '10.0.0.1'), 'messaging unavailable')
     expect(await db.select().from(otpCodes)).toHaveLength(0)
   })
 

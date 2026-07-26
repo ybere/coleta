@@ -44,7 +44,7 @@ export function buildApp(opts: {
   corsOrigins?: string[]
   /**
    * Omitted/null means "no way to reach a phone": requesting an OTP and creating an invite answer
-   * `503 messaging_unavailable` and no code is generated or logged. `start()` wires the dev
+   * `503 messaging unavailable` and no code is generated or logged. `start()` wires the dev
    * stub outside production and NOTHING in production — the OTP-in-the-log stub must not exist
    * there (ADR-0006).
    */
@@ -201,7 +201,7 @@ export async function start() {
     trustProxy: config.server.trustProxy,
     // The dev stub writes OTP codes to the log — anyone reading aggregated logs could sign in as
     // anyone, so it is wired ONLY outside production. In production messaging stays null until the
-    // provider slice lands: the API boots, and login answers messaging_unavailable (ADR-0006).
+    // provider slice lands: the API boots, and login answers `messaging unavailable` (ADR-0006).
     messaging: config.server.isProduction ? null : createDevMessaging((msg) => console.log(msg)),
     // Same reasoning as the stub: a module that also signs in with the dev master code must not
     // exist in production, so the ONLY place that ever mounts it is this line, gated on isProduction.

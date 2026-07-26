@@ -73,7 +73,7 @@ export function createAccessService({ db, secrets, messaging, now }: AccessServi
      * a message.
      */
     async createInvite(companyId: string, cmd: CreateInvite): Promise<CreateOutcome> {
-      if (!messaging) reject('messaging_unavailable')
+      if (!messaging) reject('messaging unavailable')
       const at = now()
 
       let outcome: { token: string } | CreateOutcome
@@ -162,7 +162,7 @@ export function createAccessService({ db, secrets, messaging, now }: AccessServi
     },
 
     async resendInvite(companyId: string, inviteId: string): Promise<void> {
-      if (!messaging) reject('messaging_unavailable')
+      if (!messaging) reject('messaging unavailable')
       const at = now()
 
       const outcome = await db.transaction(

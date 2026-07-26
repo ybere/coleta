@@ -18,7 +18,7 @@ const MESSAGES: Record<string, string> = {
   consumed: 'Esse código já foi usado. Peça um novo.',
   'too-many-attempts': 'Código bloqueado. Peça um novo.',
   'invalid code': 'Código incorreto.',
-  messaging_unavailable: 'Envio de código indisponível no momento.',
+  'messaging unavailable': 'Envio de código indisponível no momento.',
 }
 
 export default function LoginScreen() {

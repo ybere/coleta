@@ -61,7 +61,7 @@ export const problemCode = z.enum([
   'media too large',
   'unsupported media type',
   // the rest
-  'messaging_unavailable',
+  'messaging unavailable',
   'validation failed',
   'no such endpoint',
   'internal error',
@@ -117,7 +117,7 @@ export const PROBLEM_STATUS: Record<ProblemCode, number> = {
   'media too large': 413,
   'unsupported media type': 415,
 
-  messaging_unavailable: 503,
+  'messaging unavailable': 503,
   'validation failed': 400,
   'no such endpoint': 404,
   'internal error': 500,

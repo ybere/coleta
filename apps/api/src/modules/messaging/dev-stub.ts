@@ -6,7 +6,7 @@ import type { DeliverInput, MessagingPort } from './port'
  *
  * Acceptable precisely because it does not exist in production: `start()` wires this stub only outside
  * production and passes `messaging: null` there, which makes `POST /v1/auth/otp` answer
- * `503 messaging_unavailable` without ever generating (or logging) a code. The real provider
+ * `503 messaging unavailable` without ever generating (or logging) a code. The real provider
  * slice replaces the null with a port — and no caller changes.
  *
  * Every call is dispatched: a resend with the same key is a deliberate re-dispatch of the same logical

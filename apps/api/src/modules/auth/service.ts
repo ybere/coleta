@@ -218,7 +218,7 @@ export function createAuthService({
      * money) the day a paid provider is behind the port.
      */
     async requestOtp(phone: Phone, ip: string | undefined): Promise<void> {
-      if (!messaging) reject('messaging_unavailable')
+      if (!messaging) reject('messaging unavailable')
       const at = now()
       const hourAgo = new Date(at.getTime() - 3_600_000)
       // The row id is minted HERE. It used to come from the client, so that a retried command could

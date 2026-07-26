@@ -11,7 +11,19 @@ describe('problemCode', () => {
   it('keeps the domain reasons LITERALLY, so the clients translation tables survive', () => {
     expect(problemCode.safeParse('locality has active producers').success).toBe(true)
     expect(problemCode.safeParse('the company would be left without an admin').success).toBe(true)
-    expect(problemCode.safeParse('messaging_unavailable').success).toBe(true)
+    expect(problemCode.safeParse('messaging unavailable').success).toBe(true)
+  })
+
+  /**
+   * ONE convention, enforced rather than remembered. `code` is the stable string a client switches on,
+   * so a code that spells its words differently from every other is a trap that gets more expensive
+   * every month — `messaging_unavailable` was that outlier among `authentication required` and its
+   * twenty-odd siblings, and it had already reached the mobile login's copy table.
+   */
+  it('spells every code the same way — words separated by spaces or hyphens, never underscores', () => {
+    for (const code of problemCode.options) {
+      expect(code, code).not.toContain('_')
+    }
   })
 
   it('rejects a code nobody declared', () => {
@@ -44,7 +56,7 @@ describe('PROBLEM_STATUS', () => {
     expect(PROBLEM_STATUS.cooldown).toBe(429)
     expect(PROBLEM_STATUS['hourly-cap']).toBe(429)
     expect(PROBLEM_STATUS['too-many-attempts']).toBe(429)
-    expect(PROBLEM_STATUS.messaging_unavailable).toBe(503)
+    expect(PROBLEM_STATUS['messaging unavailable']).toBe(503)
   })
 
   it('keeps the admin invariant a conflict, not a validation error', () => {
@@ -70,8 +82,9 @@ describe('toProblem', () => {
     expect(body.status).toBe(403)
   })
 
-  it('slugifies the underscore codes too', () => {
-    expect(toProblem('messaging_unavailable').type).toBe('/errors/messaging-unavailable')
+  it('slugifies a multi-word code into a single URL segment', () => {
+    expect(toProblem('messaging unavailable').type).toBe('/errors/messaging-unavailable')
+    expect(toProblem('messaging unavailable').title).toBe('Messaging unavailable')
   })
 })
 

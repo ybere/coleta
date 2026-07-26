@@ -79,6 +79,6 @@ describe('the SDK against a listening server', () => {
     )
     expect(err.status).not.toBe(415)
     expect(err.status).toBe(503)
-    expect(err.code).toBe('messaging_unavailable')
+    expect(err.code).toBe('messaging unavailable')
   })
 })

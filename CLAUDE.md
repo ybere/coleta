@@ -85,7 +85,7 @@ new access token, while an already-issued one dies within 15 minutes. Two Fastif
 split: `requireSession` for cross-company endpoints (all mounted under `/v1/auth`, where the web
 session cookie's `Path` reaches), `requireCompanyScope` for company-scoped ones. In production, messaging is
 deliberately absent until the provider slice lands: the API boots, and `POST /v1/auth/otp` answers
-`503 messaging_unavailable` — the dev stub that logs OTP codes never runs there. Outside
+`503 messaging unavailable` — the dev stub that logs OTP codes never runs there. Outside
 production, `start()` mounts `devAuthModule` (`src/modules/auth/dev.ts`) — same interface as
 `authModule`, but `POST /v1/auth/otp/confirm` also accepts the fixed dev master code `000000`.
 `buildApp` defaults to the production module, so the master code never exists in production, by
