@@ -9,9 +9,11 @@
 module.exports = {
   preset: 'jest-expo',
   // jest-expo's default list, extended to let nativewind + its css-interop runtime transform, plus
-  // `uuid` (ESM-only since v10) so babel can down-compile its `export`/`import` for the CJS jest runtime.
+  // `uuid` (ESM-only since v10) and `standard-navigation` (`"type": "module"`, shipped untranspiled and
+  // pulled in by expo-router's own entry point) so babel can down-compile their `export`/`import` for
+  // the CJS jest runtime. Any suite importing `expo-router` for real hits the latter.
   transformIgnorePatterns: [
-    '/node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|nativewind|react-native-css-interop|uuid)',
+    '/node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|nativewind|react-native-css-interop|uuid|standard-navigation)',
     '/node_modules/react-native-reanimated/plugin/',
   ],
   moduleNameMapper: {
