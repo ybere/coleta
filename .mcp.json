@@ -3,17 +3,12 @@
     "codegraph": {
       "type": "stdio",
       "command": "codegraph",
-      "args": [
-        "serve",
-        "--mcp"
-      ]
+      "args": ["serve", "--mcp"]
     },
     "fallow": {
       "type": "stdio",
       "command": "npx",
-      "args": [
-        "fallow-mcp"
-      ]
+      "args": ["fallow-mcp"]
     }
   }
 }
